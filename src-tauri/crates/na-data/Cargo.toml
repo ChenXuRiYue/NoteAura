@@ -1,6 +1,6 @@
 [package]
 name = "na-data"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 description = "NoteAura 统一数据层门面与领域 Repository"
 publish = false

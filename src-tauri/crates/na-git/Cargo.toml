@@ -1,6 +1,6 @@
 [package]
 name = "na-git"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 description = "NoteAura Git 基础能力层"
 publish = false
