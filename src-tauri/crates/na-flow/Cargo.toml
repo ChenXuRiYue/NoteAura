@@ -1,6 +1,6 @@
 [package]
 name = "na-flow"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2021"
 description = "NoteAura Flow 解析与展示摘要层"
 publish = false

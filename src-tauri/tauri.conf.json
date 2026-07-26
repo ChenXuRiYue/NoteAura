@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Note Aura",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "identifier": "com.axel.noteaura",
   "build": {
     "beforeDevCommand": "npm run plugin:mvp:build && npm run dev",

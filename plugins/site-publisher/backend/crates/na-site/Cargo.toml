@@ -1,6 +1,6 @@
 [package]
 name = "na-site"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2021"
 description = "NoteAura static HTML site builder"
 publish = false
