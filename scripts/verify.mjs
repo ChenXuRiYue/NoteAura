@@ -5,6 +5,8 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { resolveNpmInvocation } from "./npm_cli.mjs";
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export const VERIFY_STEPS = Object.freeze([
@@ -24,13 +26,17 @@ export function runVerification({
   cwd = ROOT,
   env = process.env,
   platform = process.platform,
+  execPath = process.execPath,
 } = {}) {
-  const command = platform === "win32" ? "npm.cmd" : "npm";
-
   for (const [index, step] of steps.entries()) {
     stdout.write(`\n[verify] ${index + 1}/${steps.length} ${step.label}\n`);
     stdout.write(`[verify] npm run ${step.script}\n`);
-    const result = spawn(command, ["run", step.script], {
+    const npm = resolveNpmInvocation(["run", step.script], {
+      execPath,
+      npmExecPath: env.npm_execpath ?? null,
+      platform,
+    });
+    const result = spawn(npm.command, npm.args, {
       cwd,
       env,
       stdio: "inherit",

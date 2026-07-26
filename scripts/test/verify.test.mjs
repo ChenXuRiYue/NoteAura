@@ -37,6 +37,7 @@ test("verification stops at the first failed stage and reports its id", () => {
     },
     stdout: stdout.stream,
     stderr: stderr.stream,
+    env: {},
     platform: "linux",
   });
 
@@ -51,14 +52,24 @@ test("verification stops at the first failed stage and reports its id", () => {
 
 test("verification reports success after all stages pass", () => {
   const stdout = memoryStream();
+  const calls = [];
   const status = runVerification({
     steps: VERIFY_STEPS.slice(0, 2),
-    spawn() { return { status: 0 }; },
+    spawn(command, args) {
+      calls.push([command, ...args]);
+      return { status: 0 };
+    },
     stdout: stdout.stream,
     stderr: memoryStream().stream,
+    env: { npm_execpath: "C:\\nodejs\\node_modules\\npm\\bin\\npm-cli.js" },
+    execPath: "C:\\nodejs\\node.exe",
     platform: "win32",
   });
 
   assert.equal(status, 0);
+  assert.deepEqual(calls, [
+    ["C:\\nodejs\\node.exe", "C:\\nodejs\\node_modules\\npm\\bin\\npm-cli.js", "run", "quality:full"],
+    ["C:\\nodejs\\node.exe", "C:\\nodejs\\node_modules\\npm\\bin\\npm-cli.js", "run", "test:report:self"],
+  ]);
   assert.match(stdout.read(), /PASS: 2\/2 stages completed/);
 });

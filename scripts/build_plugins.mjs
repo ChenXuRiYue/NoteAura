@@ -3,6 +3,8 @@ import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+import { resolveNpmInvocation } from "./npm_cli.mjs";
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const pluginsRoot = resolve(root, "plugins");
 const supportedPluginIcons = new Set([
@@ -93,7 +95,8 @@ function buildPlugin(directory) {
   );
   for (const packageJson of frontendProjects) {
     console.log(`Building frontend for ${manifest.id}`);
-    run(process.platform === "win32" ? "npm.cmd" : "npm", ["--prefix", dirname(packageJson), "run", "build"], manifest.id);
+    const npm = resolveNpmInvocation(["--prefix", dirname(packageJson), "run", "build"]);
+    run(npm.command, npm.args, manifest.id);
   }
 
   if (manifest.backend !== undefined) {
