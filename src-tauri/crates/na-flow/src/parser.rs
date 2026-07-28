@@ -26,11 +26,11 @@ pub fn parse_workflow(workflow: &str) -> Result<FlowSummary> {
     }
 
     let name = top_scalar(&lines, "name")?;
-    let na_range = section_range(&lines, "gn")?;
-    let id = section_scalar(&lines, na_range.clone(), "id")?;
-    let enabled = parse_bool(&section_scalar(&lines, na_range.clone(), "enabled")?)
+    let (metadata_range, _) = metadata_section_range(&lines)?;
+    let id = section_scalar(&lines, metadata_range.clone(), "id")?;
+    let enabled = parse_bool(&section_scalar(&lines, metadata_range.clone(), "enabled")?)
         .ok_or_else(|| FlowError::Validation("enabled 必须是布尔值".to_string()))?;
-    let description = section_scalar_optional(&lines, na_range, "description");
+    let description = section_scalar_optional(&lines, metadata_range, "description");
 
     let on_range = section_range(&lines, "on")?;
     let triggers = parse_triggers(&lines, on_range)?;
@@ -57,6 +57,44 @@ pub fn parse_workflow(workflow: &str) -> Result<FlowSummary> {
         jobs,
         step_count,
     })
+}
+
+pub fn set_workflow_enabled(workflow: &str, enabled: bool) -> Result<String> {
+    let lines = parse_lines(workflow)?;
+    let (gn_range, legacy_gt) = metadata_section_range(&lines)?;
+    let metadata_header_line = lines[gn_range.start - 1].line_no - 1;
+    let base_indent = child_indent(&lines, gn_range.clone())
+        .ok_or_else(|| FlowError::Validation("缺少必填字段 enabled".to_string()))?;
+    let enabled_line = lines[gn_range]
+        .iter()
+        .find(|line| {
+            line.indent == base_indent
+                && parse_key_value(&line.text).is_some_and(|kv| kv.key == "enabled")
+        })
+        .ok_or_else(|| FlowError::Validation("缺少必填字段 enabled".to_string()))?;
+
+    let mut raw_lines = workflow.lines().map(str::to_string).collect::<Vec<_>>();
+    if legacy_gt {
+        raw_lines[metadata_header_line] = raw_lines[metadata_header_line].replacen("gt:", "gn:", 1);
+    }
+    raw_lines[enabled_line.line_no - 1] =
+        format!("{}enabled: {}", " ".repeat(enabled_line.indent), enabled);
+    let mut updated = raw_lines.join("\n");
+    if workflow.ends_with('\n') {
+        updated.push('\n');
+    }
+    parse_workflow(&updated)?;
+    Ok(updated)
+}
+
+fn metadata_section_range(lines: &[YamlLine]) -> Result<(std::ops::Range<usize>, bool)> {
+    if let Ok(range) = section_range(lines, "gn") {
+        return Ok((range, false));
+    }
+    if let Ok(range) = section_range(lines, "gt") {
+        return Ok((range, true));
+    }
+    Err(FlowError::Validation("缺少必填字段 gn".to_string()))
 }
 
 fn parse_triggers(

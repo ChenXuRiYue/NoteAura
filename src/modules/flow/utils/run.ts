@@ -1,17 +1,4 @@
-import type { FlowRunStatus, FlowTriggerSummary } from "../types";
-
-export function formatTime(value: string) {
-  if (!value) return "-";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString();
-}
-
-export function statusTone(enabled: boolean) {
-  return enabled
-    ? "border-green-200 bg-green-50 text-green-700"
-    : "border-slate-200 bg-slate-50 text-slate-600";
-}
+import type { FlowRunStatus } from "../types";
 
 export function runStatusText(status: FlowRunStatus) {
   switch (status) {
@@ -42,23 +29,6 @@ export function runStatusTone(status: FlowRunStatus) {
       return "border-amber-200 bg-amber-50 text-amber-700";
     default:
       return "border-slate-200 bg-slate-50 text-slate-600";
-  }
-}
-
-export function triggerText(trigger: FlowTriggerSummary) {
-  switch (trigger.kind) {
-    case "workflow_dispatch":
-      return "手动运行入口";
-    case "schedule":
-      return "定时触发";
-    case "file_watch":
-      return "文件监听触发";
-    case "store_changed":
-      return "数据中心变更触发";
-    default:
-      if (trigger.kind.startsWith("git.")) return "Git 事件触发";
-      if (trigger.kind.startsWith("flow.")) return "Flow 运行事件触发";
-      return "事件触发";
   }
 }
 

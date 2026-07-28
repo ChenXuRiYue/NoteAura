@@ -2,7 +2,7 @@ export const SAMPLE_WORKFLOW = `name: 检查当前仓库
 
 gn:
   id: flow.check_workspace
-  enabled: false
+  enabled: true
   description: 检查当前仓库路径存在且不为空
 
 on:

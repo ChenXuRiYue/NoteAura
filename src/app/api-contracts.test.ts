@@ -57,12 +57,22 @@ describe("Flow Tauri command contracts", () => {
   });
 
   it("keeps validate, save, and run request DTOs stable", async () => {
+    const request = {
+      id: "flow.publish",
+      name: "发布",
+      enabled: true,
+      trigger: { kind: "workflow_dispatch", filters: {} },
+      job_id: "main",
+      steps: [{ uses: "noteaura/store/sync-now@v1", inputs: {} }],
+    };
     await flowApi.validate("name: test");
+    await flowApi.buildDraft(request);
     await flowApi.save("name: test", "手动");
     await flowApi.run("flow.publish");
 
     expect(mockedInvoke.mock.calls).toEqual([
       ["flow_validate", { workflow: "name: test" }],
+      ["flow_build_draft", { request }],
       ["flow_save", { request: { workflow: "name: test", folder: "手动" } }],
       ["flow_run", {
         id: "flow.publish",

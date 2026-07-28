@@ -1,4 +1,4 @@
-use na_flow::{parse_workflow, FlowRecord};
+use na_flow::{parse_workflow, set_workflow_enabled, FlowRecord};
 
 use super::support::VALID_WORKFLOW;
 
@@ -52,4 +52,28 @@ fn flow_record_round_trips_as_json() {
     assert_eq!(restored.summary.id, "flow.daily_evening_backup");
     assert_eq!(restored.enabled, record.enabled);
     assert_eq!(restored.folder.as_deref(), Some("定时"));
+}
+
+#[test]
+fn updates_enabled_in_raw_workflow_without_rewriting_other_fields() {
+    let updated = set_workflow_enabled(VALID_WORKFLOW, true).unwrap();
+
+    assert!(updated.contains("  enabled: true"));
+    assert!(updated.contains("id: flow.daily_evening_backup"));
+    assert!(parse_workflow(&updated).unwrap().enabled);
+}
+
+#[test]
+fn accepts_legacy_gt_metadata_and_migrates_it_when_enabled_changes() {
+    let legacy = VALID_WORKFLOW.replacen("gn:", "gt:", 1);
+    assert_eq!(
+        parse_workflow(&legacy).unwrap().id,
+        "flow.daily_evening_backup"
+    );
+
+    let updated = set_workflow_enabled(&legacy, true).unwrap();
+    assert!(updated.contains("\ngn:\n"));
+    assert!(!updated.contains("\ngt:\n"));
+    assert!(updated.contains("  enabled: true"));
+    assert!(parse_workflow(&updated).unwrap().enabled);
 }

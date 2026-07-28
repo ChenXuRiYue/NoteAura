@@ -64,6 +64,52 @@ jobs:
 }
 
 #[test]
+fn runner_accepts_legacy_gt_workspace_expressions() {
+    let workflow = r#"
+name: 旧版表达式
+
+gt:
+  id: flow.legacy_expression
+  enabled: true
+
+on:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: gittributary-local
+    steps:
+      - id: repository
+        uses: noteaura/files/assert-exists@v1
+        with:
+          path: ${{ gt.workspace.active_repo }}
+"#;
+    let summary = parse_workflow(workflow).unwrap();
+    let record = FlowRecord::new(
+        workflow.to_string(),
+        summary,
+        None,
+        "2026-06-25T00:00:00Z".to_string(),
+        "2026-06-25T00:00:00Z".to_string(),
+    );
+    let mut executor = DryRunActionExecutor;
+
+    let report = run_flow_with_executor(
+        &record,
+        FlowRunRequest {
+            intent: None,
+            inputs: json!({}),
+        },
+        &test_node_registry(),
+        json!({ "active_repo": "/tmp/legacy" }),
+        &mut executor,
+    );
+
+    assert_eq!(report.status, FlowRunStatus::Succeeded);
+    assert_eq!(report.jobs[0].nodes[0].inputs["path"], "/tmp/legacy");
+}
+
+#[test]
 fn runner_observer_receives_only_safe_ordered_lifecycle_metadata() {
     #[derive(Default)]
     struct Collector(Vec<FlowLifecycleEvent>);

@@ -36,13 +36,17 @@ fn render_value(value: &str, context: &FlowExecutionContext) -> Result<String> {
 
 fn resolve_expression(expression: &str, context: &FlowExecutionContext) -> Result<String> {
     let value = match expression {
-        "gn.now" => Value::String(context.now.clone()),
-        "gn.workspace.active_repo" => get_path(&context.workspace, &["active_repo"])
-            .cloned()
-            .unwrap_or(Value::Null),
-        "gn.workspace.active_branch" => get_path(&context.workspace, &["active_branch"])
-            .cloned()
-            .unwrap_or(Value::Null),
+        "gn.now" | "gt.now" => Value::String(context.now.clone()),
+        "gn.workspace.active_repo" | "gt.workspace.active_repo" => {
+            get_path(&context.workspace, &["active_repo"])
+                .cloned()
+                .unwrap_or(Value::Null)
+        }
+        "gn.workspace.active_branch" | "gt.workspace.active_branch" => {
+            get_path(&context.workspace, &["active_branch"])
+                .cloned()
+                .unwrap_or(Value::Null)
+        }
         _ if expression.starts_with("event.") => {
             resolve_path_expression(expression, "event", &context.event)?
         }

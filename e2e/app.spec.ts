@@ -75,7 +75,16 @@ async function installTauriHarness(page: Page) {
       flow_list: [],
       flow_list_folders: [],
       flow_event_catalog: [],
-      flow_node_catalog: [],
+      flow_node_catalog: [{
+        uses: "noteaura/store/sync-now@v1",
+        name: "同步数据中心",
+        node_type: "sync",
+        summary: "立即同步数据中心配置仓库",
+        description: "执行一次完整同步。",
+        inputs_schema: {},
+        outputs_schema: { message: "string" },
+        source: { kind: "core", id: null, name: "Core", version: null },
+      }],
       store_namespaces: [{ name: "settings", count: 2, visibility: "public" }],
       store_list_environments: ["default"],
       store_active_environment: "default",
@@ -126,6 +135,9 @@ async function installTauriHarness(page: Page) {
       get_log: [],
     };
 
+    let savedFlow: Record<string, any> | null = null;
+    let builtDraft: Record<string, any> | null = null;
+
     target.__TAURI_INTERNALS__ = {
       invoke: async (command, args = {}) => {
         target.__NA_TAURI_CALLS__.push({ cmd: command, args });
@@ -140,6 +152,78 @@ async function installTauriHarness(page: Page) {
         }
         if (command === "commit_all") {
           return { ...(responses.commit_all as object), message: String(args.message ?? "") };
+        }
+        if (command === "flow_list") {
+          if (!savedFlow) return [];
+          return [{
+            id: savedFlow.summary.id,
+            key: `workflow.${savedFlow.summary.id}`,
+            summary: savedFlow.summary,
+            enabled: savedFlow.enabled,
+            folder: savedFlow.folder,
+            created_at: savedFlow.created_at,
+            updated_at: savedFlow.updated_at,
+          }];
+        }
+        if (command === "flow_get") return savedFlow;
+        if (command === "flow_build_draft") {
+          const request = args.request as Record<string, any>;
+          const summary = {
+            id: request.id,
+            name: request.name,
+            description: request.description ?? null,
+            enabled: request.enabled,
+            triggers: [{ kind: "workflow_dispatch", label: "手动运行", filters: {} }],
+            jobs: [{ id: "main", name: null, steps: request.steps }],
+            step_count: request.steps.length,
+          };
+          builtDraft = {
+            raw_yaml: `name: ${request.name}\ngn:\n  id: ${request.id}\n  enabled: true\non:\n  workflow_dispatch:\njobs:\n  main:\n    steps:\n      - uses: noteaura/store/sync-now@v1\n`,
+            summary,
+            nodes: [],
+            diagnostics: [],
+          };
+          return builtDraft;
+        }
+        if (command === "flow_save") {
+          if (!builtDraft) throw new Error("missing draft");
+          savedFlow = {
+            raw_yaml: builtDraft.raw_yaml,
+            summary: builtDraft.summary,
+            enabled: builtDraft.summary.enabled,
+            folder: (args.request as Record<string, any>).folder,
+            created_at: "2026-07-28T00:00:00Z",
+            updated_at: "2026-07-28T00:00:00Z",
+          };
+          return savedFlow;
+        }
+        if (command === "flow_run") {
+          if (!savedFlow) throw new Error("missing flow");
+          return {
+            run_id: "run-e2e",
+            flow_id: savedFlow.summary.id,
+            flow_name: savedFlow.summary.name,
+            status: "succeeded",
+            trigger: "workflow_dispatch",
+            reason: "manual_run",
+            started_at: "2026-07-28T00:00:00Z",
+            finished_at: "2026-07-28T00:00:01Z",
+            jobs: [{
+              run_id: "run-e2e",
+              flow_id: savedFlow.summary.id,
+              job_id: "main",
+              status: "succeeded",
+              nodes: [{
+                run_id: "run-e2e",
+                flow_id: savedFlow.summary.id,
+                job_id: "main",
+                node_id: "sync-now",
+                uses: "noteaura/store/sync-now@v1",
+                status: "succeeded",
+                message: "同步完成",
+              }],
+            }],
+          };
         }
         return responses[command] ?? null;
       },
@@ -213,8 +297,8 @@ test("navigates across Flow, software data, opened repositories, and plugin mana
   await page.goto("/");
 
   await page.getByRole("button", { name: "Flow" }).click();
-  await expect(page.getByText("Flow:0", { exact: false })).toBeVisible();
-  await expect(page.getByText(/还没有 Flow/)).toBeVisible();
+  await expect(page.getByText("我的 Flow", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "还没有 Flow" })).toBeVisible();
 
   await page.getByRole("button", { name: "设置" }).click();
   const settingsNavigation = page.getByRole("navigation", { name: "设置分类" });
@@ -241,6 +325,23 @@ test("navigates across Flow, software data, opened repositories, and plugin mana
   await page.getByRole("button", { name: "插件" }).click();
   await expect(page.getByPlaceholder("搜索插件")).toBeVisible();
   await expect(page.getByText("没有符合条件的插件。", { exact: true })).toBeVisible();
+});
+
+test("creates and runs a beginner Flow", async ({ page, tauri }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Flow" }).click();
+
+  await page.getByRole("complementary", { name: "Flow 列表" }).getByRole("button", { name: "新建 Flow" }).click();
+  await page.getByRole("textbox", { name: "Flow 名称" }).fill("同步笔记数据");
+  await page.getByRole("combobox", { name: "执行动作" }).selectOption("noteaura/store/sync-now@v1");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+
+  await expect(page.getByRole("heading", { name: "同步笔记数据" })).toBeVisible();
+  await page.getByRole("button", { name: "运行", exact: true }).click();
+  await expect(page.getByText("同步完成", { exact: true })).toBeVisible();
+  expect(await tauri.callsFor("flow_build_draft")).toHaveLength(1);
+  expect(await tauri.callsFor("flow_save")).toHaveLength(1);
+  expect(await tauri.callsFor("flow_run")).toHaveLength(1);
 });
 
 test("configures primary sidebar visibility from settings", async ({ page, tauri }) => {

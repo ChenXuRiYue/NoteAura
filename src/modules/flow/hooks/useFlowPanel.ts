@@ -1,252 +1,387 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+
+import { EXTENSIONS_CHANGED_EVENT } from "@/platform/extensions/events";
 
 import { flowApi } from "../api";
 import { DEFAULT_FLOW_FOLDER, SAMPLE_WORKFLOW } from "../constants";
-import type { FlowContextMenuState, FlowFolderCreateDraft, FlowPoint, FlowTreeSelection } from "../components/flowBrowserTypes";
-import { FLOW_ACTION_MENU_WIDTH, flowActionMenuHeight } from "../components/flowMenuGeometry";
-import type { FlowListItem, FlowListMode, FlowRecord, FlowRunReport, FlowSection, ViewMode } from "../types";
+import { createBlankFormStep, flowInputLabel, type FlowFormDraft } from "../components/FlowFormEditor";
+import type {
+  FlowBuildRequest,
+  FlowListItem,
+  FlowNodeDefinition,
+  FlowRecord,
+  FlowRunReport,
+} from "../types";
 import { normalizeFolder } from "../utils";
-import { useFlowUiState } from "../uiState";
-import { useFlowCatalogs } from "./useFlowCatalogs";
+
+export type FlowEditorMode = "form" | "yaml" | null;
+
+let localStepSequence = 0;
+
+function nextStepKey() {
+  localStepSequence += 1;
+  return `step-${localStepSequence}`;
+}
+
+function nextFlowId() {
+  const uuid = globalThis.crypto?.randomUUID?.().replace(/-/g, "");
+  const fallback = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  return `flow.${uuid || fallback}`;
+}
+
+function errorMessage(error: unknown) {
+  const raw = error instanceof Error ? error.message : String(error);
+  const known: Record<string, string> = {
+    flow_disabled: "Flow 已暂停，请先启用。",
+    flow_run_already_in_progress: "另一个 Flow 正在运行，请稍后再试。",
+  };
+  return known[raw] ?? raw;
+}
+
+function serializeDraft(draft: FlowFormDraft | null) {
+  return draft ? JSON.stringify(draft) : "";
+}
+
+export function isFormCompatible(record: FlowRecord, definitions: FlowNodeDefinition[]) {
+  const { triggers, jobs } = record.summary;
+  if (triggers.length !== 1 || triggers[0]?.kind !== "workflow_dispatch" || jobs.length !== 1) return false;
+  return jobs[0].steps.every((step) => definitions.some((definition) => definition.uses === step.uses));
+}
+
+export function formDraftFromRecord(record: FlowRecord): FlowFormDraft {
+  return {
+    id: record.summary.id,
+    name: record.summary.name,
+    description: record.summary.description ?? null,
+    enabled: record.enabled,
+    folder: normalizeFolder(record.folder, record.summary),
+    triggerFilters: record.summary.triggers[0].filters ?? {},
+    jobId: record.summary.jobs[0].id,
+    jobName: record.summary.jobs[0].name ?? null,
+    steps: record.summary.jobs[0].steps.map((step) => ({
+      key: nextStepKey(),
+      id: step.id ?? null,
+      name: step.name ?? null,
+      uses: step.uses,
+      inputs: step.inputs ?? {},
+    })),
+  };
+}
+
+export function validateFlowForm(draft: FlowFormDraft, definitions: FlowNodeDefinition[]) {
+  if (!draft.name.trim()) return "请填写 Flow 名称。";
+  if (draft.steps.length === 0) return "请至少添加一个执行步骤。";
+
+  for (const [index, step] of draft.steps.entries()) {
+    if (!step.uses) return `步骤 ${index + 1} 请选择执行动作。`;
+    const definition = definitions.find((item) => item.uses === step.uses);
+    if (!definition) return `步骤 ${index + 1} 的执行动作当前不可用。`;
+    for (const [key, type] of Object.entries(definition.inputs_schema)) {
+      if (!type.endsWith("?") && type !== "boolean" && !step.inputs[key]?.trim()) {
+        return `步骤 ${index + 1} 请填写${flowInputLabel(key)}。`;
+      }
+    }
+  }
+  return null;
+}
+
+function buildRequest(draft: FlowFormDraft): FlowBuildRequest {
+  return {
+    id: draft.id,
+    name: draft.name.trim(),
+    description: draft.description,
+    enabled: draft.enabled,
+    trigger: { kind: "workflow_dispatch", filters: draft.triggerFilters },
+    job_id: draft.jobId,
+    job_name: draft.jobName,
+    steps: draft.steps.map((step) => ({
+      id: step.id,
+      name: step.name,
+      uses: step.uses,
+      inputs: Object.fromEntries(Object.entries(step.inputs).filter(([, value]) => value !== "")),
+    })),
+  };
+}
 
 export function useFlowPanel() {
-  const [section, setSection] = useState<FlowSection>("flows");
   const [flows, setFlows] = useState<FlowListItem[]>([]);
-  const [folders, setFolders] = useState<string[]>([DEFAULT_FLOW_FOLDER]);
+  const [nodeDefinitions, setNodeDefinitions] = useState<FlowNodeDefinition[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<FlowRecord | null>(null);
-  const [mode, setMode] = useState<ViewMode>("read");
-  const [isEditingYaml, setIsEditingYaml] = useState(false);
-  const [listMode, setListMode] = useState<FlowListMode>("tree");
-  const [fileListWidth, setFileListWidth] = useState(320);
-  const [editorYaml, setEditorYaml] = useState(SAMPLE_WORKFLOW);
-  const [editorFolder, setEditorFolder] = useState(DEFAULT_FLOW_FOLDER);
-  const [contextMenu, setContextMenu] = useState<FlowContextMenuState>(null);
-  const [flowMenuOpen, setFlowMenuOpen] = useState(false);
-  const [folderCreateDraft, setFolderCreateDraft] = useState<FlowFolderCreateDraft>(null);
+  const [editorMode, setEditorMode] = useState<FlowEditorMode>(null);
+  const [formDraft, setFormDraft] = useState<FlowFormDraft | null>(null);
+  const [formBaseline, setFormBaseline] = useState("");
+  const [editorYaml, setEditorYamlState] = useState(SAMPLE_WORKFLOW);
+  const [yamlBaseline, setYamlBaseline] = useState(SAMPLE_WORKFLOW);
   const [editorStatus, setEditorStatus] = useState<"idle" | "valid" | "invalid">("idle");
   const [editorError, setEditorError] = useState<string | null>(null);
-  const [lastRun, setLastRun] = useState<FlowRunReport | null>(null);
+  const [lastRuns, setLastRuns] = useState<Record<string, FlowRunReport>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isRunningFlow, setIsRunningFlow] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const flowMenuRef = useRef<HTMLDivElement | null>(null);
-  const {
-    events,
-    nodeDefinitions,
-    flowNodes,
-    isEventsLoading,
-    isNodeDefinitionsLoading,
-    isFlowNodesLoading,
-    loadEvents,
-    loadNodeDefinitions,
-    loadFlowNodes,
-  } = useFlowCatalogs(selectedId, setLoadError);
 
-  const canOperate = mode === "operate";
-  const enabledCount = flows.filter((flow) => flow.enabled).length;
-  const clearRunIfDifferent = useCallback((flowId: string | null) => {
-    setLastRun((current) => {
-      if (!current) return current;
-      return current.flow_id === flowId ? current : null;
-    });
-  }, []);
+  const formDirty = editorMode === "form" && serializeDraft(formDraft) !== formBaseline;
+  const yamlDirty = editorMode === "yaml" && editorYaml !== yamlBaseline;
+  const hasUnsavedChanges = formDirty || yamlDirty;
+  const lastRun = selectedId ? lastRuns[selectedId] ?? null : null;
+
   const loadFlows = useCallback(async (preferredId?: string | null) => {
+    const list = await flowApi.list();
+    setFlows(list);
+    setLoadError(null);
+    const nextId = preferredId && list.some((flow) => flow.id === preferredId)
+      ? preferredId
+      : list[0]?.id ?? null;
+    setSelectedId(nextId);
+    if (!nextId) setSelectedRecord(null);
+    return list;
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
     setIsLoading(true);
     setLoadError(null);
-    try {
-      const list = await flowApi.list();
-      const folderList = await flowApi.listFolders();
-      const normalizedFolders = Array.from(new Set([
-        ...folderList.map((folder) => normalizeFolder(folder)),
-        ...list.map((flow) => normalizeFolder(flow.folder, flow.summary)),
-      ])).sort();
-      setFlows(list);
-      setFolders(normalizedFolders.length > 0 ? normalizedFolders : [DEFAULT_FLOW_FOLDER]);
-      const nextId = preferredId && list.some((flow) => flow.id === preferredId)
-        ? preferredId
-        : list[0]?.id ?? null;
-      setSelectedId(nextId);
-      clearRunIfDifferent(nextId);
-      if (nextId) {
-        setSelectedFolder(null);
-      }
-      if (!nextId) {
-        setSelectedRecord(null);
-      }
-      return { list, folders: normalizedFolders };
-    } catch (error) {
-      setLoadError(error instanceof Error ? error.message : String(error));
-      return { list: [] as FlowListItem[], folders: [] as string[] };
-    } finally {
-      setIsLoading(false);
-    }
-  }, [clearRunIfDifferent]);
+    void Promise.all([flowApi.list(), flowApi.nodeCatalog()]).then(([flowList, definitions]) => {
+      if (cancelled) return;
+      setFlows(flowList);
+      setNodeDefinitions(definitions);
+      setSelectedId(flowList[0]?.id ?? null);
+    }).catch((error) => {
+      if (!cancelled) setLoadError(errorMessage(error));
+    }).finally(() => {
+      if (!cancelled) setIsLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, []);
 
-  const loadRecord = useCallback(async (id: string | null) => {
-    if (!id) {
+  useEffect(() => {
+    let cancelled = false;
+    const refreshNodeDefinitions = () => {
+      void flowApi.nodeCatalog().then((definitions) => {
+        if (cancelled) return;
+        setNodeDefinitions(definitions);
+        setLoadError(null);
+      }).catch((error) => {
+        if (!cancelled) setLoadError(errorMessage(error));
+      });
+    };
+    window.addEventListener(EXTENSIONS_CHANGED_EVENT, refreshNodeDefinitions);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(EXTENSIONS_CHANGED_EVENT, refreshNodeDefinitions);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!selectedId) {
       setSelectedRecord(null);
-      clearRunIfDifferent(null);
       return;
     }
-    try {
-      const record = await flowApi.get(id);
-      setSelectedRecord(record);
-      clearRunIfDifferent(record?.summary.id ?? null);
-    } catch (error) {
-      setLoadError(error instanceof Error ? error.message : String(error));
-      setSelectedRecord(null);
-    }
-  }, [clearRunIfDifferent]);
-
-  useFlowUiState({
-    state: { section, mode, listMode, fileListWidth, selectedId, selectedFolder, isEditingYaml, editorFolder, editorYaml },
-    setters: {
-      section: setSection, mode: setMode, listMode: setListMode, fileListWidth: setFileListWidth,
-      selectedId: setSelectedId, selectedFolder: setSelectedFolder, selectedRecord: setSelectedRecord,
-      editorFolder: setEditorFolder, editorYaml: setEditorYaml, isEditingYaml: setIsEditingYaml,
-    },
-    loadFlows,
-  });
+    let cancelled = false;
+    void flowApi.get(selectedId).then((record) => {
+      if (!cancelled) setSelectedRecord(record);
+    }).catch((error) => {
+      if (!cancelled) {
+        setSelectedRecord(null);
+        setLoadError(errorMessage(error));
+      }
+    });
+    return () => { cancelled = true; };
+  }, [selectedId]);
 
   useEffect(() => {
-    void loadRecord(selectedId);
-  }, [loadRecord, selectedId]);
-
-  useEffect(() => {
+    if (editorMode !== "yaml") return;
     if (!editorYaml.trim()) {
       setEditorStatus("idle");
       setEditorError(null);
       return;
     }
-
     let cancelled = false;
-    const handle = window.setTimeout(async () => {
-      try {
-        await flowApi.validate(editorYaml);
+    const handle = window.setTimeout(() => {
+      void flowApi.validate(editorYaml).then(() => {
         if (!cancelled) {
           setEditorStatus("valid");
           setEditorError(null);
         }
-      } catch (error) {
+      }).catch((error) => {
         if (!cancelled) {
           setEditorStatus("invalid");
-          setEditorError(error instanceof Error ? error.message : String(error));
+          setEditorError(errorMessage(error));
         }
-      }
+      });
     }, 250);
-
     return () => {
       cancelled = true;
       window.clearTimeout(handle);
     };
-  }, [editorYaml]);
+  }, [editorMode, editorYaml]);
 
-  const startCreate = () => {
-    setSelectedId(null);
-    setSelectedFolder(editorFolder);
-    setSelectedRecord(null);
-    setLastRun(null);
-    setEditorYaml(SAMPLE_WORKFLOW);
-    setEditorStatus("idle");
+  const confirmDiscard = useCallback(() => {
+    return !hasUnsavedChanges || window.confirm("当前 Flow 还有未保存的修改，确定要放弃吗？");
+  }, [hasUnsavedChanges]);
+
+  const selectFlow = (id: string) => {
+    if (id === selectedId && editorMode === null) return;
+    if (!confirmDiscard()) return;
+    setEditorMode(null);
     setEditorError(null);
-    setIsEditingYaml(true);
+    setLoadError(null);
+    setFormDraft(null);
+    setSelectedId(id);
   };
 
-  const startCreateInFolder = (folder: string) => {
-    setEditorFolder(folder);
+  const startCreate = () => {
+    if (!confirmDiscard()) return;
+    setLoadError(null);
+    const draft: FlowFormDraft = {
+      id: nextFlowId(),
+      name: "",
+      description: null,
+      enabled: true,
+      folder: DEFAULT_FLOW_FOLDER,
+      triggerFilters: {},
+      jobId: "main",
+      jobName: null,
+      steps: [createBlankFormStep(nextStepKey())],
+    };
     setSelectedId(null);
-    setSelectedFolder(folder);
     setSelectedRecord(null);
-    setLastRun(null);
-    setEditorYaml(SAMPLE_WORKFLOW);
+    setFormDraft(draft);
+    setFormBaseline(serializeDraft(draft));
+    setEditorError(null);
+    setEditorMode("form");
+  };
+
+  const startCreateYaml = () => {
+    if (!confirmDiscard()) return;
+    setLoadError(null);
+    setSelectedId(null);
+    setSelectedRecord(null);
+    setEditorYamlState(SAMPLE_WORKFLOW);
+    setYamlBaseline(SAMPLE_WORKFLOW);
     setEditorStatus("idle");
     setEditorError(null);
-    setIsEditingYaml(true);
+    setEditorMode("yaml");
   };
 
   const startEdit = () => {
-    if (selectedRecord) {
-      setEditorYaml(selectedRecord.raw_yaml);
-      setEditorFolder(normalizeFolder(selectedRecord.folder, selectedRecord.summary));
-    } else if (selectedFolder) {
-      setEditorFolder(selectedFolder);
-    }
-    setEditorStatus("idle");
-    setEditorError(null);
-    setIsEditingYaml(true);
-  };
-
-  const startEditFlowById = async (id: string) => {
-    try {
-      const record = await flowApi.get(id);
-      if (!record) return;
-      setSelectedId(id);
-      setSelectedFolder(null);
-      setSelectedRecord(record);
-      setLastRun(null);
-      setEditorYaml(record.raw_yaml);
-      setEditorFolder(normalizeFolder(record.folder, record.summary));
-      setEditorStatus("idle");
-      setEditorError(null);
-      setIsEditingYaml(true);
-    } catch (error) {
-      setLoadError(error instanceof Error ? error.message : String(error));
-    }
-  };
-
-  const changeMode = (nextMode: ViewMode) => setMode(nextMode);
-
-  const saveWorkflow = async () => {
-    if (!editorYaml.trim()) {
-      setEditorStatus("invalid");
-      setEditorError("YAML 不能为空");
+    if (!selectedRecord) return;
+    setLoadError(null);
+    if (!isFormCompatible(selectedRecord, nodeDefinitions)) {
+      startEditYaml();
       return;
     }
+    const draft = formDraftFromRecord(selectedRecord);
+    setFormDraft(draft);
+    setFormBaseline(serializeDraft(draft));
+    setEditorError(null);
+    setEditorMode("form");
+  };
 
+  const startEditYaml = () => {
+    if (!selectedRecord || !confirmDiscard()) return;
+    setLoadError(null);
+    setEditorYamlState(selectedRecord.raw_yaml);
+    setYamlBaseline(selectedRecord.raw_yaml);
+    setEditorStatus("idle");
+    setEditorError(null);
+    setEditorMode("yaml");
+  };
+
+  const updateFormDraft = (draft: FlowFormDraft) => {
+    setFormDraft(draft);
+    setEditorError(null);
+  };
+
+  const setEditorYaml = (yaml: string) => {
+    setEditorYamlState(yaml);
+    setEditorError(null);
+  };
+
+  const saveForm = async () => {
+    if (!formDraft) return;
+    const validationError = validateFlowForm(formDraft, nodeDefinitions);
+    if (validationError) {
+      setEditorError(validationError);
+      return;
+    }
     setIsSaving(true);
+    setEditorError(null);
     try {
-      const record = await flowApi.save(editorYaml, editorFolder);
+      const draft = await flowApi.buildDraft(buildRequest(formDraft));
+      const blockingDiagnostics = draft.diagnostics.filter((diagnostic) => diagnostic.severity === "error");
+      if (blockingDiagnostics.length > 0) {
+        setEditorError(blockingDiagnostics.map((diagnostic) => diagnostic.message).join("；"));
+        return;
+      }
+      const record = await flowApi.save(draft.raw_yaml, formDraft.folder);
       setSelectedRecord(record);
       setSelectedId(record.summary.id);
-      setSelectedFolder(null);
-      setLastRun(null);
-      setIsEditingYaml(false);
+      setEditorMode(null);
+      setFormDraft(null);
       await loadFlows(record.summary.id);
-      await loadFlowNodes(record.summary.id);
     } catch (error) {
-      setEditorStatus("invalid");
-      setEditorError(error instanceof Error ? error.message : String(error));
+      setEditorError(errorMessage(error));
     } finally {
       setIsSaving(false);
     }
   };
 
+  const saveYaml = async () => {
+    if (!editorYaml.trim()) {
+      setEditorStatus("invalid");
+      setEditorError("YAML 不能为空。");
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const folder = selectedRecord ? normalizeFolder(selectedRecord.folder, selectedRecord.summary) : DEFAULT_FLOW_FOLDER;
+      const record = await flowApi.save(editorYaml, folder);
+      setSelectedRecord(record);
+      setSelectedId(record.summary.id);
+      setEditorMode(null);
+      await loadFlows(record.summary.id);
+    } catch (error) {
+      setEditorStatus("invalid");
+      setEditorError(errorMessage(error));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const cancelEdit = () => {
+    if (!confirmDiscard()) return;
+    setEditorMode(null);
+    setEditorError(null);
+    setFormDraft(null);
+    if (!selectedId && flows.length > 0) setSelectedId(flows[0].id);
+  };
+
   const toggleEnabled = async (enabled: boolean) => {
     if (!selectedRecord) return;
+    setLoadError(null);
     try {
       const record = await flowApi.setEnabled(selectedRecord.summary.id, enabled);
       setSelectedRecord(record);
-      await loadFlows(record.summary.id);
+      setFlows((current) => current.map((flow) => flow.id === record.summary.id
+        ? { ...flow, enabled: record.enabled, summary: record.summary, updated_at: record.updated_at }
+        : flow));
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : String(error));
+      setLoadError(errorMessage(error));
     }
   };
 
   const runSelectedFlow = async () => {
     const id = selectedRecord?.summary.id;
-    if (!id) return;
+    if (!id || !selectedRecord.enabled) return;
     setIsRunningFlow(true);
     setLoadError(null);
     try {
       const report = await flowApi.run(id);
-      setLastRun(report);
-      await loadFlows(id);
-      await loadFlowNodes(id);
+      setLastRuns((current) => ({ ...current, [id]: report }));
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : String(error));
+      setLoadError(errorMessage(error));
     } finally {
       setIsRunningFlow(false);
     }
@@ -254,247 +389,49 @@ export function useFlowPanel() {
 
   const deleteSelected = async () => {
     const id = selectedRecord?.summary.id;
-    if (!id) return;
+    if (!id || !window.confirm(`确定删除“${selectedRecord.summary.name}”吗？`)) return;
     try {
       await flowApi.delete(id);
-      setIsEditingYaml(false);
-      setLastRun(null);
+      setEditorMode(null);
+      setSelectedRecord(null);
+      setLastRuns((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
       await loadFlows(null);
     } catch (error) {
-      setEditorError(error instanceof Error ? error.message : String(error));
+      setLoadError(errorMessage(error));
     }
-  };
-
-  const deleteFlowById = async (id: string) => {
-    try {
-      await flowApi.delete(id);
-      setSelectedId(null);
-      setSelectedRecord(null);
-      setIsEditingYaml(false);
-      setLastRun(null);
-      await loadFlows(null);
-    } catch (error) {
-      setLoadError(error instanceof Error ? error.message : String(error));
-    }
-  };
-
-  const cancelEdit = () => {
-    if (selectedRecord) {
-      setEditorYaml(selectedRecord.raw_yaml);
-    } else {
-      setEditorYaml(SAMPLE_WORKFLOW);
-    }
-    setIsEditingYaml(false);
-    setEditorStatus("idle");
-    setEditorError(null);
-  };
-
-  const selectTreeItem = (selection: FlowTreeSelection) => {
-    if (selection.type === "flow") {
-      setSelectedId(selection.id);
-      setSelectedFolder(null);
-      setIsEditingYaml(false);
-      clearRunIfDifferent(selection.id);
-    } else {
-      setSelectedId(null);
-      setSelectedRecord(null);
-      setSelectedFolder(selection.path);
-      setEditorFolder(selection.path);
-      setIsEditingYaml(false);
-      setLastRun(null);
-    }
-  };
-
-  const openContextMenu = (selection: FlowTreeSelection, point: FlowPoint) => {
-    selectTreeItem(selection);
-    setFolderCreateDraft(null);
-    const menuHeight = flowActionMenuHeight(selection);
-    setContextMenu({
-      selection,
-      left: Math.max(8, Math.min(point.x, window.innerWidth - FLOW_ACTION_MENU_WIDTH - 8)),
-      top: Math.max(8, Math.min(point.y, window.innerHeight - menuHeight - 8)),
-    });
-  };
-
-  const closeContextMenu = () => setContextMenu(null);
-
-  useEffect(() => {
-    if (!contextMenu) return;
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target as Element | null;
-      if (target?.closest("[data-flow-floating-actions]")) {
-        return;
-      }
-      if (target?.closest("[data-flow-folder-create]")) {
-        return;
-      }
-      closeContextMenu();
-    };
-    window.addEventListener("pointerdown", handlePointerDown, true);
-    return () => window.removeEventListener("pointerdown", handlePointerDown, true);
-  }, [contextMenu]);
-
-  useEffect(() => {
-    if (!flowMenuOpen) return;
-
-    const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (!flowMenuRef.current?.contains(event.target as Node)) {
-        setFlowMenuOpen(false);
-      }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setFlowMenuOpen(false);
-    };
-
-    document.addEventListener("pointerdown", closeOnOutsidePointer);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOnOutsidePointer);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [flowMenuOpen]);
-
-  const persistFolder = async (path: string) => {
-    const normalizedPath = normalizeFolder(path);
-    try {
-      const nextFolders = await flowApi.createFolder(normalizedPath);
-      setFolders(nextFolders.length > 0 ? nextFolders : [DEFAULT_FLOW_FOLDER]);
-      setSelectedId(null);
-      setSelectedRecord(null);
-      setSelectedFolder(normalizedPath);
-      setEditorFolder(normalizedPath);
-      setIsEditingYaml(false);
-    } catch (error) {
-      setLoadError(error instanceof Error ? error.message : String(error));
-    }
-  };
-
-  const beginCreateChildFolder = (parent: string, position: { left: number; top: number }) => {
-    setContextMenu(null);
-    setSelectedId(null);
-    setSelectedRecord(null);
-    setSelectedFolder(parent);
-    setEditorFolder(parent);
-    setFolderCreateDraft({
-      parent,
-      left: position.left,
-      top: position.top,
-      value: "新文件夹",
-    });
-  };
-
-  const commitFolderCreateDraft = async () => {
-    if (!folderCreateDraft) return;
-    const input = folderCreateDraft.value.trim();
-    if (!input) {
-      setFolderCreateDraft(null);
-      return;
-    }
-    const path = normalizeFolder(`${folderCreateDraft.parent}/${input}`);
-    setFolderCreateDraft(null);
-    await persistFolder(path);
-  };
-
-  const changeSection = (nextSection: FlowSection) => {
-    setSection(nextSection);
-    if (nextSection === "events" || nextSection === "nodes") {
-      setContextMenu(null);
-      setFolderCreateDraft(null);
-    }
-  };
-
-  const deleteFolderByPath = async (path: string) => {
-    try {
-      const nextFolders = await flowApi.deleteFolder(path);
-      setFolders(nextFolders.length > 0 ? nextFolders : [DEFAULT_FLOW_FOLDER]);
-      setSelectedFolder(null);
-      await loadFlows(null);
-    } catch (error) {
-      setLoadError(error instanceof Error ? error.message : String(error));
-    }
-  };
-
-  const refreshActiveSection = () => {
-    if (section === "events") {
-      void loadEvents();
-    } else if (section === "nodes") {
-      void loadNodeDefinitions();
-      void loadFlowNodes(selectedId);
-    } else {
-      void loadFlows(selectedId);
-    }
-  };
-
-  const selectFlowFromMenu = (id: string) => {
-    setFlowMenuOpen(false);
-    changeSection("flows");
-    selectTreeItem({ type: "flow", id });
-  };
-
-  const createFlowFromMenu = () => {
-    setFlowMenuOpen(false);
-    changeSection("flows");
-    startCreate();
   };
 
   return {
-    section,
     flows,
-    events,
     nodeDefinitions,
-    flowNodes,
-    folders,
     selectedId,
-    selectedFolder,
     selectedRecord,
-    mode,
-    isEditingYaml,
-    listMode,
-    setListMode,
-    fileListWidth,
-    setFileListWidth,
+    editorMode,
+    formDraft,
     editorYaml,
-    setEditorYaml,
-    editorFolder,
-    setEditorFolder,
-    contextMenu,
-    flowMenuOpen,
-    setFlowMenuOpen,
-    folderCreateDraft,
-    setFolderCreateDraft,
     editorStatus,
     editorError,
     lastRun,
     isLoading,
-    isEventsLoading,
-    isNodeDefinitionsLoading,
-    isFlowNodesLoading,
     isSaving,
     isRunningFlow,
     loadError,
-    flowMenuRef,
-    canOperate,
-    enabledCount,
+    selectFlow,
     startCreate,
-    startCreateInFolder,
+    startCreateYaml,
     startEdit,
-    startEditFlowById,
-    changeMode,
-    saveWorkflow,
+    startEditYaml,
+    updateFormDraft,
+    setEditorYaml,
+    saveForm,
+    saveYaml,
+    cancelEdit,
     toggleEnabled,
     runSelectedFlow,
     deleteSelected,
-    deleteFlowById,
-    cancelEdit,
-    selectTreeItem,
-    openContextMenu,
-    closeContextMenu,
-    beginCreateChildFolder,
-    commitFolderCreateDraft,
-    changeSection,
-    deleteFolderByPath,
-    refreshActiveSection,
-    selectFlowFromMenu,
-    createFlowFromMenu,
   };
 }

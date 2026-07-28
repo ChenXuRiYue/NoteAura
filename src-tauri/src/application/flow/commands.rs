@@ -198,6 +198,8 @@ pub(crate) fn flow_set_enabled(
         .get(&id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("Flow 不存在: {id}"))?;
+    record.raw_yaml =
+        na_flow::set_workflow_enabled(&record.raw_yaml, enabled).map_err(|e| e.to_string())?;
     record.set_enabled(enabled, na_flow::now_rfc3339());
     data.flows_mut().save(&record).map_err(|e| e.to_string())?;
     Ok(record)

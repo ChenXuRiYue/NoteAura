@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   EventDefinition,
   FlowListItem,
+  FlowBuildDraft,
+  FlowBuildRequest,
   FlowNodeDefinition,
   FlowNodeSpec,
   FlowRecord,
@@ -20,6 +22,7 @@ export const flowApi = {
   nodes: (id: string) => invoke<FlowNodeSpec[]>("flow_nodes", { id }),
   get: (id: string) => invoke<FlowRecord | null>("flow_get", { id }),
   validate: (workflow: string) => invoke<FlowSummary>("flow_validate", { workflow }),
+  buildDraft: (request: FlowBuildRequest) => invoke<FlowBuildDraft>("flow_build_draft", { request }),
   save: (workflow: string, folder: string) => invoke<FlowRecord>("flow_save", {
     request: { workflow, folder },
   }),

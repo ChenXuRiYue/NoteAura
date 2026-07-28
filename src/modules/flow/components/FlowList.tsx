@@ -1,0 +1,74 @@
+import { Code2, MoreHorizontal, Plus } from "lucide-react";
+
+import { Button } from "@/shared/ui/button";
+import { cn } from "@/shared/lib/utils";
+import type { FlowListItem } from "../types";
+
+export function FlowList({
+  flows,
+  selectedId,
+  onSelect,
+  onCreate,
+  onCreateYaml,
+}: {
+  flows: FlowListItem[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onCreate: () => void;
+  onCreateYaml: () => void;
+}) {
+  return (
+    <aside aria-label="Flow 列表" className="flex h-full w-32 shrink-0 flex-col border-r bg-muted/10 sm:w-40 md:w-52">
+      <div className="flex h-10 shrink-0 items-center justify-between gap-1 border-b px-2.5">
+        <span className="na-body-strong">我的 Flow</span>
+        <div className="flex shrink-0 items-center">
+          <Button type="button" variant="ghost" size="icon" className="size-7" title="新建 Flow" aria-label="新建 Flow" onClick={onCreate}>
+            <Plus className="size-3.5" />
+          </Button>
+          <details className="relative">
+            <summary className="flex size-7 cursor-pointer list-none items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&::-webkit-details-marker]:hidden" aria-label="更多新建方式" title="更多新建方式">
+              <MoreHorizontal className="size-3.5" />
+            </summary>
+            <div className="absolute left-0 top-8 z-30 w-44 rounded-md border bg-popover p-1 text-popover-foreground shadow-lg">
+              <button
+                type="button"
+                className="flex h-8 w-full items-center gap-2 rounded px-2 text-left text-sm hover:bg-accent"
+                onClick={(event) => {
+                  event.currentTarget.closest("details")?.removeAttribute("open");
+                  onCreateYaml();
+                }}
+              >
+                <Code2 className="size-3.5" />
+                使用 YAML 新建
+              </button>
+            </div>
+          </details>
+        </div>
+      </div>
+      <div className="na-thin-scroll min-h-0 flex-1 overflow-y-auto py-1">
+        {flows.length === 0 ? (
+          <p className="na-caption px-2.5 py-3 text-muted-foreground">还没有 Flow</p>
+        ) : flows.map((flow) => (
+          <button
+            key={flow.id}
+            type="button"
+            aria-label={`${flow.summary.name} ${flow.enabled ? "on" : "off"}`}
+            onClick={() => onSelect(flow.id)}
+            className={cn(
+              "flex min-h-9 w-full items-center gap-2 px-2.5 py-1 text-left transition-colors",
+              selectedId === flow.id ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
+            )}
+          >
+            <span className="na-tree min-w-0 flex-1 truncate text-foreground">{flow.summary.name}</span>
+            <span className={cn(
+              "na-tree-meta w-6 shrink-0 text-right",
+              flow.enabled ? "text-green-600" : "text-muted-foreground",
+            )}>
+              {flow.enabled ? "on" : "off"}
+            </span>
+          </button>
+        ))}
+      </div>
+    </aside>
+  );
+}

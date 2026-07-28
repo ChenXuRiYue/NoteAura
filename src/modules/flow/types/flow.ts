@@ -46,3 +46,42 @@ export interface FlowListItem {
   updated_at: string;
   folder: string;
 }
+
+export interface FlowBuildTriggerRequest {
+  kind: string;
+  filters: Record<string, string[]>;
+}
+
+export interface FlowBuildStepRequest {
+  id?: string | null;
+  name?: string | null;
+  uses: string;
+  inputs: Record<string, string>;
+}
+
+export interface FlowBuildRequest {
+  id: string;
+  name: string;
+  description?: string | null;
+  enabled: boolean;
+  trigger: FlowBuildTriggerRequest;
+  job_id: string;
+  job_name?: string | null;
+  steps: FlowBuildStepRequest[];
+}
+
+export type FlowDiagnosticSeverity = "error" | "warning" | "info";
+
+export interface FlowDiagnostic {
+  severity: FlowDiagnosticSeverity;
+  code: string;
+  path: string;
+  message: string;
+}
+
+export interface FlowBuildDraft {
+  raw_yaml: string;
+  summary: FlowSummary;
+  nodes: import("./catalog").FlowNodeSpec[];
+  diagnostics: FlowDiagnostic[];
+}
