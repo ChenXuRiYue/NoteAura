@@ -7,14 +7,17 @@ import { DEFAULT_FLOW_FOLDER, SAMPLE_WORKFLOW } from "../constants";
 import { createBlankFormStep, flowInputLabel, type FlowFormDraft } from "../components/FlowFormEditor";
 import type {
   FlowBuildRequest,
+  FlowDetailViewMode,
   FlowListItem,
   FlowNodeDefinition,
   FlowRecord,
   FlowRunReport,
 } from "../types";
 import { normalizeFolder } from "../utils";
+import { restorePersistedRun } from "../utils/history";
 
 export type FlowEditorMode = "form" | "yaml" | null;
+export type FlowPanelSection = "library" | "history";
 
 let localStepSequence = 0;
 
@@ -103,11 +106,21 @@ function buildRequest(draft: FlowFormDraft): FlowBuildRequest {
   };
 }
 
+async function loadPersistedRuns(flows: FlowListItem[]) {
+  const summaries = await flowApi.listRuns(100);
+  return Promise.all(summaries.map(async (summary) => {
+    const result = await flowApi.runResult(summary.run_id).catch(() => null);
+    return restorePersistedRun(summary, result, flows);
+  }));
+}
+
 export function useFlowPanel() {
   const [flows, setFlows] = useState<FlowListItem[]>([]);
   const [nodeDefinitions, setNodeDefinitions] = useState<FlowNodeDefinition[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<FlowRecord | null>(null);
+  const [activeSection, setActiveSection] = useState<FlowPanelSection>("library");
+  const [detailViewMode, setDetailViewMode] = useState<FlowDetailViewMode>("graph");
   const [editorMode, setEditorMode] = useState<FlowEditorMode>(null);
   const [formDraft, setFormDraft] = useState<FlowFormDraft | null>(null);
   const [formBaseline, setFormBaseline] = useState("");
@@ -115,7 +128,7 @@ export function useFlowPanel() {
   const [yamlBaseline, setYamlBaseline] = useState(SAMPLE_WORKFLOW);
   const [editorStatus, setEditorStatus] = useState<"idle" | "valid" | "invalid">("idle");
   const [editorError, setEditorError] = useState<string | null>(null);
-  const [lastRuns, setLastRuns] = useState<Record<string, FlowRunReport>>({});
+  const [runHistory, setRunHistory] = useState<FlowRunReport[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isRunningFlow, setIsRunningFlow] = useState(false);
@@ -124,8 +137,6 @@ export function useFlowPanel() {
   const formDirty = editorMode === "form" && serializeDraft(formDraft) !== formBaseline;
   const yamlDirty = editorMode === "yaml" && editorYaml !== yamlBaseline;
   const hasUnsavedChanges = formDirty || yamlDirty;
-  const lastRun = selectedId ? lastRuns[selectedId] ?? null : null;
-
   const loadFlows = useCallback(async (preferredId?: string | null) => {
     const list = await flowApi.list();
     setFlows(list);
@@ -147,6 +158,11 @@ export function useFlowPanel() {
       setFlows(flowList);
       setNodeDefinitions(definitions);
       setSelectedId(flowList[0]?.id ?? null);
+      void loadPersistedRuns(flowList).then((reports) => {
+        if (!cancelled) setRunHistory(reports);
+      }).catch((error) => {
+        if (!cancelled) setLoadError(errorMessage(error));
+      });
     }).catch((error) => {
       if (!cancelled) setLoadError(errorMessage(error));
     }).finally(() => {
@@ -222,18 +238,37 @@ export function useFlowPanel() {
   }, [hasUnsavedChanges]);
 
   const selectFlow = (id: string) => {
-    if (id === selectedId && editorMode === null) return;
+    if (id === selectedId && editorMode === null) {
+      setActiveSection("library");
+      setDetailViewMode("graph");
+      return;
+    }
     if (!confirmDiscard()) return;
     setEditorMode(null);
     setEditorError(null);
     setLoadError(null);
     setFormDraft(null);
+    setDetailViewMode("graph");
+    setActiveSection("library");
     setSelectedId(id);
+  };
+
+  const selectSection = (section: FlowPanelSection) => {
+    if (section === activeSection) return;
+    if (!confirmDiscard()) return;
+    setEditorMode(null);
+    setEditorError(null);
+    setFormDraft(null);
+    setActiveSection(section);
+    if (section === "library" && !selectedId && flows.length > 0) {
+      setSelectedId(flows[0].id);
+    }
   };
 
   const startCreate = () => {
     if (!confirmDiscard()) return;
     setLoadError(null);
+    setActiveSection("library");
     const draft: FlowFormDraft = {
       id: nextFlowId(),
       name: "",
@@ -256,6 +291,7 @@ export function useFlowPanel() {
   const startCreateYaml = () => {
     if (!confirmDiscard()) return;
     setLoadError(null);
+    setActiveSection("library");
     setSelectedId(null);
     setSelectedRecord(null);
     setEditorYamlState(SAMPLE_WORKFLOW);
@@ -318,6 +354,7 @@ export function useFlowPanel() {
       const record = await flowApi.save(draft.raw_yaml, formDraft.folder);
       setSelectedRecord(record);
       setSelectedId(record.summary.id);
+      setDetailViewMode("graph");
       setEditorMode(null);
       setFormDraft(null);
       await loadFlows(record.summary.id);
@@ -340,6 +377,7 @@ export function useFlowPanel() {
       const record = await flowApi.save(editorYaml, folder);
       setSelectedRecord(record);
       setSelectedId(record.summary.id);
+      setDetailViewMode("yaml");
       setEditorMode(null);
       await loadFlows(record.summary.id);
     } catch (error) {
@@ -379,7 +417,8 @@ export function useFlowPanel() {
     setLoadError(null);
     try {
       const report = await flowApi.run(id);
-      setLastRuns((current) => ({ ...current, [id]: report }));
+      setRunHistory((current) => [report, ...current.filter((item) => item.run_id !== report.run_id)].slice(0, 100));
+      setActiveSection("history");
     } catch (error) {
       setLoadError(errorMessage(error));
     } finally {
@@ -393,12 +432,8 @@ export function useFlowPanel() {
     try {
       await flowApi.delete(id);
       setEditorMode(null);
+      setDetailViewMode("graph");
       setSelectedRecord(null);
-      setLastRuns((current) => {
-        const next = { ...current };
-        delete next[id];
-        return next;
-      });
       await loadFlows(null);
     } catch (error) {
       setLoadError(errorMessage(error));
@@ -410,16 +445,20 @@ export function useFlowPanel() {
     nodeDefinitions,
     selectedId,
     selectedRecord,
+    activeSection,
+    detailViewMode,
     editorMode,
     formDraft,
     editorYaml,
     editorStatus,
     editorError,
-    lastRun,
+    runHistory,
     isLoading,
     isSaving,
     isRunningFlow,
     loadError,
+    setDetailViewMode,
+    selectSection,
     selectFlow,
     startCreate,
     startCreateYaml,

@@ -122,6 +122,7 @@ pub fn run() {
             crate::application::flow::commands::flow_run,
             crate::application::flow::commands::flow_run_journal,
             crate::application::flow::commands::flow_run_list,
+            crate::application::flow::commands::flow_run_result,
             crate::application::data::commands::store_get,
             crate::application::data::commands::store_set,
             crate::application::data::commands::store_delete,

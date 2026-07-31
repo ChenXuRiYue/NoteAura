@@ -37,6 +37,8 @@ export interface FlowRecord {
   folder?: string | null;
 }
 
+export type FlowDetailViewMode = "graph" | "yaml";
+
 export interface FlowListItem {
   id: string;
   key: string;

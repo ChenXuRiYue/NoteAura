@@ -84,9 +84,11 @@ describe("Flow Tauri command contracts", () => {
   it("queries persisted run lifecycle by run id", async () => {
     await flowApi.runJournal("run_123");
     await flowApi.listRuns(50);
+    await flowApi.runResult("run_123");
     expect(mockedInvoke.mock.calls).toEqual([
       ["flow_run_journal", { runId: "run_123" }],
       ["flow_run_list", { limit: 50 }],
+      ["flow_run_result", { runId: "run_123" }],
     ]);
   });
 

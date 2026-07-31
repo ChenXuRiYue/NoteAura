@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use tauri::{AppHandle, Manager, State};
 
-use na_data::{DataHub, RunJournalRecord, RunJournalSummary};
+use na_data::{DataHub, RunJournalRecord, RunJournalSummary, SafeFlowRunResult};
 use na_flow::{
     CloudEvent, EventDefinition, EventDraft, EventReceipt, FlowBuildDraft, FlowBuildRequest,
     FlowNodeDefinition, FlowNodeOwner, FlowNodeRegistry, FlowNodeSpec, FlowRecord, FlowRunReport,
@@ -409,6 +409,17 @@ pub(crate) fn flow_run_list(
     let data = state.data.lock().unwrap();
     data.run_journal()
         .list_runs(limit.unwrap_or(100).clamp(1, 1000))
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub(crate) fn flow_run_result(
+    run_id: String,
+    state: State<'_, AppState>,
+) -> Result<Option<SafeFlowRunResult>, String> {
+    let data = state.data.lock().unwrap();
+    data.run_results()
+        .read(&run_id)
         .map_err(|error| error.to_string())
 }
 

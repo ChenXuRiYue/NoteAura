@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+
+import type { FlowNodeDefinition, FlowSummary } from "../types";
+import { buildFlowTopology, flowTriggerName } from "./topology";
+
+const definition: FlowNodeDefinition = {
+  uses: "noteaura/files/assert-exists@v1",
+  name: "校验文件存在",
+  node_type: "validate",
+  summary: "检查目标路径是否存在",
+  description: "检查文件。",
+  inputs_schema: { path: "string" },
+  outputs_schema: {},
+  source: { kind: "core", id: null, name: "Core", version: null },
+};
+
+function summary(): FlowSummary {
+  return {
+    id: "flow.check",
+    name: "检查仓库",
+    enabled: true,
+    triggers: [{ kind: "workflow_dispatch", label: "workflow_dispatch", filters: {} }],
+    jobs: [{
+      id: "main",
+      steps: [{ id: "check", uses: definition.uses, inputs: { path: "/tmp" } }],
+    }],
+    step_count: 1,
+  };
+}
+
+describe("Flow topology", () => {
+  it("builds the beginner flow as a compact trigger-to-step chain", () => {
+    const topology = buildFlowTopology(summary(), [definition]);
+
+    expect(topology.nodes.map((node) => [node.data.kind, node.data.label])).toEqual([
+      ["trigger", "手动运行"],
+      ["step", "校验文件存在"],
+    ]);
+    expect(topology.edges).toHaveLength(1);
+    expect(topology.edges[0]).toMatchObject({
+      source: topology.nodes[0].id,
+      target: topology.nodes[1].id,
+    });
+    expect(topology.nodes[1].position.y).toBeGreaterThan(topology.nodes[0].position.y);
+  });
+
+  it("lays out sequential steps on distinct rows", () => {
+    const value = summary();
+    value.jobs[0].steps.push(
+      { id: "sync", uses: definition.uses, inputs: {} },
+      { id: "publish", uses: definition.uses, inputs: {} },
+    );
+    value.step_count = 3;
+
+    const topology = buildFlowTopology(value, [definition]);
+    const stepRows = topology.nodes
+      .filter((node) => node.data.kind === "step")
+      .map((node) => node.position.y);
+
+    expect(new Set(stepRows).size).toBe(3);
+    expect(stepRows).toEqual([...stepRows].sort((left, right) => left - right));
+  });
+
+  it("preserves multiple triggers, jobs, empty jobs, and unknown actions", () => {
+    const complex = summary();
+    complex.triggers.push({ kind: "schedule", label: "schedule", detail: "0 8 * * *" });
+    complex.jobs = [
+      { id: "prepare", name: "准备", steps: [] },
+      { id: "publish", steps: [{ uses: "example/missing@v1", inputs: {} }] },
+    ];
+    complex.step_count = 1;
+
+    const topology = buildFlowTopology(complex, [definition]);
+
+    expect(topology.nodes.filter((node) => node.data.kind === "trigger")).toHaveLength(2);
+    expect(topology.nodes.filter((node) => node.data.kind === "job")).toHaveLength(2);
+    expect(topology.nodes.find((node) => node.data.label === "准备")?.data.description).toBe("无执行步骤");
+    expect(topology.nodes.find((node) => node.data.label === "example/missing@v1")?.data.description).toBe("动作当前不可用");
+    expect(topology.edges.filter((edge) => edge.target.includes("job:0"))).toHaveLength(2);
+  });
+
+  it("uses friendly names for known triggers and preserves unknown kinds", () => {
+    expect(flowTriggerName("file_watch")).toBe("文件变化");
+    expect(flowTriggerName("custom.event")).toBe("custom.event");
+  });
+});

@@ -22,7 +22,7 @@ export function FlowList({
   return (
     <aside aria-label="Flow 列表" className="flex h-full w-32 shrink-0 flex-col border-r bg-muted/10 sm:w-40 md:w-44">
       <div className="flex h-10 shrink-0 items-center justify-between gap-1 border-b px-2.5">
-        <span className="na-body-strong">我的 Flow</span>
+        <span className="na-body-strong">任务流</span>
         <div className="flex shrink-0 items-center">
           <Button type="button" variant="ghost" size="icon" className="size-7" title="新建 Flow" aria-label="新建 Flow" onClick={onCreate}>
             <Plus className="size-3.5" />

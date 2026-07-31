@@ -11,6 +11,7 @@ import type {
   FlowRunReport,
   RunJournalRecord,
   RunJournalSummary,
+  SafeFlowRunResult,
   FlowSummary,
 } from "./types";
 
@@ -39,6 +40,7 @@ export const flowApi = {
   }),
   runJournal: (runId: string) => invoke<RunJournalRecord[]>("flow_run_journal", { runId }),
   listRuns: (limit = 100) => invoke<RunJournalSummary[]>("flow_run_list", { limit }),
+  runResult: (runId: string) => invoke<SafeFlowRunResult | null>("flow_run_result", { runId }),
   delete: (id: string) => invoke("flow_delete", { id }),
   createFolder: (path: string) => invoke<string[]>("flow_create_folder", { path }),
   deleteFolder: (path: string) => invoke<string[]>("flow_delete_folder", { path }),

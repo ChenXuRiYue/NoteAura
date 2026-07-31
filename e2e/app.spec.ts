@@ -74,6 +74,7 @@ async function installTauriHarness(page: Page) {
       },
       flow_list: [],
       flow_list_folders: [],
+      flow_run_list: [],
       flow_event_catalog: [],
       flow_node_catalog: [{
         uses: "noteaura/store/sync-now@v1",
@@ -217,7 +218,7 @@ async function installTauriHarness(page: Page) {
                 run_id: "run-e2e",
                 flow_id: savedFlow.summary.id,
                 job_id: "main",
-                node_id: "sync-now",
+                node_id: "main-1",
                 uses: "noteaura/store/sync-now@v1",
                 status: "succeeded",
                 message: "同步完成",
@@ -297,7 +298,9 @@ test("navigates across Flow, software data, opened repositories, and plugin mana
   await page.goto("/");
 
   await page.getByRole("button", { name: "Flow" }).click();
-  await expect(page.getByText("我的 Flow", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "任务流库" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "运行历史" })).toBeVisible();
+  await expect(page.getByText("任务流", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "还没有 Flow" })).toBeVisible();
 
   await page.getByRole("button", { name: "设置" }).click();
@@ -339,8 +342,27 @@ test("creates and runs a beginner Flow", async ({ page, tauri }) => {
   await page.getByRole("button", { name: "保存", exact: true }).click();
 
   await expect(page.getByRole("heading", { name: "同步笔记数据" })).toBeVisible();
+  await expect(page.getByRole("tabpanel", { name: "图" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "工作流图" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "步骤 1 同步数据中心" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "缩小" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "放大" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "适应视图" })).toBeVisible();
+
+  await page.getByRole("tab", { name: "YAML" }).click();
+  await expect(page.getByRole("tabpanel", { name: "YAML" })).toContainText("name: 同步笔记数据");
+  await expect(page.getByRole("tabpanel", { name: "YAML" })).toContainText("noteaura/store/sync-now@v1");
+  await page.getByRole("tab", { name: "图" }).click();
+
   await page.getByRole("button", { name: "运行", exact: true }).click();
-  await expect(page.getByText("同步完成", { exact: true })).toBeVisible();
+  await expect(page.getByText("最近运行")).toHaveCount(0);
+  await expect(page.getByRole("complementary", { name: "运行历史" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "同步笔记数据 运行详情" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "运行详情" })).toContainText("同步完成");
+  expect(await page.evaluate(() => ({
+    vertical: document.documentElement.scrollHeight <= document.documentElement.clientHeight,
+    horizontal: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+  }))).toEqual({ vertical: true, horizontal: true });
   expect(await tauri.callsFor("flow_build_draft")).toHaveLength(1);
   expect(await tauri.callsFor("flow_save")).toHaveLength(1);
   expect(await tauri.callsFor("flow_run")).toHaveLength(1);

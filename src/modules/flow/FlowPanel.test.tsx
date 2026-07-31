@@ -18,6 +18,8 @@ vi.mock("./api", () => ({
     save: vi.fn(),
     setEnabled: vi.fn(),
     run: vi.fn(),
+    listRuns: vi.fn(),
+    runResult: vi.fn(),
     delete: vi.fn(),
   },
 }));
@@ -75,9 +77,9 @@ function listItem(value: FlowRecord): FlowListItem {
   };
 }
 
-function runReport(): FlowRunReport {
+function runReport(runId = "run-1", message = "路径存在"): FlowRunReport {
   return {
-    run_id: "run-1",
+    run_id: runId,
     flow_id: "flow.check",
     flow_name: "检查仓库",
     status: "succeeded",
@@ -86,18 +88,18 @@ function runReport(): FlowRunReport {
     started_at: "2026-07-28T00:00:00Z",
     finished_at: "2026-07-28T00:00:01Z",
     jobs: [{
-      run_id: "run-1",
+      run_id: runId,
       flow_id: "flow.check",
       job_id: "main",
       status: "succeeded",
       nodes: [{
-        run_id: "run-1",
+        run_id: runId,
         flow_id: "flow.check",
         job_id: "main",
         node_id: "check",
         uses: definition.uses,
         status: "succeeded",
-        message: "路径存在",
+        message,
       }],
     }],
   };
@@ -109,10 +111,27 @@ beforeEach(() => {
   vi.mocked(flowApi.nodeCatalog).mockResolvedValue([definition]);
   vi.mocked(flowApi.get).mockResolvedValue(null);
   vi.mocked(flowApi.validate).mockResolvedValue(record().summary);
+  vi.mocked(flowApi.listRuns).mockResolvedValue([]);
+  vi.mocked(flowApi.runResult).mockResolvedValue(null);
   vi.mocked(flowApi.delete).mockResolvedValue(undefined);
 });
 
 describe("Flow beginner journey", () => {
+  it("separates the flow library from persisted run history", async () => {
+    const user = userEvent.setup();
+    render(<FlowPanel />);
+    await screen.findByRole("heading", { name: "还没有 Flow" });
+    expect(screen.getByRole("complementary", { name: "Flow 分类" })).toBeVisible();
+    expect(screen.getByRole("complementary", { name: "Flow 列表" })).toBeVisible();
+    expect(screen.getByRole("navigation", { name: "当前位置" })).toHaveTextContent("Flow/任务流库");
+    await user.click(screen.getByRole("button", { name: "运行历史" }));
+    expect(screen.queryByRole("complementary", { name: "Flow 列表" })).not.toBeInTheDocument();
+    expect(screen.getByText("暂无运行记录")).toBeVisible();
+    expect(screen.getByRole("navigation", { name: "当前位置" })).toHaveTextContent("Flow/运行历史");
+    await user.click(screen.getByRole("button", { name: "任务流库" }));
+    expect(screen.getByRole("complementary", { name: "Flow 列表" })).toBeVisible();
+  });
+
   it("creates a manual flow from actions and runs it", async () => {
     const user = userEvent.setup();
     const saved = record();
@@ -149,6 +168,8 @@ describe("Flow beginner journey", () => {
     await user.click(screen.getByRole("button", { name: "保存" }));
 
     await screen.findByRole("heading", { name: "检查仓库" });
+    expect(screen.getByRole("tab", { name: "图" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("region", { name: "工作流图" })).toBeVisible();
     expect(flowApi.buildDraft).toHaveBeenCalledWith(expect.objectContaining({
       name: "检查仓库",
       enabled: true,
@@ -157,8 +178,9 @@ describe("Flow beginner journey", () => {
     }));
 
     await user.click(screen.getByRole("button", { name: "运行" }));
+    expect(screen.queryByText("最近运行")).not.toBeInTheDocument();
     expect(await screen.findByText("路径存在")).toBeVisible();
-    expect(screen.getAllByText("成功").length).toBeGreaterThan(0);
+    expect(screen.getByRole("navigation", { name: "当前位置" })).toHaveTextContent("Flow/运行历史");
   });
 
   it("blocks a paused flow until it is enabled", async () => {
@@ -178,25 +200,115 @@ describe("Flow beginner journey", () => {
     expect(screen.getByRole("button", { name: "运行" })).toBeEnabled();
   });
 
-  it("keeps execution steps collapsed as secondary details", async () => {
+  it("switches between the graph and raw YAML without starting editor work", async () => {
     const user = userEvent.setup();
     const saved = record();
     vi.mocked(flowApi.list).mockResolvedValue([listItem(saved)]);
     vi.mocked(flowApi.get).mockResolvedValue(saved);
+    const confirm = vi.spyOn(window, "confirm");
 
     render(<FlowPanel />);
     await screen.findByRole("heading", { name: "检查仓库" });
-    const recentRun = screen.getByRole("region", { name: "最近运行" });
-    const properties = screen.getByRole("complementary", { name: "Flow 属性" });
-    const stepSummary = within(properties).getByText("执行步骤").closest("summary");
-    const stepDetails = stepSummary?.parentElement;
+    expect(screen.getByRole("tabpanel", { name: "图" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "工作流图" })).toBeVisible();
+    expect(screen.getByRole("group", { name: "步骤 1 校验文件存在" })).toBeVisible();
 
-    expect(within(recentRun).queryByText("执行步骤")).not.toBeInTheDocument();
-    expect(within(properties).getByRole("switch", { name: "启用 Flow" })).toBeVisible();
-    expect(stepDetails).not.toHaveAttribute("open");
-    await user.click(within(properties).getByText("执行步骤"));
-    expect(stepDetails).toHaveAttribute("open");
-    expect(screen.getByText("检查目标路径是否存在")).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "YAML" }));
+    expect(screen.getByRole("tabpanel", { name: "YAML" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "Flow YAML" })).toHaveTextContent(saved.raw_yaml);
+    expect(flowApi.validate).not.toHaveBeenCalled();
+    expect(flowApi.buildDraft).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByRole("tabpanel", { name: "图" })).toBeVisible();
+    confirm.mockRestore();
+  });
+
+  it("returns to graph view when selecting another flow", async () => {
+    const user = userEvent.setup();
+    const first = record();
+    const second = record();
+    second.summary.id = "flow.publish";
+    second.summary.name = "发布笔记";
+    second.raw_yaml = "name: 发布笔记";
+    vi.mocked(flowApi.list).mockResolvedValue([listItem(first), listItem(second)]);
+    vi.mocked(flowApi.get).mockImplementation(async (id) => id === second.summary.id ? second : first);
+    render(<FlowPanel />);
+    await screen.findByRole("heading", { name: "检查仓库" });
+    await user.click(screen.getByRole("tab", { name: "YAML" }));
+    await user.click(screen.getByRole("button", { name: "发布笔记 on" }));
+    expect(await screen.findByRole("heading", { name: "发布笔记" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "图" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("region", { name: "工作流图" })).toBeVisible();
+  });
+
+  it("restores persisted run history on startup", async () => {
+    const user = userEvent.setup();
+    const saved = record();
+    vi.mocked(flowApi.list).mockResolvedValue([listItem(saved)]);
+    vi.mocked(flowApi.get).mockResolvedValue(saved);
+    vi.mocked(flowApi.listRuns).mockResolvedValue([{
+      run_id: "persisted-run", flow_id: "flow.check",
+      status: "succeeded",
+      started_at: "2026-07-27T00:00:00Z", finished_at: "2026-07-27T00:00:01Z",
+    }]);
+    vi.mocked(flowApi.runResult).mockResolvedValue({
+      schema_version: 1,
+      run_id: "persisted-run", flow_id: "flow.check",
+      status: "succeeded",
+      started_at: "2026-07-27T00:00:00Z", finished_at: "2026-07-27T00:00:01Z",
+      jobs: [{ job_id: "main", status: "succeeded", nodes: [{ node_id: "check", status: "succeeded" }] }],
+    });
+    render(<FlowPanel />);
+    await screen.findByRole("heading", { name: "检查仓库" });
+    await user.click(screen.getByRole("button", { name: "运行历史" }));
+    expect(await screen.findByRole("button", { name: "检查仓库 成功" })).toBeVisible();
+    expect(screen.getByRole("article", { name: "检查仓库 运行详情" })).toHaveTextContent("校验文件存在");
+    expect(flowApi.runResult).toHaveBeenCalledWith("persisted-run");
+  });
+
+  it("adds successful runs to history and opens their flow", async () => {
+    const user = userEvent.setup();
+    const saved = record();
+    vi.mocked(flowApi.list).mockResolvedValue([listItem(saved)]);
+    vi.mocked(flowApi.get).mockResolvedValue(saved);
+    vi.mocked(flowApi.run).mockResolvedValue(runReport());
+    render(<FlowPanel />);
+    await screen.findByRole("heading", { name: "检查仓库" });
+    await user.click(screen.getByRole("button", { name: "运行" }));
+    expect(await screen.findByRole("complementary", { name: "运行历史" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "检查仓库 成功" })).toBeVisible();
+    expect(screen.getByRole("article", { name: "检查仓库 运行详情" })).toBeVisible();
+    expect(await within(screen.getByRole("region", { name: "运行详情" })).findByText("路径存在")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "打开任务流" }));
+    expect(await screen.findByRole("heading", { name: "检查仓库" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "工作流图" })).toBeVisible();
+  });
+
+  it("returns to YAML view after saving through the YAML editor", async () => {
+    const user = userEvent.setup();
+    const existing = record();
+    const updated = record();
+    updated.raw_yaml = "name: 检查仓库\ngn:\n  id: flow.check\n";
+    vi.mocked(flowApi.list).mockResolvedValue([listItem(existing)]);
+    vi.mocked(flowApi.get).mockResolvedValue(existing);
+    vi.mocked(flowApi.save).mockResolvedValue(updated);
+
+    render(<FlowPanel />);
+    await screen.findByRole("heading", { name: "检查仓库" });
+    await user.click(screen.getByRole("tab", { name: "YAML" }));
+    expect(screen.getByRole("button", { name: "编辑 YAML" })).not.toBeVisible();
+    await user.click(screen.getByLabelText("更多操作"));
+    expect(screen.getByRole("button", { name: "编辑 YAML" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "编辑 YAML" }));
+    await user.clear(screen.getByRole("textbox", { name: "Flow YAML" }));
+    await user.type(screen.getByRole("textbox", { name: "Flow YAML" }), updated.raw_yaml);
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(flowApi.save).toHaveBeenCalledWith(updated.raw_yaml, "未分类"));
+    expect(screen.getByRole("tab", { name: "YAML" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("region", { name: "Flow YAML" })).toHaveTextContent("id: flow.check");
   });
 
   it("refreshes available actions after extensions change", async () => {
@@ -293,6 +405,9 @@ describe("Flow beginner journey", () => {
     await user.click(within(sidebar).getByRole("button", { name: "新建 Flow" }));
     await user.click(screen.getByRole("button", { name: "修改 Flow 名称" }));
     await user.type(screen.getByLabelText("Flow 名称"), "未保存");
+    await user.click(screen.getByRole("button", { name: "运行历史" }));
+    expect(confirm).toHaveBeenCalled();
+    expect(screen.getByRole("complementary", { name: "Flow 列表" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "检查仓库 on" }));
     expect(confirm).toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "修改 Flow 名称" }));
@@ -303,17 +418,13 @@ describe("Flow beginner journey", () => {
 
   it("keeps creation actions in the sidebar", async () => {
     const user = userEvent.setup();
-
     render(<FlowPanel />);
     const header = screen.getByRole("banner");
     const sidebar = screen.getByRole("complementary", { name: "Flow 列表" });
-
     expect(within(header).queryByRole("button")).not.toBeInTheDocument();
     expect(within(sidebar).getByRole("button", { name: "新建 Flow" })).toBeVisible();
-
     await user.click(within(sidebar).getByLabelText("更多新建方式"));
     await user.click(within(sidebar).getByRole("button", { name: "使用 YAML 新建" }));
-
     expect(await screen.findByRole("heading", { name: "使用 YAML 新建" })).toBeVisible();
   });
 
@@ -342,7 +453,10 @@ describe("Flow beginner journey", () => {
 
     render(<FlowPanel />);
     await screen.findByRole("heading", { name: "检查仓库" });
-    await user.click(screen.getByRole("button", { name: "编辑" }));
+    expect(screen.getByRole("button", { name: "编辑 YAML" })).not.toBeVisible();
+    await user.click(screen.getByLabelText("更多操作"));
+    expect(screen.getByRole("button", { name: "编辑 YAML" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "编辑 YAML" }));
 
     expect(await screen.findByRole("heading", { name: "编辑 YAML" })).toBeVisible();
     expect(screen.getByRole("textbox", { name: "Flow YAML" })).toHaveValue(scheduled.raw_yaml);

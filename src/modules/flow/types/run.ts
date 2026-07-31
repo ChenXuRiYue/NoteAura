@@ -60,3 +60,28 @@ export interface RunJournalSummary {
   started_at: string;
   finished_at?: string | null;
 }
+
+export interface SafeFlowNodeResult {
+  node_id: string;
+  status: FlowRunStatus;
+  started_at?: string | null;
+  finished_at?: string | null;
+}
+
+export interface SafeFlowJobResult {
+  job_id: string;
+  status: FlowRunStatus;
+  started_at?: string | null;
+  finished_at?: string | null;
+  nodes: SafeFlowNodeResult[];
+}
+
+export interface SafeFlowRunResult {
+  schema_version: number;
+  run_id: string;
+  flow_id: string;
+  status: FlowRunStatus;
+  started_at: string;
+  finished_at: string;
+  jobs: SafeFlowJobResult[];
+}
