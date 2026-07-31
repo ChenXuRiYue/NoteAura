@@ -332,8 +332,10 @@ test("creates and runs a beginner Flow", async ({ page, tauri }) => {
   await page.getByRole("button", { name: "Flow" }).click();
 
   await page.getByRole("complementary", { name: "Flow 列表" }).getByRole("button", { name: "新建 Flow" }).click();
+  await page.getByRole("button", { name: "修改 Flow 名称" }).click();
   await page.getByRole("textbox", { name: "Flow 名称" }).fill("同步笔记数据");
-  await page.getByRole("combobox", { name: "执行动作" }).selectOption("noteaura/store/sync-now@v1");
+  await page.getByRole("button", { name: "选择执行动作" }).click();
+  await page.getByRole("option", { name: /同步数据中心/ }).click();
   await page.getByRole("button", { name: "保存", exact: true }).click();
 
   await expect(page.getByRole("heading", { name: "同步笔记数据" })).toBeVisible();
@@ -342,6 +344,38 @@ test("creates and runs a beginner Flow", async ({ page, tauri }) => {
   expect(await tauri.callsFor("flow_build_draft")).toHaveLength(1);
   expect(await tauri.callsFor("flow_save")).toHaveLength(1);
   expect(await tauri.callsFor("flow_run")).toHaveLength(1);
+});
+
+test("keeps Flow steps and configuration independently scrollable", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Flow" }).click();
+  await page.getByRole("complementary", { name: "Flow 列表" }).getByRole("button", { name: "新建 Flow" }).click();
+
+  for (let index = 0; index < 9; index += 1) {
+    await page.getByRole("button", { name: "添加步骤", exact: true }).click();
+  }
+
+  const flowRegion = page.getByRole("region", { name: "流程" });
+  const scrollAreas = flowRegion.locator(".na-thin-scroll");
+  await expect(scrollAreas).toHaveCount(2);
+
+  const stepsScrollArea = scrollAreas.nth(0);
+  const configurationScrollArea = scrollAreas.nth(1);
+  expect(await stepsScrollArea.evaluate((element) => getComputedStyle(element).overflowY)).toBe("auto");
+  expect(await configurationScrollArea.evaluate((element) => getComputedStyle(element).overflowY)).toBe("auto");
+  expect(await stepsScrollArea.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+
+  const currentStep = page.getByRole("button", { name: "编辑步骤 10" });
+  expect(await currentStep.evaluate((element) => {
+    const stepRect = element.getBoundingClientRect();
+    const scrollRect = element.closest(".na-thin-scroll")?.getBoundingClientRect();
+    return Boolean(scrollRect && stepRect.top >= scrollRect.top && stepRect.bottom <= scrollRect.bottom);
+  })).toBe(true);
+
+  expect(await page.evaluate(() => ({
+    vertical: document.documentElement.scrollHeight <= document.documentElement.clientHeight,
+    horizontal: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+  }))).toEqual({ vertical: true, horizontal: true });
 });
 
 test("configures primary sidebar visibility from settings", async ({ page, tauri }) => {

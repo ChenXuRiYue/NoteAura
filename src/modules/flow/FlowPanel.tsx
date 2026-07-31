@@ -36,6 +36,13 @@ export function FlowPanel() {
     deleteSelected,
   } = useFlowPanel();
 
+  const sidebarDraft = editorMode ? {
+    id: selectedRecord?.summary.id ?? null,
+    name: formDraft?.name.trim()
+      || selectedRecord?.summary.name
+      || (editorMode === "yaml" ? "YAML 草稿" : "未命名 Flow"),
+  } : null;
+
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
       <header className="flex h-12 shrink-0 items-center border-b px-5">
@@ -48,6 +55,7 @@ export function FlowPanel() {
         <FlowList
           flows={flows}
           selectedId={selectedId}
+          draft={sidebarDraft}
           onSelect={selectFlow}
           onCreate={startCreate}
           onCreateYaml={startCreateYaml}

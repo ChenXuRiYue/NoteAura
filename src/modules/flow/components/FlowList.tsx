@@ -7,18 +7,20 @@ import type { FlowListItem } from "../types";
 export function FlowList({
   flows,
   selectedId,
+  draft,
   onSelect,
   onCreate,
   onCreateYaml,
 }: {
   flows: FlowListItem[];
   selectedId: string | null;
+  draft: { id: string | null; name: string } | null;
   onSelect: (id: string) => void;
   onCreate: () => void;
   onCreateYaml: () => void;
 }) {
   return (
-    <aside aria-label="Flow 列表" className="flex h-full w-32 shrink-0 flex-col border-r bg-muted/10 sm:w-40 md:w-52">
+    <aside aria-label="Flow 列表" className="flex h-full w-32 shrink-0 flex-col border-r bg-muted/10 sm:w-40 md:w-44">
       <div className="flex h-10 shrink-0 items-center justify-between gap-1 border-b px-2.5">
         <span className="na-body-strong">我的 Flow</span>
         <div className="flex shrink-0 items-center">
@@ -46,25 +48,39 @@ export function FlowList({
         </div>
       </div>
       <div className="na-thin-scroll min-h-0 flex-1 overflow-y-auto py-1">
-        {flows.length === 0 ? (
+        {draft?.id === null && (
+          <div
+            aria-label={`${draft.name} draft`}
+            aria-current="page"
+            className="flex min-h-9 w-full items-center gap-2 bg-accent px-2.5 py-1 text-left text-accent-foreground"
+          >
+            <span className="na-tree min-w-0 flex-1 truncate text-foreground">{draft.name}</span>
+            <span className="na-tree-meta w-9 shrink-0 text-right text-amber-600">draft</span>
+          </div>
+        )}
+        {flows.length === 0 && !draft ? (
           <p className="na-caption px-2.5 py-3 text-muted-foreground">还没有 Flow</p>
         ) : flows.map((flow) => (
           <button
             key={flow.id}
             type="button"
-            aria-label={`${flow.summary.name} ${flow.enabled ? "on" : "off"}`}
+            aria-label={`${draft?.id === flow.id ? draft.name : flow.summary.name} ${draft?.id === flow.id ? "draft" : flow.enabled ? "on" : "off"}`}
             onClick={() => onSelect(flow.id)}
             className={cn(
               "flex min-h-9 w-full items-center gap-2 px-2.5 py-1 text-left transition-colors",
               selectedId === flow.id ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
             )}
           >
-            <span className="na-tree min-w-0 flex-1 truncate text-foreground">{flow.summary.name}</span>
+            <span className="na-tree min-w-0 flex-1 truncate text-foreground">
+              {draft?.id === flow.id ? draft.name : flow.summary.name}
+            </span>
             <span className={cn(
-              "na-tree-meta w-6 shrink-0 text-right",
-              flow.enabled ? "text-green-600" : "text-muted-foreground",
+              "na-tree-meta w-9 shrink-0 text-right",
+              draft?.id === flow.id
+                ? "text-amber-600"
+                : flow.enabled ? "text-green-600" : "text-muted-foreground",
             )}>
-              {flow.enabled ? "on" : "off"}
+              {draft?.id === flow.id ? "draft" : flow.enabled ? "on" : "off"}
             </span>
           </button>
         ))}

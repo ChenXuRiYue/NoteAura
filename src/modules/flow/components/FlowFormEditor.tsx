@@ -1,8 +1,19 @@
-import { ArrowDown, ArrowUp, Plus, Save, Trash2, Workflow } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  MousePointerClick,
+  Pencil,
+  Plus,
+  Save,
+  Trash2,
+} from "lucide-react";
 
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Switch } from "@/shared/ui/switch";
+import { cn } from "@/shared/lib/utils";
 import type { FlowNodeDefinition } from "../types";
 
 export interface FlowFormStepDraft {
@@ -77,6 +88,49 @@ export function FlowFormEditor({
   onSave: () => void;
   onCancel: () => void;
 }) {
+  const [selectedStepKey, setSelectedStepKey] = useState(draft.steps[0]?.key ?? "");
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [isActionMenuOpen, setIsActionMenuOpen] = useState(false);
+  const [editingInputKey, setEditingInputKey] = useState<string | null>(null);
+  const actionMenuRef = useRef<HTMLDivElement>(null);
+  const stepListRef = useRef<HTMLDivElement>(null);
+  const stepButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+  const selectedStepIndex = Math.max(0, draft.steps.findIndex((step) => step.key === selectedStepKey));
+  const selectedStep = draft.steps[selectedStepIndex];
+  const selectedDefinition = definitions.find((item) => item.uses === selectedStep?.uses);
+
+  useEffect(() => {
+    if (!isActionMenuOpen) return;
+    const closeMenu = (event: PointerEvent) => {
+      if (!actionMenuRef.current?.contains(event.target as Node)) setIsActionMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", closeMenu);
+    return () => document.removeEventListener("pointerdown", closeMenu);
+  }, [isActionMenuOpen]);
+
+  useEffect(() => {
+    const keepSelectedStepVisible = () => {
+      const list = stepListRef.current;
+      const button = stepButtonRefs.current.get(selectedStepKey);
+      if (!list || !button) return;
+
+      const listRect = list.getBoundingClientRect();
+      const buttonRect = button.getBoundingClientRect();
+      if (buttonRect.top < listRect.top) {
+        list.scrollTop -= listRect.top - buttonRect.top;
+      } else if (buttonRect.bottom > listRect.bottom) {
+        list.scrollTop += buttonRect.bottom - listRect.bottom;
+      }
+    };
+
+    keepSelectedStepVisible();
+    if (typeof ResizeObserver === "undefined" || !stepListRef.current) return;
+
+    const observer = new ResizeObserver(keepSelectedStepVisible);
+    observer.observe(stepListRef.current);
+    return () => observer.disconnect();
+  }, [draft.steps.length, selectedStepKey]);
+
   const updateStep = (index: number, nextStep: FlowFormStepDraft) => {
     onChange({
       ...draft,
@@ -92,12 +146,64 @@ export function FlowFormEditor({
     onChange({ ...draft, steps });
   };
 
+  const insertStep = (index: number) => {
+    const key = `step-${Date.now()}-${draft.steps.length}`;
+    const steps = [...draft.steps];
+    steps.splice(index, 0, createBlankFormStep(key));
+    setSelectedStepKey(key);
+    setIsActionMenuOpen(false);
+    setEditingInputKey(null);
+    onChange({ ...draft, steps });
+  };
+
+  const deleteStep = (index: number) => {
+    if (draft.steps.length === 1) return;
+    const steps = draft.steps.filter((_, stepIndex) => stepIndex !== index);
+    setSelectedStepKey(steps[Math.min(index, steps.length - 1)]?.key ?? "");
+    setIsActionMenuOpen(false);
+    setEditingInputKey(null);
+    onChange({ ...draft, steps });
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-3 py-3 sm:px-5">
-        <div className="min-w-0">
-          <h2 className="na-title-panel">{isExisting ? "编辑 Flow" : "新建 Flow"}</h2>
-          <p className="na-caption mt-0.5 text-muted-foreground">运行方式：手动运行</p>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-3 py-2.5 sm:px-5">
+        <div className="flex min-w-0 flex-1 items-center">
+          <div className="min-w-[12rem] max-w-sm flex-1">
+            <h2 className="na-caption font-medium text-muted-foreground">{isExisting ? "编辑 Flow" : "新建 Flow"}</h2>
+            {isEditingName ? (
+              <>
+                <label className="sr-only" htmlFor="flow-name">Flow 名称</label>
+                <Input
+                  id="flow-name"
+                  value={draft.name}
+                  onChange={(event) => onChange({ ...draft, name: event.target.value })}
+                  onBlur={() => setIsEditingName(false)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === "Escape") setIsEditingName(false);
+                  }}
+                  placeholder="未命名 Flow"
+                  className="mt-0.5 h-8 max-w-xs font-medium shadow-none"
+                  autoFocus
+                />
+              </>
+            ) : (
+              <div className="mt-0.5 flex h-8 min-w-0 items-center gap-1.5">
+                <p className="na-title-section truncate">{draft.name.trim() || "未命名 Flow"}</p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 text-muted-foreground"
+                  aria-label="修改 Flow 名称"
+                  title="修改名称"
+                  onClick={() => setIsEditingName(true)}
+                >
+                  <Pencil className="size-3.5" />
+                </Button>
+              </div>
+            )}
+          </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <Button type="button" variant="outline" size="sm" onClick={onCancel}>取消</Button>
@@ -110,130 +216,267 @@ export function FlowFormEditor({
 
       {error && <div role="alert" className="shrink-0 border-b bg-red-50 px-5 py-2 text-sm text-red-700">{error}</div>}
 
-      <div className="na-thin-scroll min-h-0 flex-1 overflow-y-auto p-3 sm:p-5">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
-          <section>
-            <label className="na-label text-muted-foreground" htmlFor="flow-name">Flow 名称</label>
-            <Input
-              id="flow-name"
-              value={draft.name}
-              onChange={(event) => onChange({ ...draft, name: event.target.value })}
-              placeholder="例如：检查当前仓库"
-              className="mt-2"
-              autoFocus
-            />
-          </section>
+      <div className="min-h-0 flex-1 overflow-hidden">
+        <section
+          aria-label="流程"
+          className="ml-3 mr-3 w-auto max-w-[44rem] pb-4 pt-3 sm:ml-6 sm:mr-4 lg:ml-[clamp(3rem,7vw,6rem)] lg:pt-5"
+        >
+          <div className="grid items-start bg-background lg:grid-cols-[15rem_minmax(0,1fr)]">
+            <div ref={stepListRef} className="na-thin-scroll max-h-[calc(50dvh-5rem)] overflow-y-auto overscroll-contain lg:max-h-[calc(100dvh-10rem)] lg:border-r">
+              <div className="ml-4 mr-auto flex w-auto max-w-xs flex-col items-center px-3 py-3 sm:ml-10 lg:mx-auto lg:w-full">
+                <div className="grid h-13 w-full grid-cols-[1.5rem_minmax(0,1fr)] items-center gap-2 rounded-md border bg-background px-2.5 shadow-sm">
+                  <span className="flex size-6 items-center justify-center rounded-md bg-muted">
+                    <MousePointerClick className="size-3.5 text-muted-foreground" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="na-caption block text-muted-foreground">触发</span>
+                    <span className="na-body-strong block truncate">手动运行</span>
+                  </span>
+                </div>
 
-          <section className="overflow-hidden rounded-md border">
-            <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
-              <div className="flex min-w-0 items-center gap-2">
-                <Workflow className="size-4 shrink-0 text-muted-foreground" />
-                <h3 className="na-title-section">执行步骤</h3>
-              </div>
-              <span className="na-caption text-muted-foreground">按顺序执行</span>
-            </div>
+                <span className="h-4 w-px bg-border" aria-hidden="true" />
 
-            <div className="divide-y">
-              {draft.steps.map((step, index) => {
-                const definition = definitions.find((item) => item.uses === step.uses);
-                return (
-                  <div key={step.key} className="p-4">
-                    <div className="flex flex-wrap items-start gap-3">
-                      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-sm font-medium">{index + 1}</span>
-                      <div className="min-w-0 flex-1">
-                        <label className="na-label text-muted-foreground" htmlFor={`flow-step-${step.key}`}>执行动作</label>
-                        <select
-                          id={`flow-step-${step.key}`}
-                          value={step.uses}
-                          onChange={(event) => {
-                            const uses = event.target.value;
-                            updateStep(index, {
-                              ...step,
-                              name: null,
-                              uses,
-                              inputs: initialInputs(definitions.find((item) => item.uses === uses)),
-                            });
-                          }}
-                          className="mt-2 h-9 w-full rounded-md border bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                {draft.steps.map((step, index) => {
+                  const definition = definitions.find((item) => item.uses === step.uses);
+                  const isSelected = step.key === (draft.steps[selectedStepIndex]?.key ?? "");
+                  const addLabel = index === draft.steps.length - 1 ? "添加步骤" : `在步骤 ${index + 1} 后添加步骤`;
+                  return (
+                    <div key={step.key} className="flex w-full flex-col items-center">
+                      <button
+                        ref={(node) => {
+                          if (node) stepButtonRefs.current.set(step.key, node);
+                          else stepButtonRefs.current.delete(step.key);
+                        }}
+                        type="button"
+                        aria-label={`编辑步骤 ${index + 1}`}
+                        aria-current={isSelected ? "step" : undefined}
+                        onClick={() => {
+                          setSelectedStepKey(step.key);
+                          setIsActionMenuOpen(false);
+                          setEditingInputKey(null);
+                        }}
+                        className={cn(
+                          "grid h-13 w-full grid-cols-[1.5rem_minmax(0,1fr)] items-center gap-2 rounded-md border bg-background px-2.5 text-left shadow-sm transition-colors",
+                          isSelected
+                            ? "border-primary ring-1 ring-primary/15"
+                            : "hover:border-foreground/25 hover:bg-muted/15",
+                        )}
+                      >
+                        <span className={cn(
+                          "flex size-6 items-center justify-center rounded-full border na-body-strong",
+                          isSelected ? "border-primary bg-primary text-primary-foreground" : "bg-background text-muted-foreground",
+                        )}>
+                          {index + 1}
+                        </span>
+                        <span className="min-w-0">
+                          <span className={cn("na-body-strong block truncate", !definition && "text-muted-foreground")}>
+                            {definition?.name || "选择动作"}
+                          </span>
+                          <span className="na-caption mt-0.5 block truncate text-muted-foreground">
+                            {definition?.summary || "尚未配置"}
+                          </span>
+                        </span>
+                      </button>
+
+                      <div className="relative flex h-7 w-full items-center justify-center">
+                        <span className="absolute inset-y-0 w-px bg-border" aria-hidden="true" />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          className="relative size-6 rounded-full bg-background text-muted-foreground shadow-none"
+                          title={addLabel}
+                          aria-label={addLabel}
+                          onClick={() => insertStep(index + 1)}
                         >
-                          <option value="">选择一个动作</option>
-                          {definitions.map((item) => <option key={item.uses} value={item.uses}>{item.name}</option>)}
-                        </select>
-                        {definition && <p className="na-caption mt-1.5 text-muted-foreground">{definition.summary}</p>}
-                      </div>
-                      <div className="ml-10 flex w-full shrink-0 items-center justify-end gap-1 md:ml-0 md:w-auto">
-                        <Button type="button" variant="ghost" size="icon" className="size-8" title="上移" aria-label={`上移步骤 ${index + 1}`} disabled={index === 0} onClick={() => moveStep(index, -1)}>
-                          <ArrowUp className="size-3.5" />
-                        </Button>
-                        <Button type="button" variant="ghost" size="icon" className="size-8" title="下移" aria-label={`下移步骤 ${index + 1}`} disabled={index === draft.steps.length - 1} onClick={() => moveStep(index, 1)}>
-                          <ArrowDown className="size-3.5" />
-                        </Button>
-                        <Button type="button" variant="ghost" size="icon" className="size-8 text-red-600" title="删除步骤" aria-label={`删除步骤 ${index + 1}`} disabled={draft.steps.length === 1} onClick={() => onChange({ ...draft, steps: draft.steps.filter((_, stepIndex) => stepIndex !== index) })}>
-                          <Trash2 className="size-3.5" />
+                          <Plus className="size-3" />
                         </Button>
                       </div>
                     </div>
+                  );
+                })}
+              </div>
+            </div>
 
-                    {definition && Object.keys(definition.inputs_schema).length > 0 && (
-                      <div className="mt-4 grid gap-4 border-t pt-4 md:grid-cols-2">
-                        {Object.entries(definition.inputs_schema).map(([key, type]) => {
-                          const optional = type.endsWith("?");
-                          const baseType = type.replace(/\?$/, "");
-                          const value = step.inputs[key] ?? "";
-                          const inputId = `flow-step-${step.key}-${key}`;
-                          return (
-                            <div key={key} className="min-w-0">
-                              <label className="na-label text-muted-foreground" htmlFor={inputId}>
-                                {flowInputLabel(key)}{optional ? "（可选）" : ""}
-                              </label>
-                              {baseType === "boolean" && optional ? (
-                                <select
-                                  id={inputId}
-                                  value={value}
-                                  onChange={(event) => updateStep(index, { ...step, inputs: { ...step.inputs, [key]: event.target.value } })}
-                                  className="mt-2 h-9 w-full rounded-md border bg-background px-3 text-sm"
-                                >
-                                  <option value="">默认</option>
-                                  <option value="true">是</option>
-                                  <option value="false">否</option>
-                                </select>
-                              ) : baseType === "boolean" ? (
-                                <div className="mt-2 flex h-9 items-center gap-2">
-                                  <Switch id={inputId} checked={value === "true"} onCheckedChange={(checked) => updateStep(index, { ...step, inputs: { ...step.inputs, [key]: String(checked) } })} />
-                                  <span className="na-body text-muted-foreground">{value === "true" ? "是" : "否"}</span>
-                                </div>
-                              ) : (
-                                <Input
-                                  id={inputId}
-                                  value={value}
-                                  onChange={(event) => updateStep(index, { ...step, inputs: { ...step.inputs, [key]: event.target.value } })}
-                                  placeholder={optional ? "不填写则使用默认值" : `填写${flowInputLabel(key)}`}
-                                  className="mt-2"
-                                />
-                              )}
-                            </div>
-                          );
-                        })}
+            <div aria-label="步骤配置" className="mt-2 flex max-h-[calc(50dvh-5rem)] min-h-0 min-w-0 flex-col overflow-hidden lg:mt-0 lg:max-h-[calc(100dvh-10rem)]">
+              {selectedStep && (
+                <>
+                  <div className="flex min-h-11 shrink-0 items-center justify-between gap-3 border-b px-3 py-1.5">
+                    <div className="min-w-0">
+                      <p className="na-caption text-muted-foreground">动作 {selectedStepIndex + 1}</p>
+                      <h4 className="na-title-section truncate">{selectedDefinition?.name || "配置动作"}</h4>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <Button type="button" variant="ghost" size="icon" className="size-7" title="上移" aria-label={`上移步骤 ${selectedStepIndex + 1}`} disabled={selectedStepIndex === 0} onClick={() => moveStep(selectedStepIndex, -1)}>
+                        <ArrowUp className="size-3.5" />
+                      </Button>
+                      <Button type="button" variant="ghost" size="icon" className="size-7" title="下移" aria-label={`下移步骤 ${selectedStepIndex + 1}`} disabled={selectedStepIndex === draft.steps.length - 1} onClick={() => moveStep(selectedStepIndex, 1)}>
+                        <ArrowDown className="size-3.5" />
+                      </Button>
+                      <Button type="button" variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-red-600" title="删除" aria-label={`删除步骤 ${selectedStepIndex + 1}`} disabled={draft.steps.length === 1} onClick={() => deleteStep(selectedStepIndex)}>
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="na-thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
+                    <div
+                      ref={actionMenuRef}
+                      className="relative max-w-xl"
+                      onBlur={(event) => {
+                        if (!event.currentTarget.contains(event.relatedTarget)) setIsActionMenuOpen(false);
+                      }}
+                    >
+                      <div className="flex min-h-12 items-center justify-between gap-3 border-y py-1.5">
+                        <div className="min-w-0">
+                          <p className="na-label text-muted-foreground">执行动作</p>
+                          <p className={cn("na-body-strong mt-0.5 truncate", !selectedDefinition && "text-muted-foreground")}>
+                            {selectedDefinition?.name || selectedStep.uses || "尚未选择"}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="text-muted-foreground"
+                          aria-haspopup="listbox"
+                          aria-expanded={isActionMenuOpen}
+                          onClick={() => setIsActionMenuOpen((open) => !open)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Escape") setIsActionMenuOpen(false);
+                          }}
+                        >
+                          {selectedStep.uses ? "更换执行动作" : "选择执行动作"}
+                          <ChevronDown className="size-3.5" />
+                        </Button>
                       </div>
+                      {isActionMenuOpen && (
+                        <div
+                          role="listbox"
+                          aria-label="执行动作"
+                          className="absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+                        >
+                          {definitions.length === 0 ? (
+                            <p className="na-body px-2.5 py-2 text-muted-foreground">暂无可用动作</p>
+                          ) : definitions.map((item) => (
+                            <button
+                              key={item.uses}
+                              type="button"
+                              role="option"
+                              aria-selected={item.uses === selectedStep.uses}
+                              className={cn(
+                                "flex w-full flex-col rounded-sm px-2.5 py-2 text-left outline-none hover:bg-accent focus-visible:bg-accent",
+                                item.uses === selectedStep.uses && "bg-accent/60",
+                              )}
+                              onClick={() => {
+                                updateStep(selectedStepIndex, {
+                                  ...selectedStep,
+                                  name: null,
+                                  uses: item.uses,
+                                  inputs: initialInputs(item),
+                                });
+                                setIsActionMenuOpen(false);
+                                setEditingInputKey(null);
+                              }}
+                            >
+                              <span className="na-body-strong">{item.name}</span>
+                              <span className="na-caption mt-0.5 text-muted-foreground">{item.summary}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {selectedDefinition ? (
+                      <section aria-labelledby={`flow-step-params-${selectedStep.key}`} className="mt-4">
+                        <div className="mb-2">
+                          <h5 id={`flow-step-params-${selectedStep.key}`} className="na-title-section">参数</h5>
+                        </div>
+                        {Object.keys(selectedDefinition.inputs_schema).length === 0 ? (
+                          <p className="na-body border-y py-3 text-muted-foreground">无需配置参数</p>
+                        ) : (
+                          <div className="max-w-xl divide-y border-y">
+                            {Object.entries(selectedDefinition.inputs_schema).map(([key, type]) => {
+                              const optional = type.endsWith("?");
+                              const baseType = type.replace(/\?$/, "");
+                              const value = selectedStep.inputs[key] ?? "";
+                              const inputId = `flow-step-${selectedStep.key}-${key}`;
+                              const label = flowInputLabel(key);
+                              return (
+                                <div key={key} className="min-w-0">
+                                  {baseType === "boolean" && optional ? (
+                                    <div className="flex min-h-11 items-center justify-between gap-3 py-1.5">
+                                      <span className="na-body text-muted-foreground">{label}<span className="na-caption">（可选）</span></span>
+                                      <div role="group" aria-label={`${label}（可选）`} className="inline-flex rounded-md bg-muted p-0.5">
+                                        {[["", "默认"], ["true", "是"], ["false", "否"]].map(([optionValue, optionLabel]) => (
+                                          <button
+                                            key={optionValue}
+                                            type="button"
+                                            aria-pressed={value === optionValue}
+                                            className={cn(
+                                              "h-7 rounded px-2.5 na-caption text-muted-foreground transition-colors",
+                                              value === optionValue && "bg-background font-medium text-foreground shadow-sm",
+                                            )}
+                                            onClick={() => updateStep(selectedStepIndex, { ...selectedStep, inputs: { ...selectedStep.inputs, [key]: optionValue } })}
+                                          >
+                                            {optionLabel}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  ) : baseType === "boolean" ? (
+                                    <div className="flex min-h-11 items-center justify-between gap-3 py-1.5">
+                                      <label className="na-body text-muted-foreground" htmlFor={inputId}>{label}</label>
+                                      <div className="flex items-center gap-2">
+                                        <span className="na-caption text-muted-foreground">{value === "true" ? "是" : "否"}</span>
+                                        <Switch id={inputId} aria-label={key} checked={value === "true"} onCheckedChange={(checked) => updateStep(selectedStepIndex, { ...selectedStep, inputs: { ...selectedStep.inputs, [key]: String(checked) } })} />
+                                      </div>
+                                    </div>
+                                  ) : editingInputKey === key ? (
+                                    <div className="grid min-h-11 items-center gap-2 py-1.5 sm:grid-cols-[8rem_minmax(0,1fr)]">
+                                      <label className="na-body text-muted-foreground" htmlFor={inputId}>{label}{optional ? <span className="na-caption">（可选）</span> : null}</label>
+                                      <Input
+                                        id={inputId}
+                                        aria-label={label}
+                                        value={value}
+                                        onChange={(event) => updateStep(selectedStepIndex, { ...selectedStep, inputs: { ...selectedStep.inputs, [key]: event.target.value } })}
+                                        onBlur={() => setEditingInputKey(null)}
+                                        onKeyDown={(event) => {
+                                          if (event.key === "Enter" || event.key === "Escape") setEditingInputKey(null);
+                                        }}
+                                        placeholder={optional ? "使用默认值" : `填写${label}`}
+                                        className="h-8 shadow-none"
+                                        autoFocus
+                                      />
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      aria-label={`编辑${label}`}
+                                      className="grid min-h-11 w-full grid-cols-[minmax(6rem,8rem)_minmax(0,1fr)] items-center gap-2 py-1.5 text-left outline-none hover:bg-muted/30 focus-visible:bg-muted/30"
+                                      onClick={() => setEditingInputKey(key)}
+                                    >
+                                      <span className="na-body text-muted-foreground">{label}{optional ? <span className="na-caption">（可选）</span> : null}</span>
+                                      <span className={cn("na-body truncate text-right", !value && "text-muted-foreground")}>
+                                        {value || (optional ? "默认" : "未填写")}
+                                      </span>
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </section>
+                    ) : (
+                      <p className="na-body mt-4 border-t pt-3 text-muted-foreground">选择动作后可配置参数</p>
                     )}
                   </div>
-                );
-              })}
+                </>
+              )}
             </div>
-
-            <div className="border-t bg-muted/20 px-4 py-3">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => onChange({ ...draft, steps: [...draft.steps, createBlankFormStep(`step-${Date.now()}-${draft.steps.length}`)] })}
-              >
-                <Plus className="size-3.5" />
-                添加步骤
-              </Button>
-            </div>
-          </section>
-        </div>
+          </div>
+        </section>
       </div>
     </div>
   );

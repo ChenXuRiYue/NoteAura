@@ -133,11 +133,18 @@ describe("Flow beginner journey", () => {
     const emptyState = await screen.findByText("把需要重复执行的动作保存下来。");
     await user.click(within(emptyState.parentElement!).getByRole("button", { name: "新建 Flow" }));
 
+    const sidebar = screen.getByRole("complementary", { name: "Flow 列表" });
+    expect(within(sidebar).getByText("未命名 Flow")).toBeVisible();
+    expect(within(sidebar).getByText("draft")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "修改 Flow 名称" }));
     await user.type(screen.getByLabelText("Flow 名称"), "检查仓库");
+    expect(within(sidebar).getByText("检查仓库")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "保存" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("请选择执行动作");
 
-    await user.selectOptions(screen.getByLabelText("执行动作"), definition.uses);
+    await user.click(screen.getByRole("button", { name: "选择执行动作" }));
+    await user.click(screen.getByRole("option", { name: /校验文件存在/ }));
+    await user.click(screen.getByRole("button", { name: "编辑路径" }));
     await user.type(screen.getByLabelText("路径"), "/tmp/notes");
     await user.click(screen.getByRole("button", { name: "保存" }));
 
@@ -204,7 +211,8 @@ describe("Flow beginner journey", () => {
     await waitFor(() => expect(flowApi.nodeCatalog).toHaveBeenCalledTimes(2));
 
     await user.click(within(emptyState.parentElement!).getByRole("button", { name: "新建 Flow" }));
-    expect(screen.getByRole("option", { name: "执行检查" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "选择执行动作" }));
+    expect(screen.getByRole("option", { name: /执行检查/ })).toBeInTheDocument();
   });
 
   it("clears a previous enable error after a successful retry", async () => {
@@ -243,16 +251,26 @@ describe("Flow beginner journey", () => {
     render(<FlowPanel />);
     const emptyState = await screen.findByText("把需要重复执行的动作保存下来。");
     await user.click(within(emptyState.parentElement!).getByRole("button", { name: "新建 Flow" }));
+    await user.click(screen.getByRole("button", { name: "修改 Flow 名称" }));
     await user.type(screen.getByLabelText("Flow 名称"), "两步检查");
 
-    let actionSelectors = screen.getAllByLabelText("执行动作");
-    await user.selectOptions(actionSelectors[0], definition.uses);
+    const builder = screen.getByRole("region", { name: "流程" });
+    expect(within(builder).getByText("触发")).toBeVisible();
+    expect(within(builder).getByText("手动运行")).toBeVisible();
+    expect(screen.getByRole("button", { name: "选择执行动作" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "选择执行动作" }));
+    await user.click(screen.getByRole("option", { name: /校验文件存在/ }));
+    await user.click(screen.getByRole("button", { name: "编辑路径" }));
     await user.type(screen.getByLabelText("路径"), "/tmp/notes");
     await user.click(screen.getByRole("button", { name: "添加步骤" }));
-    actionSelectors = screen.getAllByLabelText("执行动作");
-    await user.selectOptions(actionSelectors[1], booleanDefinition.uses);
+    expect(screen.getByRole("button", { name: "编辑步骤 1" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "编辑步骤 2" })).toHaveAttribute("aria-current", "step");
+    expect(screen.getByRole("button", { name: "在步骤 1 后添加步骤" })).toBeVisible();
+    expect(screen.queryByLabelText("路径")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "选择执行动作" }));
+    await user.click(screen.getByRole("option", { name: /执行检查/ }));
     await user.click(screen.getByRole("switch", { name: "force" }));
-    await user.selectOptions(screen.getByLabelText("dry_run（可选）"), "false");
+    await user.click(within(screen.getByRole("group", { name: "dry_run（可选）" })).getByRole("button", { name: "否" }));
     await user.click(screen.getByRole("button", { name: "上移步骤 2" }));
     await user.click(screen.getByRole("button", { name: "保存" }));
 
@@ -273,9 +291,11 @@ describe("Flow beginner journey", () => {
     await screen.findByRole("heading", { name: "检查仓库" });
     const sidebar = screen.getByRole("complementary", { name: "Flow 列表" });
     await user.click(within(sidebar).getByRole("button", { name: "新建 Flow" }));
+    await user.click(screen.getByRole("button", { name: "修改 Flow 名称" }));
     await user.type(screen.getByLabelText("Flow 名称"), "未保存");
     await user.click(screen.getByRole("button", { name: "检查仓库 on" }));
     expect(confirm).toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "修改 Flow 名称" }));
     expect(screen.getByLabelText("Flow 名称")).toHaveValue("未保存");
 
     confirm.mockRestore();
@@ -351,6 +371,7 @@ describe("Flow beginner journey", () => {
     render(<FlowPanel />);
     await screen.findByRole("heading", { name: "检查仓库" });
     await user.click(screen.getByRole("button", { name: "编辑" }));
+    expect(screen.getByRole("button", { name: "检查仓库 draft" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "保存" }));
 
     await waitFor(() => expect(flowApi.buildDraft).toHaveBeenCalled());
