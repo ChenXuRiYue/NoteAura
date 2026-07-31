@@ -4,6 +4,7 @@ import type {
   EventDefinition,
   FlowListItem,
   FlowBuildDraft,
+  FlowCheckReport,
   FlowBuildRequest,
   FlowNodeDefinition,
   FlowNodeSpec,
@@ -23,6 +24,8 @@ export const flowApi = {
   nodes: (id: string) => invoke<FlowNodeSpec[]>("flow_nodes", { id }),
   get: (id: string) => invoke<FlowRecord | null>("flow_get", { id }),
   validate: (workflow: string) => invoke<FlowSummary>("flow_validate", { workflow }),
+  check: (workflow: string) => invoke<FlowCheckReport>("flow_check", { workflow }),
+  checkSaved: (id: string) => invoke<FlowCheckReport>("flow_check_saved", { id }),
   buildDraft: (request: FlowBuildRequest) => invoke<FlowBuildDraft>("flow_build_draft", { request }),
   save: (workflow: string, folder: string) => invoke<FlowRecord>("flow_save", {
     request: { workflow, folder },

@@ -30,6 +30,7 @@ const flows: FlowListItem[] = [{
   key: "workflow.flow.check",
   enabled: true,
   folder: "未分类",
+  valid: true,
   created_at: summary.started_at,
   updated_at: summary.started_at,
   summary: {

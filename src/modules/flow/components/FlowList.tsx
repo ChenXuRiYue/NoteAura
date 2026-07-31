@@ -1,4 +1,4 @@
-import { Code2, MoreHorizontal, Plus } from "lucide-react";
+import { Code2, MoreHorizontal, Plus, X } from "lucide-react";
 
 import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/lib/utils";
@@ -60,30 +60,40 @@ export function FlowList({
         )}
         {flows.length === 0 && !draft ? (
           <p className="na-caption px-2.5 py-3 text-muted-foreground">还没有 Flow</p>
-        ) : flows.map((flow) => (
-          <button
-            key={flow.id}
-            type="button"
-            aria-label={`${draft?.id === flow.id ? draft.name : flow.summary.name} ${draft?.id === flow.id ? "draft" : flow.enabled ? "on" : "off"}`}
-            onClick={() => onSelect(flow.id)}
-            className={cn(
-              "flex min-h-9 w-full items-center gap-2 px-2.5 py-1 text-left transition-colors",
-              selectedId === flow.id ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
-            )}
-          >
-            <span className="na-tree min-w-0 flex-1 truncate text-foreground">
-              {draft?.id === flow.id ? draft.name : flow.summary.name}
-            </span>
-            <span className={cn(
-              "na-tree-meta w-9 shrink-0 text-right",
-              draft?.id === flow.id
-                ? "text-amber-600"
-                : flow.enabled ? "text-green-600" : "text-muted-foreground",
-            )}>
-              {draft?.id === flow.id ? "draft" : flow.enabled ? "on" : "off"}
-            </span>
-          </button>
-        ))}
+        ) : flows.map((flow) => {
+          const isDraft = draft?.id === flow.id;
+          const hasError = !flow.valid && !isDraft;
+          const status = isDraft ? "draft" : flow.enabled ? "on" : "off";
+          const accessibleStatus = hasError ? "错误" : status;
+          return (
+            <button
+              key={flow.id}
+              type="button"
+              aria-label={`${isDraft ? draft.name : flow.summary.name} ${accessibleStatus}`}
+              onClick={() => onSelect(flow.id)}
+              className={cn(
+                "flex min-h-9 w-full items-center gap-2 px-2.5 py-1 text-left transition-colors",
+                selectedId === flow.id ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
+              )}
+            >
+              <span className="na-tree min-w-0 flex-1 truncate text-foreground">
+                {isDraft ? draft.name : flow.summary.name}
+              </span>
+              <span
+                className={cn(
+                  "na-tree-meta w-9 shrink-0 text-right",
+                  isDraft
+                    ? "text-amber-600"
+                    : hasError ? "text-destructive/65"
+                    : flow.enabled ? "text-green-600" : "text-muted-foreground",
+                )}
+                title={hasError ? "校验失败" : undefined}
+              >
+                {hasError ? <X className="ml-auto size-3.5" strokeWidth={3} aria-hidden="true" /> : status}
+              </span>
+            </button>
+          );
+        })}
       </div>
     </aside>
   );

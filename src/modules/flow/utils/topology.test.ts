@@ -84,6 +84,20 @@ describe("Flow topology", () => {
     expect(flowTriggerName("custom.event")).toBe("custom.event");
   });
 
+  it("attaches diagnostics to the affected step", () => {
+    const topology = buildFlowTopology(summary(), [definition], null, [{
+      severity: "error",
+      code: "missing_input",
+      path: "jobs.main.steps[0].with.path",
+      message: "缺少路径",
+    }]);
+
+    expect(topology.nodes[1].data.diagnostics).toEqual([
+      expect.objectContaining({ code: "missing_input", message: "缺少路径" }),
+    ]);
+    expect(topology.nodes[0].data.diagnostics).toEqual([]);
+  });
+
   it("maps the latest run status and attributes onto each focusable node", () => {
     const run: FlowRunReport = {
       run_id: "run-1",

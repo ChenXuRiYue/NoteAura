@@ -8,6 +8,7 @@ import { FlowTopology } from "../components/FlowTopology";
 import { YamlPreview } from "../components/YamlPreview";
 import type {
   FlowDetailViewMode,
+  FlowCheckReport,
   FlowNodeDefinition,
   FlowRecord,
   FlowRunReport,
@@ -92,6 +93,7 @@ export function SummaryView({
   definitions,
   viewMode,
   latestRun,
+  checkReport,
   formCompatible,
   isRunning,
   onViewModeChange,
@@ -105,6 +107,7 @@ export function SummaryView({
   definitions: FlowNodeDefinition[];
   viewMode: FlowDetailViewMode;
   latestRun: FlowRunReport | null;
+  checkReport: FlowCheckReport | null;
   formCompatible: boolean;
   isRunning: boolean;
   onViewModeChange: (mode: FlowDetailViewMode) => void;
@@ -115,6 +118,8 @@ export function SummaryView({
   onDelete: () => void;
 }) {
   const editAsYaml = viewMode === "yaml" || !formCompatible;
+  const blockingCount = checkReport?.diagnostics.filter((item) => item.severity === "error").length ?? 0;
+  const canRun = record.enabled && checkReport?.valid === true;
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
@@ -123,12 +128,13 @@ export function SummaryView({
           <div className="min-w-0 flex-1">
             <h2 className="na-title-panel truncate">{record.summary.name}</h2>
             {record.summary.description && <p className="na-caption mt-1 truncate text-muted-foreground">{record.summary.description}</p>}
+            {blockingCount > 0 && <p className="na-caption mt-1 text-red-600">需修复 {blockingCount} 个问题</p>}
           </div>
 
           <div className="flex shrink-0 items-center gap-0.5">
-            <Button type="button" variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" onClick={onRun} disabled={isRunning || !record.enabled} title={record.enabled ? "运行 Flow" : "启用后才能运行"}>
+            <Button type="button" variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" onClick={onRun} disabled={isRunning || !canRun} title={blockingCount > 0 ? "请先修复 Flow" : "运行 Flow"}>
               <Play className="size-3.5" />
-              {isRunning ? "运行中" : record.enabled ? "运行" : "启用后运行"}
+              {isRunning ? "运行中" : "运行"}
             </Button>
             {!editAsYaml && (
               <Button type="button" variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" onClick={onEdit}>
@@ -187,6 +193,7 @@ export function SummaryView({
               summary={record.summary}
               definitions={definitions}
               latestRun={latestRun}
+              diagnostics={checkReport?.diagnostics ?? []}
             />
           </div>
         ) : (

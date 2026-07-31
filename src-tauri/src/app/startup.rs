@@ -104,6 +104,8 @@ pub fn run() {
             crate::application::files::commands::files_search,
             crate::application::files::commands::files_read_text,
             crate::application::flow::commands::flow_validate,
+            crate::application::flow::commands::check::flow_check,
+            crate::application::flow::commands::check::flow_check_saved,
             crate::application::flow::commands::flow_build_draft,
             crate::application::flow::commands::flow_save,
             crate::application::flow::commands::flow_list,

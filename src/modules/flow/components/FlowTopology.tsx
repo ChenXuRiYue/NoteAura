@@ -11,6 +11,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import {
+  AlertCircle,
   Layers3,
   Maximize2,
   MousePointerClick,
@@ -23,7 +24,7 @@ import {
 import { Button } from "@/shared/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { cn } from "@/shared/lib/utils";
-import type { FlowNodeDefinition, FlowRunReport, FlowRunStatus, FlowSummary } from "../types";
+import type { FlowDiagnostic, FlowNodeDefinition, FlowRunReport, FlowRunStatus, FlowSummary } from "../types";
 import { runStatusText } from "../utils";
 import { buildFlowTopology, flowTriggerName, type FlowTopologyNode } from "../utils/topology";
 import { flowInputLabel } from "./FlowFormEditor";
@@ -41,16 +42,20 @@ function statusDotClass(status: FlowRunStatus | null) {
 function FlowNodeCard({ data, selected }: NodeProps<FlowTopologyNode>) {
   const Icon = data.kind === "trigger" ? MousePointerClick : data.kind === "job" ? Layers3 : Workflow;
   const compact = data.kind === "job";
+  const hasError = data.diagnostics?.some((item) => item.severity === "error") ?? false;
   return (
     <div className={cn(
       "flex h-full w-full items-center border bg-background text-left shadow-sm transition-colors",
       compact ? "gap-2 rounded-md border-dashed px-3" : "gap-2.5 rounded-md px-3",
-      selected ? "border-primary ring-2 ring-primary/10" : "border-border hover:border-foreground/30",
+      hasError
+        ? selected ? "border-red-500 ring-2 ring-red-500/10" : "border-red-300 hover:border-red-400"
+        : selected ? "border-primary ring-2 ring-primary/10" : "border-border hover:border-foreground/30",
     )}>
       <Handle type="target" position={Position.Top} className="!size-1 !border-0 !bg-border !opacity-0" />
       <span className={cn(
         "flex shrink-0 items-center justify-center bg-muted text-muted-foreground",
         compact ? "size-6 rounded" : "size-7 rounded-md",
+        hasError && "bg-red-50 text-red-600",
       )}>
         <Icon className="size-3.5" />
       </span>
@@ -64,6 +69,7 @@ function FlowNodeCard({ data, selected }: NodeProps<FlowTopologyNode>) {
       {data.status && (
         <span className={statusDotClass(data.status)} title={`最近状态：${runStatusText(data.status)}`} />
       )}
+      {hasError && <AlertCircle className="size-3.5 shrink-0 text-red-600" aria-label="节点需要修复" />}
       <Handle type="source" position={Position.Bottom} className="!size-1 !border-0 !bg-border !opacity-0" />
     </div>
   );
@@ -125,15 +131,18 @@ function FlowInspector({
   summary,
   latestRun,
   selectedNode,
+  diagnostics,
   onClear,
 }: {
   summary: FlowSummary;
   latestRun: FlowRunReport | null;
   selectedNode: FlowTopologyNode | null;
+  diagnostics: FlowDiagnostic[];
   onClear: () => void;
 }) {
   const data = selectedNode?.data;
   const inputEntries = Object.entries(data?.inputs ?? {});
+  const visibleDiagnostics = (data?.diagnostics ?? diagnostics).filter((item) => item.severity === "error");
 
   return (
     <aside aria-label="焦点属性" className="na-thin-scroll h-full w-56 shrink-0 overflow-y-auto border-l bg-muted/10 xl:w-64">
@@ -158,6 +167,17 @@ function FlowInspector({
           </Tooltip>
         )}
       </header>
+
+      {visibleDiagnostics.length > 0 && (
+        <section className="border-b bg-red-50/60 px-4 py-3" aria-label="Flow 问题">
+          <p className="na-label text-red-700">需要修复</p>
+          <ul className="mt-1.5 space-y-1.5">
+            {visibleDiagnostics.map((item) => (
+              <li key={`${item.code}:${item.path}`} className="na-caption text-red-700">{item.message}</li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {data ? (
         <>
@@ -195,7 +215,7 @@ function FlowInspector({
         </>
       ) : (
         <dl className="divide-y px-4">
-          <PropertyRow label="状态">{summary.enabled ? "已启用" : "已暂停"}</PropertyRow>
+          <PropertyRow label="状态">{visibleDiagnostics.length > 0 ? "需修复" : summary.enabled ? "已启用" : "已暂停"}</PropertyRow>
           <PropertyRow label="最近运行">
             <div className="space-y-0.5">
               <StatusValue status={latestRun?.status ?? null} />
@@ -216,17 +236,19 @@ export function FlowTopology({
   summary,
   definitions,
   latestRun,
+  diagnostics,
 }: {
   summary: FlowSummary;
   definitions: FlowNodeDefinition[];
   latestRun: FlowRunReport | null;
+  diagnostics: FlowDiagnostic[];
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const instanceRef = useRef<ReactFlowInstance<FlowTopologyNode> | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const topology = useMemo(
-    () => buildFlowTopology(summary, definitions, latestRun),
-    [definitions, latestRun, summary],
+    () => buildFlowTopology(summary, definitions, latestRun, diagnostics),
+    [definitions, diagnostics, latestRun, summary],
   );
   const nodes = useMemo(
     () => topology.nodes.map((node) => ({ ...node, selected: node.id === selectedNodeId })),
@@ -305,6 +327,7 @@ export function FlowTopology({
         summary={summary}
         latestRun={latestRun}
         selectedNode={selectedNode}
+        diagnostics={diagnostics}
         onClear={() => setSelectedNodeId(null)}
       />
     </div>

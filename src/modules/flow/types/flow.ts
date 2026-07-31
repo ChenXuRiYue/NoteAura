@@ -47,6 +47,7 @@ export interface FlowListItem {
   created_at: string;
   updated_at: string;
   folder: string;
+  valid: boolean;
 }
 
 export interface FlowBuildTriggerRequest {
@@ -85,5 +86,10 @@ export interface FlowBuildDraft {
   raw_yaml: string;
   summary: FlowSummary;
   nodes: import("./catalog").FlowNodeSpec[];
+  diagnostics: FlowDiagnostic[];
+}
+
+export interface FlowCheckReport {
+  valid: boolean;
   diagnostics: FlowDiagnostic[];
 }

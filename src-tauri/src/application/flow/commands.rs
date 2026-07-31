@@ -25,9 +25,11 @@ use crate::application::git::remote;
 use crate::application::plugins::registry::ExtensionRegistry;
 use crate::{publish_flow_event, AppState};
 
+pub(crate) mod check;
 mod executor;
 mod run;
 
+use check::{flow_check_error, inspect_saved_record, inspect_workflow};
 use run::flow_run_blocking;
 
 pub(crate) fn inspect_flow_node_sources(
@@ -60,6 +62,7 @@ pub(crate) struct FlowListItem {
     folder: String,
     created_at: String,
     updated_at: String,
+    valid: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -113,7 +116,16 @@ pub(crate) fn flow_save(
     request: FlowSaveRequest,
     state: State<'_, AppState>,
 ) -> Result<FlowRecord, String> {
-    let summary = na_flow::parse_workflow(&request.workflow).map_err(|e| e.to_string())?;
+    let events = state.event_pool.lock().unwrap().catalog();
+    let registry = state.node_registry.lock().unwrap();
+    let checked = inspect_workflow(&request.workflow, &events, &registry);
+    drop(registry);
+    if !checked.report.valid {
+        return Err(flow_check_error(&checked.report));
+    }
+    let summary = checked
+        .summary
+        .ok_or_else(|| flow_check_error(&checked.report))?;
     let now = na_flow::now_rfc3339();
     let mut data = state.data.lock().unwrap();
     // 保存是损坏/旧 schema Flow 的修复入口；无法解析的旧值按不存在处理并覆盖。
@@ -146,10 +158,18 @@ pub(crate) fn flow_save(
 
 #[tauri::command]
 pub(crate) fn flow_list(state: State<'_, AppState>) -> Result<Vec<FlowListItem>, String> {
-    let data = state.data.lock().unwrap();
-    let mut items = flow_records_from_data(&data)?
+    let records = {
+        let data = state.data.lock().unwrap();
+        flow_records_from_data(&data)?
+    };
+    let events = state.event_pool.lock().unwrap().catalog();
+    let registry = state.node_registry.lock().unwrap();
+    let mut items = records
         .into_iter()
         .map(|record| {
+            let valid = inspect_saved_record(&record, &events, &registry)
+                .report
+                .valid;
             let key = na_flow::workflow_key(&record.summary.id);
             FlowListItem {
                 id: record.summary.id.clone(),
@@ -159,6 +179,7 @@ pub(crate) fn flow_list(state: State<'_, AppState>) -> Result<Vec<FlowListItem>,
                 enabled: record.enabled,
                 created_at: record.created_at,
                 updated_at: record.updated_at,
+                valid,
             }
         })
         .collect::<Vec<_>>();

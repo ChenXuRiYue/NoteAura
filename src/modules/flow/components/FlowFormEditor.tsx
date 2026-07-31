@@ -270,10 +270,10 @@ export function FlowFormEditor({
                         </span>
                         <span className="min-w-0">
                           <span className={cn("na-body-strong block truncate", !definition && "text-muted-foreground")}>
-                            {definition?.name || "选择动作"}
+                            {definition?.name || (step.uses ? "动作不可用" : "选择动作")}
                           </span>
                           <span className="na-caption mt-0.5 block truncate text-muted-foreground">
-                            {definition?.summary || "尚未配置"}
+                            {definition?.summary || step.uses || "尚未配置"}
                           </span>
                         </span>
                       </button>
@@ -304,7 +304,9 @@ export function FlowFormEditor({
                   <div className="flex min-h-11 shrink-0 items-center justify-between gap-3 border-b px-3 py-1.5">
                     <div className="min-w-0">
                       <p className="na-caption text-muted-foreground">动作 {selectedStepIndex + 1}</p>
-                      <h4 className="na-title-section truncate">{selectedDefinition?.name || "配置动作"}</h4>
+                      <h4 className={cn("na-title-section truncate", selectedStep.uses && !selectedDefinition && "text-red-600")}>
+                        {selectedDefinition?.name || (selectedStep.uses ? "动作不可用" : "配置动作")}
+                      </h4>
                     </div>
                     <div className="flex shrink-0 items-center gap-0.5">
                       <Button type="button" variant="ghost" size="icon" className="size-7" title="上移" aria-label={`上移步骤 ${selectedStepIndex + 1}`} disabled={selectedStepIndex === 0} onClick={() => moveStep(selectedStepIndex, -1)}>
@@ -330,9 +332,12 @@ export function FlowFormEditor({
                       <div className="flex min-h-12 items-center justify-between gap-3 border-y py-1.5">
                         <div className="min-w-0">
                           <p className="na-label text-muted-foreground">执行动作</p>
-                          <p className={cn("na-body-strong mt-0.5 truncate", !selectedDefinition && "text-muted-foreground")}>
+                          <p className={cn("na-body-strong mt-0.5 truncate", selectedStep.uses && !selectedDefinition ? "text-red-600" : !selectedDefinition && "text-muted-foreground")}>
                             {selectedDefinition?.name || selectedStep.uses || "尚未选择"}
                           </p>
+                          {selectedStep.uses && !selectedDefinition && (
+                            <p className="na-caption mt-0.5 text-red-600">请更换或删除这个动作</p>
+                          )}
                         </div>
                         <Button
                           type="button"

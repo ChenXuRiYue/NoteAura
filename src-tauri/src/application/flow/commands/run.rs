@@ -4,6 +4,7 @@ use na_data::{DataHub, RunJournalObserver};
 use na_flow::{EventDraft, FlowNodeOwner, FlowRunReport, FlowRunRequest};
 use serde_json::{json, Value};
 
+use super::check::ensure_saved_flow_runnable;
 use super::executor::AppFlowActionExecutor;
 use crate::{publish_flow_event, AppState};
 
@@ -36,9 +37,11 @@ pub(super) fn flow_run_blocking(
         let workspace = workspace_context_from_data(&data);
         (record, workspace)
     };
+    let events = state.event_pool.lock().unwrap().catalog();
     let (registry, plugin_bindings) = {
         let _lifecycle = state.extensions.lifecycle_lock();
         let registry = state.node_registry.lock().unwrap().clone();
+        ensure_saved_flow_runnable(&record, &events, &registry)?;
         let mut bindings = BTreeMap::new();
         for node in registry.compile_record(&record) {
             if let Some(FlowNodeOwner::Plugin(plugin_id)) = node.owner {

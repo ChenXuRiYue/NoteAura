@@ -10,6 +10,22 @@ use super::executor::{
 use super::run::flow_run_blocking;
 use super::*;
 
+fn flow_test_state(data: DataHub) -> AppState {
+    let extensions = ExtensionRegistry::default();
+    let node_registry = inspect_flow_node_sources(&extensions).unwrap();
+    AppState {
+        repo: std::sync::Mutex::new(None),
+        data: std::sync::Mutex::new(data),
+        event_pool: std::sync::Mutex::new(na_flow::EventPool::new()),
+        node_registry: std::sync::Mutex::new(node_registry),
+        flow_execution: std::sync::Mutex::new(()),
+        extensions,
+        plugin_host: std::sync::Arc::new(
+            crate::application::plugins::host::PluginHostSupervisor::default(),
+        ),
+    }
+}
+
 #[test]
 fn event_catalog_registers_journal_failure_notification() {
     let pool = na_flow::EventPool::new();
@@ -50,10 +66,13 @@ jobs:
     steps:
       - uses: noteaura/files/assert-exists@v1
         with:
-          path: README.md
+          path: __MISSING_PATH__
 "#
     .trim()
-    .to_string();
+    .replace(
+        "__MISSING_PATH__",
+        &directory.path().join("missing").to_string_lossy(),
+    );
     let summary = na_flow::parse_workflow(&workflow).unwrap();
     let record = FlowRecord::new(
         workflow,
@@ -63,17 +82,7 @@ jobs:
         na_flow::now_rfc3339(),
     );
     data.flows_mut().save(&record).unwrap();
-    let state = AppState {
-        repo: std::sync::Mutex::new(None),
-        data: std::sync::Mutex::new(data),
-        event_pool: std::sync::Mutex::new(na_flow::EventPool::new()),
-        node_registry: std::sync::Mutex::new(FlowNodeRegistry::new()),
-        flow_execution: std::sync::Mutex::new(()),
-        extensions: ExtensionRegistry::default(),
-        plugin_host: std::sync::Arc::new(
-            crate::application::plugins::host::PluginHostSupervisor::default(),
-        ),
-    };
+    let state = flow_test_state(data);
 
     let report = flow_run_blocking("journal-demo".to_string(), None, &state).unwrap();
     assert_eq!(report.status, na_flow::FlowRunStatus::Failed);
@@ -92,6 +101,83 @@ jobs:
         result.jobs[0].nodes[0].node_id,
         report.jobs[0].nodes[0].node_id
     );
+}
+
+#[test]
+fn flow_run_rejects_invalid_definition_before_starting_journal() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut data = DataHub::open(directory.path()).unwrap();
+    let workflow = r#"
+name: Broken Flow
+gn:
+  id: broken-flow
+  enabled: true
+on:
+  workflow_dispatch:
+jobs:
+  main:
+    steps:
+      - uses: noteaura/ui/notify@v1
+"#
+    .trim()
+    .to_string();
+    let summary = na_flow::parse_workflow(&workflow).unwrap();
+    data.flows_mut()
+        .save(&FlowRecord::new(
+            workflow,
+            summary,
+            None,
+            na_flow::now_rfc3339(),
+            na_flow::now_rfc3339(),
+        ))
+        .unwrap();
+    let state = flow_test_state(data);
+
+    let error = flow_run_blocking("broken-flow".to_string(), None, &state).unwrap_err();
+
+    assert!(error.contains("节点动作未登记: noteaura/ui/notify@v1"));
+    assert!(state
+        .data
+        .lock()
+        .unwrap()
+        .run_journal()
+        .list_runs(10)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn saved_flow_check_rejects_any_summary_drift() {
+    let workflow = r#"
+name: Source Name
+gn:
+  id: source-name
+  enabled: true
+on:
+  workflow_dispatch:
+jobs:
+  main:
+    steps:
+      - uses: noteaura/store/sync-now@v1
+"#
+    .trim()
+    .to_string();
+    let mut summary = na_flow::parse_workflow(&workflow).unwrap();
+    summary.name = "Stale Name".to_string();
+    let record = FlowRecord::new(
+        workflow,
+        summary,
+        None,
+        na_flow::now_rfc3339(),
+        na_flow::now_rfc3339(),
+    );
+    let events = na_flow::EventPool::new().catalog();
+    let registry = inspect_flow_node_sources(&ExtensionRegistry::default()).unwrap();
+
+    let checked = check::inspect_saved_record(&record, &events, &registry);
+
+    assert!(!checked.report.valid);
+    assert!(check::flow_check_error(&checked.report).contains("Flow 定义与保存状态不一致"));
 }
 
 #[test]

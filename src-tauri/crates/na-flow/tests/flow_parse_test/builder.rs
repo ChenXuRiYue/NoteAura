@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use na_flow::{
     build_flow_draft, parse_workflow, EventPool, FlowBuildRequest, FlowBuildStepRequest,
-    FlowBuildTriggerRequest, FlowRecord,
+    FlowBuildTriggerRequest, FlowDiagnosticSeverity, FlowRecord,
 };
 
 use super::support::test_node_registry;
@@ -144,4 +144,99 @@ jobs:
         .diagnostics
         .iter()
         .any(|diagnostic| diagnostic.code == "invalid_step_reference_order"));
+}
+
+#[test]
+fn draft_blocks_missing_required_inputs() {
+    let workflow = r#"
+name: Missing input
+gn:
+  id: flow.missing_input
+  enabled: true
+on:
+  workflow_dispatch:
+jobs:
+  main:
+    steps:
+      - uses: noteaura/git/push@v1
+        with:
+          repo: /tmp/repo
+          remote: origin
+"#;
+    let draft = na_flow::build_flow_draft_from_yaml(
+        workflow.to_string(),
+        &EventPool::new().catalog(),
+        &test_node_registry(),
+    )
+    .unwrap();
+
+    assert!(draft.diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == "missing_input"
+            && diagnostic.path.ends_with(".with.branch")
+            && diagnostic.severity == FlowDiagnosticSeverity::Error
+    }));
+}
+
+#[test]
+fn draft_suggests_current_name_for_legacy_core_actions() {
+    let workflow = r#"
+name: Legacy action
+gn:
+  id: flow.legacy_action
+  enabled: true
+on:
+  workflow_dispatch:
+jobs:
+  main:
+    steps:
+      - uses: gittributary/git/push@v1
+"#;
+    let draft = na_flow::build_flow_draft_from_yaml(
+        workflow.to_string(),
+        &EventPool::new().catalog(),
+        &test_node_registry(),
+    )
+    .unwrap();
+
+    assert!(draft.diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == "legacy_node"
+            && diagnostic.message.contains("noteaura/git/push@v1")
+            && diagnostic.severity == FlowDiagnosticSeverity::Error
+    }));
+}
+
+#[test]
+fn draft_blocks_unsupported_and_unclosed_expressions() {
+    let workflow = r#"
+name: Bad expressions
+gn:
+  id: flow.bad_expressions
+  enabled: true
+on:
+  workflow_dispatch:
+jobs:
+  main:
+    steps:
+      - uses: noteaura/files/assert-exists@v1
+        with:
+          path: "${{ gn.workspace.missing }}"
+      - uses: noteaura/files/assert-exists@v1
+        with:
+          path: "${{ gn.now"
+"#;
+    let draft = na_flow::build_flow_draft_from_yaml(
+        workflow.to_string(),
+        &EventPool::new().catalog(),
+        &test_node_registry(),
+    )
+    .unwrap();
+
+    assert!(draft
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "unsupported_expression"));
+    assert!(draft
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "invalid_expression"));
 }

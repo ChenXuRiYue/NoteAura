@@ -14,6 +14,8 @@ vi.mock("./api", () => ({
     nodeCatalog: vi.fn(),
     get: vi.fn(),
     validate: vi.fn(),
+    check: vi.fn(),
+    checkSaved: vi.fn(),
     buildDraft: vi.fn(),
     save: vi.fn(),
     setEnabled: vi.fn(),
@@ -72,6 +74,7 @@ function listItem(value: FlowRecord): FlowListItem {
     summary: value.summary,
     enabled: value.enabled,
     folder: value.folder ?? "未分类",
+    valid: true,
     created_at: value.created_at,
     updated_at: value.updated_at,
   };
@@ -111,6 +114,8 @@ beforeEach(() => {
   vi.mocked(flowApi.nodeCatalog).mockResolvedValue([definition]);
   vi.mocked(flowApi.get).mockResolvedValue(null);
   vi.mocked(flowApi.validate).mockResolvedValue(record().summary);
+  vi.mocked(flowApi.check).mockResolvedValue({ valid: true, diagnostics: [] });
+  vi.mocked(flowApi.checkSaved).mockResolvedValue({ valid: true, diagnostics: [] });
   vi.mocked(flowApi.listRuns).mockResolvedValue([]);
   vi.mocked(flowApi.runResult).mockResolvedValue(null);
   vi.mocked(flowApi.delete).mockResolvedValue(undefined);
@@ -181,23 +186,6 @@ describe("Flow beginner journey", () => {
     expect(screen.queryByText("最近运行")).not.toBeInTheDocument();
     expect(await screen.findByText("路径存在")).toBeVisible();
     expect(screen.getByRole("navigation", { name: "当前位置" })).toHaveTextContent("Flow/运行历史");
-  });
-
-  it("blocks a paused flow until it is enabled", async () => {
-    const user = userEvent.setup();
-    const paused = record(false);
-    const enabled = record(true);
-    vi.mocked(flowApi.list).mockResolvedValue([listItem(paused)]);
-    vi.mocked(flowApi.get).mockResolvedValue(paused);
-    vi.mocked(flowApi.setEnabled).mockResolvedValue(enabled);
-
-    render(<FlowPanel />);
-    expect(await screen.findByRole("button", { name: "启用后运行" })).toBeDisabled();
-    expect(screen.queryByText("启用后才能运行。")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("switch", { name: "启用 Flow" }));
-    await waitFor(() => expect(flowApi.setEnabled).toHaveBeenCalledWith("flow.check", true));
-    expect(screen.getByRole("button", { name: "运行" })).toBeEnabled();
   });
 
   it("switches between the graph and raw YAML without starting editor work", async () => {

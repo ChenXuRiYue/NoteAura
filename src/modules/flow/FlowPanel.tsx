@@ -21,6 +21,7 @@ export function FlowPanel() {
     nodeDefinitions,
     selectedId,
     selectedRecord,
+    selectedCheck,
     activeSection,
     detailViewMode,
     editorMode,
@@ -123,7 +124,8 @@ export function FlowPanel() {
                   definitions={nodeDefinitions}
                   viewMode={detailViewMode}
                   latestRun={latestSelectedRun}
-                  formCompatible={isFormCompatible(selectedRecord, nodeDefinitions)}
+                  checkReport={selectedCheck}
+                  formCompatible={isFormCompatible(selectedRecord, selectedCheck)}
                   isRunning={isRunningFlow}
                   onViewModeChange={setDetailViewMode}
                   onEdit={startEdit}

@@ -161,12 +161,17 @@ async function installTauriHarness(page: Page) {
             key: `workflow.${savedFlow.summary.id}`,
             summary: savedFlow.summary,
             enabled: savedFlow.enabled,
+            valid: true,
             folder: savedFlow.folder,
             created_at: savedFlow.created_at,
             updated_at: savedFlow.updated_at,
           }];
         }
         if (command === "flow_get") return savedFlow;
+        if (command === "flow_check_saved") {
+          if (!savedFlow) throw new Error("missing flow");
+          return { valid: true, diagnostics: [] };
+        }
         if (command === "flow_build_draft") {
           const request = args.request as Record<string, any>;
           const summary = {

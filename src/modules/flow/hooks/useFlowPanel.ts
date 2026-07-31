@@ -7,6 +7,7 @@ import { DEFAULT_FLOW_FOLDER, SAMPLE_WORKFLOW } from "../constants";
 import { createBlankFormStep, flowInputLabel, type FlowFormDraft } from "../components/FlowFormEditor";
 import type {
   FlowBuildRequest,
+  FlowCheckReport,
   FlowDetailViewMode,
   FlowListItem,
   FlowNodeDefinition,
@@ -45,13 +46,22 @@ function serializeDraft(draft: FlowFormDraft | null) {
   return draft ? JSON.stringify(draft) : "";
 }
 
-export function isFormCompatible(record: FlowRecord, definitions: FlowNodeDefinition[]) {
+export function isFormCompatible(record: FlowRecord, checkReport: FlowCheckReport | null = null) {
   const { triggers, jobs } = record.summary;
-  if (triggers.length !== 1 || triggers[0]?.kind !== "workflow_dispatch" || jobs.length !== 1) return false;
-  return jobs[0].steps.every((step) => definitions.some((definition) => definition.uses === step.uses));
+  const rawYamlOnly = checkReport?.diagnostics.some((item) => item.code === "invalid_workflow") ?? false;
+  return !rawYamlOnly
+    && triggers.length === 1
+    && triggers[0]?.kind === "workflow_dispatch"
+    && jobs.length === 1;
 }
 
-export function formDraftFromRecord(record: FlowRecord): FlowFormDraft {
+function repairLegacyUses(uses: string, definitions: FlowNodeDefinition[]) {
+  const suffix = uses.startsWith("gittributary/") ? uses.slice("gittributary/".length) : null;
+  const replacement = suffix ? `noteaura/${suffix}` : uses;
+  return definitions.some((definition) => definition.uses === replacement) ? replacement : uses;
+}
+
+export function formDraftFromRecord(record: FlowRecord, definitions: FlowNodeDefinition[]): FlowFormDraft {
   return {
     id: record.summary.id,
     name: record.summary.name,
@@ -65,7 +75,7 @@ export function formDraftFromRecord(record: FlowRecord): FlowFormDraft {
       key: nextStepKey(),
       id: step.id ?? null,
       name: step.name ?? null,
-      uses: step.uses,
+      uses: repairLegacyUses(step.uses, definitions),
       inputs: step.inputs ?? {},
     })),
   };
@@ -80,7 +90,7 @@ export function validateFlowForm(draft: FlowFormDraft, definitions: FlowNodeDefi
     const definition = definitions.find((item) => item.uses === step.uses);
     if (!definition) return `步骤 ${index + 1} 的执行动作当前不可用。`;
     for (const [key, type] of Object.entries(definition.inputs_schema)) {
-      if (!type.endsWith("?") && type !== "boolean" && !step.inputs[key]?.trim()) {
+      if (!type.endsWith("?") && !step.inputs[key]?.trim()) {
         return `步骤 ${index + 1} 请填写${flowInputLabel(key)}。`;
       }
     }
@@ -119,6 +129,7 @@ export function useFlowPanel() {
   const [nodeDefinitions, setNodeDefinitions] = useState<FlowNodeDefinition[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<FlowRecord | null>(null);
+  const [selectedCheck, setSelectedCheck] = useState<FlowCheckReport | null>(null);
   const [activeSection, setActiveSection] = useState<FlowPanelSection>("library");
   const [detailViewMode, setDetailViewMode] = useState<FlowDetailViewMode>("graph");
   const [editorMode, setEditorMode] = useState<FlowEditorMode>(null);
@@ -174,9 +185,10 @@ export function useFlowPanel() {
   useEffect(() => {
     let cancelled = false;
     const refreshNodeDefinitions = () => {
-      void flowApi.nodeCatalog().then((definitions) => {
+      void Promise.all([flowApi.nodeCatalog(), flowApi.list()]).then(([definitions, flowList]) => {
         if (cancelled) return;
         setNodeDefinitions(definitions);
+        setFlows(flowList);
         setLoadError(null);
       }).catch((error) => {
         if (!cancelled) setLoadError(errorMessage(error));
@@ -192,19 +204,24 @@ export function useFlowPanel() {
   useEffect(() => {
     if (!selectedId) {
       setSelectedRecord(null);
+      setSelectedCheck(null);
       return;
     }
     let cancelled = false;
-    void flowApi.get(selectedId).then((record) => {
-      if (!cancelled) setSelectedRecord(record);
+    void Promise.all([flowApi.get(selectedId), flowApi.checkSaved(selectedId)]).then(([record, report]) => {
+      if (!cancelled) {
+        setSelectedRecord(record);
+        setSelectedCheck(report);
+      }
     }).catch((error) => {
       if (!cancelled) {
         setSelectedRecord(null);
+        setSelectedCheck(null);
         setLoadError(errorMessage(error));
       }
     });
     return () => { cancelled = true; };
-  }, [selectedId]);
+  }, [nodeDefinitions, selectedId]);
 
   useEffect(() => {
     if (editorMode !== "yaml") return;
@@ -215,10 +232,11 @@ export function useFlowPanel() {
     }
     let cancelled = false;
     const handle = window.setTimeout(() => {
-      void flowApi.validate(editorYaml).then(() => {
+      void flowApi.check(editorYaml).then((report) => {
         if (!cancelled) {
-          setEditorStatus("valid");
-          setEditorError(null);
+          const blocking = report.diagnostics.filter((diagnostic) => diagnostic.severity === "error");
+          setEditorStatus(report.valid ? "valid" : "invalid");
+          setEditorError(report.valid ? null : blocking.map((diagnostic) => diagnostic.message).join("；"));
         }
       }).catch((error) => {
         if (!cancelled) {
@@ -304,11 +322,11 @@ export function useFlowPanel() {
   const startEdit = () => {
     if (!selectedRecord) return;
     setLoadError(null);
-    if (!isFormCompatible(selectedRecord, nodeDefinitions)) {
+    if (!isFormCompatible(selectedRecord, selectedCheck)) {
       startEditYaml();
       return;
     }
-    const draft = formDraftFromRecord(selectedRecord);
+    const draft = formDraftFromRecord(selectedRecord, nodeDefinitions);
     setFormDraft(draft);
     setFormBaseline(serializeDraft(draft));
     setEditorError(null);
@@ -353,6 +371,7 @@ export function useFlowPanel() {
       }
       const record = await flowApi.save(draft.raw_yaml, formDraft.folder);
       setSelectedRecord(record);
+      setSelectedCheck({ valid: true, diagnostics: draft.diagnostics });
       setSelectedId(record.summary.id);
       setDetailViewMode("graph");
       setEditorMode(null);
@@ -376,6 +395,7 @@ export function useFlowPanel() {
       const folder = selectedRecord ? normalizeFolder(selectedRecord.folder, selectedRecord.summary) : DEFAULT_FLOW_FOLDER;
       const record = await flowApi.save(editorYaml, folder);
       setSelectedRecord(record);
+      setSelectedCheck(await flowApi.checkSaved(record.summary.id));
       setSelectedId(record.summary.id);
       setDetailViewMode("yaml");
       setEditorMode(null);
@@ -402,8 +422,10 @@ export function useFlowPanel() {
     try {
       const record = await flowApi.setEnabled(selectedRecord.summary.id, enabled);
       setSelectedRecord(record);
+      const report = await flowApi.checkSaved(record.summary.id);
+      setSelectedCheck(report);
       setFlows((current) => current.map((flow) => flow.id === record.summary.id
-        ? { ...flow, enabled: record.enabled, summary: record.summary, updated_at: record.updated_at }
+        ? { ...flow, enabled: record.enabled, summary: record.summary, updated_at: record.updated_at, valid: report.valid }
         : flow));
     } catch (error) {
       setLoadError(errorMessage(error));
@@ -412,7 +434,7 @@ export function useFlowPanel() {
 
   const runSelectedFlow = async () => {
     const id = selectedRecord?.summary.id;
-    if (!id || !selectedRecord.enabled) return;
+    if (!id || !selectedRecord.enabled || selectedCheck?.valid !== true) return;
     setIsRunningFlow(true);
     setLoadError(null);
     try {
@@ -445,6 +467,7 @@ export function useFlowPanel() {
     nodeDefinitions,
     selectedId,
     selectedRecord,
+    selectedCheck,
     activeSection,
     detailViewMode,
     editorMode,

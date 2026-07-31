@@ -3,6 +3,7 @@ import { MarkerType, Position, type Edge, type Node } from "@xyflow/react";
 
 import type {
   FlowNodeDefinition,
+  FlowDiagnostic,
   FlowRunReport,
   FlowRunStatus,
   FlowSummary,
@@ -21,6 +22,7 @@ export type FlowTopologyNodeData = {
   stepCount?: number;
   uses?: string;
   inputs?: Record<string, string>;
+  diagnostics?: FlowDiagnostic[];
 };
 
 export type FlowTopologyNode = Node<FlowTopologyNodeData, "flow">;
@@ -117,6 +119,7 @@ export function buildFlowTopology(
   summary: FlowSummary,
   definitions: FlowNodeDefinition[],
   latestRun: FlowRunReport | null = null,
+  diagnostics: FlowDiagnostic[] = [],
 ) {
   const definitionsByUses = new Map(definitions.map((definition) => [definition.uses, definition]));
   const nodes: FlowTopologyNode[] = [];
@@ -129,6 +132,7 @@ export function buildFlowTopology(
       description: trigger.detail ?? null,
       status: latestRun?.status ?? null,
       triggerKind: trigger.kind,
+      diagnostics: diagnostics.filter((item) => item.path.startsWith(`on.${trigger.kind}`)),
     }));
     return id;
   });
@@ -176,6 +180,7 @@ export function buildFlowTopology(
         jobId: job.id,
         uses: step.uses,
         inputs: step.inputs ?? {},
+        diagnostics: diagnostics.filter((item) => item.path.startsWith(`jobs.${job.id}.steps[${stepIndex}]`)),
       }));
       connectPrevious(stepNodeId);
     }
