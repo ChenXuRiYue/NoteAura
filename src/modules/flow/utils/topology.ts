@@ -3,6 +3,8 @@ import { MarkerType, Position, type Edge, type Node } from "@xyflow/react";
 
 import type {
   FlowNodeDefinition,
+  FlowRunReport,
+  FlowRunStatus,
   FlowSummary,
 } from "../types";
 
@@ -13,6 +15,12 @@ export type FlowTopologyNodeData = {
   eyebrow: string;
   label: string;
   description: string | null;
+  status: FlowRunStatus | null;
+  triggerKind?: string;
+  jobId?: string;
+  stepCount?: number;
+  uses?: string;
+  inputs?: Record<string, string>;
 };
 
 export type FlowTopologyNode = Node<FlowTopologyNodeData, "flow">;
@@ -54,7 +62,7 @@ function flowNode(
     height: size.height,
     style: { ...size },
     draggable: false,
-    selectable: false,
+    selectable: true,
     connectable: false,
     focusable: true,
     ariaLabel: `${data.eyebrow} ${data.label}`,
@@ -108,6 +116,7 @@ function layoutTopology(nodes: FlowTopologyNode[], edges: FlowTopologyEdge[]) {
 export function buildFlowTopology(
   summary: FlowSummary,
   definitions: FlowNodeDefinition[],
+  latestRun: FlowRunReport | null = null,
 ) {
   const definitionsByUses = new Map(definitions.map((definition) => [definition.uses, definition]));
   const nodes: FlowTopologyNode[] = [];
@@ -118,6 +127,8 @@ export function buildFlowTopology(
       eyebrow: "触发",
       label: flowTriggerName(trigger.kind),
       description: trigger.detail ?? null,
+      status: latestRun?.status ?? null,
+      triggerKind: trigger.kind,
     }));
     return id;
   });
@@ -136,12 +147,17 @@ export function buildFlowTopology(
   };
 
   for (const [jobIndex, job] of summary.jobs.entries()) {
+    const runJob = latestRun?.jobs.find((item) => item.job_id === job.id)
+      ?? latestRun?.jobs[jobIndex];
     if (showJobNodes || job.steps.length === 0) {
       const jobNodeId = `job:${jobIndex}:${job.id}`;
       nodes.push(flowNode(jobNodeId, "job", {
         eyebrow: `任务 ${jobIndex + 1}`,
         label: job.name || job.id,
         description: job.steps.length === 0 ? "无执行步骤" : `${job.steps.length} 个步骤`,
+        status: runJob?.status ?? null,
+        jobId: job.id,
+        stepCount: job.steps.length,
       }));
       connectPrevious(jobNodeId);
     }
@@ -149,11 +165,17 @@ export function buildFlowTopology(
     for (const [stepIndex, step] of job.steps.entries()) {
       const definition = definitionsByUses.get(step.uses);
       const runtimeId = step.id || `${job.id}-${stepIndex + 1}`;
+      const runNode = runJob?.nodes.find((node) => node.node_id === runtimeId)
+        ?? runJob?.nodes[stepIndex];
       const stepNodeId = `step:${jobIndex}:${stepIndex}:${runtimeId}`;
       nodes.push(flowNode(stepNodeId, "step", {
         eyebrow: `步骤 ${stepIndex + 1}`,
         label: step.name || definition?.name || step.uses,
         description: definition?.summary || (definition ? null : "动作当前不可用"),
+        status: runNode?.status ?? null,
+        jobId: job.id,
+        uses: step.uses,
+        inputs: step.inputs ?? {},
       }));
       connectPrevious(stepNodeId);
     }

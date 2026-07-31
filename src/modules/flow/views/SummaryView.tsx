@@ -10,6 +10,7 @@ import type {
   FlowDetailViewMode,
   FlowNodeDefinition,
   FlowRecord,
+  FlowRunReport,
 } from "../types";
 
 function ViewTab({
@@ -90,6 +91,7 @@ export function SummaryView({
   record,
   definitions,
   viewMode,
+  latestRun,
   formCompatible,
   isRunning,
   onViewModeChange,
@@ -102,6 +104,7 @@ export function SummaryView({
   record: FlowRecord;
   definitions: FlowNodeDefinition[];
   viewMode: FlowDetailViewMode;
+  latestRun: FlowRunReport | null;
   formCompatible: boolean;
   isRunning: boolean;
   onViewModeChange: (mode: FlowDetailViewMode) => void;
@@ -179,7 +182,12 @@ export function SummaryView({
       <div className="min-h-0 flex-1 overflow-hidden">
         {viewMode === "graph" ? (
           <div id="flow-graph-panel" role="tabpanel" aria-labelledby="flow-graph-tab" className="h-full min-h-0">
-            <FlowTopology key={record.summary.id} summary={record.summary} definitions={definitions} />
+            <FlowTopology
+              key={record.summary.id}
+              summary={record.summary}
+              definitions={definitions}
+              latestRun={latestRun}
+            />
           </div>
         ) : (
           <div id="flow-yaml-panel" role="tabpanel" aria-labelledby="flow-yaml-tab" className="h-full min-h-0">

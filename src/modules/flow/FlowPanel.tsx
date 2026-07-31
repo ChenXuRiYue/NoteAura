@@ -57,6 +57,9 @@ export function FlowPanel() {
       || (editorMode === "yaml" ? "YAML 草稿" : "未命名 Flow"),
   } : null;
   const activeSectionName = flowSections.find((section) => section.id === activeSection)?.name ?? "任务流库";
+  const latestSelectedRun = selectedRecord
+    ? runHistory.find((run) => run.flow_id === selectedRecord.summary.id) ?? null
+    : null;
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
@@ -119,6 +122,7 @@ export function FlowPanel() {
                   record={selectedRecord}
                   definitions={nodeDefinitions}
                   viewMode={detailViewMode}
+                  latestRun={latestSelectedRun}
                   formCompatible={isFormCompatible(selectedRecord, nodeDefinitions)}
                   isRunning={isRunningFlow}
                   onViewModeChange={setDetailViewMode}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { FlowNodeDefinition, FlowSummary } from "../types";
+import type { FlowNodeDefinition, FlowRunReport, FlowSummary } from "../types";
 import { buildFlowTopology, flowTriggerName } from "./topology";
 
 const definition: FlowNodeDefinition = {
@@ -82,5 +82,46 @@ describe("Flow topology", () => {
   it("uses friendly names for known triggers and preserves unknown kinds", () => {
     expect(flowTriggerName("file_watch")).toBe("文件变化");
     expect(flowTriggerName("custom.event")).toBe("custom.event");
+  });
+
+  it("maps the latest run status and attributes onto each focusable node", () => {
+    const run: FlowRunReport = {
+      run_id: "run-1",
+      flow_id: "flow.check",
+      flow_name: "检查仓库",
+      status: "failed",
+      trigger: "workflow_dispatch",
+      reason: "manual_run",
+      started_at: "2026-07-31T00:00:00Z",
+      finished_at: "2026-07-31T00:00:01Z",
+      jobs: [{
+        run_id: "run-1",
+        flow_id: "flow.check",
+        job_id: "main",
+        status: "failed",
+        nodes: [{
+          run_id: "run-1",
+          flow_id: "flow.check",
+          job_id: "main",
+          node_id: "check",
+          uses: definition.uses,
+          status: "failed",
+        }],
+      }],
+    };
+
+    const topology = buildFlowTopology(summary(), [definition], run);
+    expect(topology.nodes[0].data).toMatchObject({
+      kind: "trigger",
+      triggerKind: "workflow_dispatch",
+      status: "failed",
+    });
+    expect(topology.nodes[1].data).toMatchObject({
+      kind: "step",
+      jobId: "main",
+      uses: definition.uses,
+      inputs: { path: "/tmp" },
+      status: "failed",
+    });
   });
 });

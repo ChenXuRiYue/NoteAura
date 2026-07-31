@@ -345,6 +345,17 @@ test("creates and runs a beginner Flow", async ({ page, tauri }) => {
   await expect(page.getByRole("tabpanel", { name: "图" })).toBeVisible();
   await expect(page.getByRole("region", { name: "工作流图" })).toBeVisible();
   await expect(page.getByRole("group", { name: "步骤 1 同步数据中心" })).toBeVisible();
+  const triggerNode = page.getByRole("group", { name: "触发 手动运行" });
+  const triggerOffset = await triggerNode.evaluate((element) => {
+    const node = element.getBoundingClientRect();
+    const canvas = element.closest('[aria-label="工作流画布"]')?.getBoundingClientRect();
+    return canvas ? { left: node.left - canvas.left, top: node.top - canvas.top } : null;
+  });
+  expect(triggerOffset?.left).toBeGreaterThanOrEqual(16);
+  expect(triggerOffset?.left).toBeLessThanOrEqual(40);
+  expect(triggerOffset?.top).toBeGreaterThanOrEqual(16);
+  expect(triggerOffset?.top).toBeLessThanOrEqual(40);
+  await expect(page.getByRole("complementary", { name: "焦点属性" })).toContainText("流程概览");
   await expect(page.getByRole("button", { name: "缩小" })).toBeVisible();
   await expect(page.getByRole("button", { name: "放大" })).toBeVisible();
   await expect(page.getByRole("button", { name: "适应视图" })).toBeVisible();
@@ -359,6 +370,13 @@ test("creates and runs a beginner Flow", async ({ page, tauri }) => {
   await expect(page.getByRole("complementary", { name: "运行历史" })).toBeVisible();
   await expect(page.getByRole("article", { name: "同步笔记数据 运行详情" })).toBeVisible();
   await expect(page.getByRole("region", { name: "运行详情" })).toContainText("同步完成");
+  await page.getByRole("button", { name: "打开任务流" }).click();
+  const focusPanel = page.getByRole("complementary", { name: "焦点属性" });
+  await expect(focusPanel).toContainText("成功");
+  await page.getByRole("group", { name: "步骤 1 同步数据中心" }).click();
+  await expect(focusPanel).toContainText("节点属性");
+  await expect(focusPanel).toContainText("noteaura/store/sync-now@v1");
+  await expect(focusPanel).toContainText("最近状态成功");
   expect(await page.evaluate(() => ({
     vertical: document.documentElement.scrollHeight <= document.documentElement.clientHeight,
     horizontal: document.documentElement.scrollWidth <= document.documentElement.clientWidth,

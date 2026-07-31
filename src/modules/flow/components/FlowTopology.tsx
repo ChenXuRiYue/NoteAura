@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  getNodesBounds,
   Handle,
   Panel,
   Position,
@@ -9,22 +10,42 @@ import {
   type ReactFlowInstance,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { Layers3, Maximize2, MousePointerClick, Workflow, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  Layers3,
+  Maximize2,
+  MousePointerClick,
+  Workflow,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 
 import { Button } from "@/shared/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { cn } from "@/shared/lib/utils";
-import type { FlowNodeDefinition, FlowSummary } from "../types";
-import { buildFlowTopology, type FlowTopologyNode } from "../utils/topology";
+import type { FlowNodeDefinition, FlowRunReport, FlowRunStatus, FlowSummary } from "../types";
+import { runStatusText } from "../utils";
+import { buildFlowTopology, flowTriggerName, type FlowTopologyNode } from "../utils/topology";
+import { flowInputLabel } from "./FlowFormEditor";
 
-function FlowNodeCard({ data }: NodeProps<FlowTopologyNode>) {
+function statusDotClass(status: FlowRunStatus | null) {
+  return cn("size-1.5 shrink-0 rounded-full", {
+    "bg-green-500": status === "succeeded",
+    "bg-red-500": status === "failed",
+    "bg-blue-500": status === "running",
+    "bg-amber-500": status === "skipped",
+    "bg-muted-foreground": status === "pending",
+  });
+}
+
+function FlowNodeCard({ data, selected }: NodeProps<FlowTopologyNode>) {
   const Icon = data.kind === "trigger" ? MousePointerClick : data.kind === "job" ? Layers3 : Workflow;
   const compact = data.kind === "job";
   return (
     <div className={cn(
-      "flex h-full w-full items-center border bg-background text-left shadow-sm",
+      "flex h-full w-full items-center border bg-background text-left shadow-sm transition-colors",
       compact ? "gap-2 rounded-md border-dashed px-3" : "gap-2.5 rounded-md px-3",
-      "border-border",
+      selected ? "border-primary ring-2 ring-primary/10" : "border-border hover:border-foreground/30",
     )}>
       <Handle type="target" position={Position.Top} className="!size-1 !border-0 !bg-border !opacity-0" />
       <span className={cn(
@@ -40,6 +61,9 @@ function FlowNodeCard({ data }: NodeProps<FlowTopologyNode>) {
           <span className="na-caption mt-0.5 block truncate text-muted-foreground">{data.description}</span>
         )}
       </span>
+      {data.status && (
+        <span className={statusDotClass(data.status)} title={`最近状态：${runStatusText(data.status)}`} />
+      )}
       <Handle type="source" position={Position.Bottom} className="!size-1 !border-0 !bg-border !opacity-0" />
     </div>
   );
@@ -68,70 +92,221 @@ function ControlButton({
   );
 }
 
+function StatusValue({ status }: { status: FlowRunStatus | null }) {
+  return status ? (
+    <span className="flex items-center gap-1.5">
+      <span className={statusDotClass(status)} />
+      {runStatusText(status)}
+    </span>
+  ) : <span className="text-muted-foreground">尚未运行</span>;
+}
+
+function PropertyRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[4.25rem_minmax(0,1fr)] gap-3 py-2.5">
+      <dt className="na-caption text-muted-foreground">{label}</dt>
+      <dd className="na-body min-w-0 break-words text-foreground">{children}</dd>
+    </div>
+  );
+}
+
+function formatRunTime(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function FlowInspector({
+  summary,
+  latestRun,
+  selectedNode,
+  onClear,
+}: {
+  summary: FlowSummary;
+  latestRun: FlowRunReport | null;
+  selectedNode: FlowTopologyNode | null;
+  onClear: () => void;
+}) {
+  const data = selectedNode?.data;
+  const inputEntries = Object.entries(data?.inputs ?? {});
+
+  return (
+    <aside aria-label="焦点属性" className="na-thin-scroll h-full w-56 shrink-0 overflow-y-auto border-l bg-muted/10 xl:w-64">
+      <header className="flex min-h-16 items-start gap-2 border-b px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <p className="na-label text-muted-foreground">{data ? "节点属性" : "流程概览"}</p>
+          <p className="na-title-section mt-0.5 break-words">{data?.label ?? summary.name}</p>
+          {(data?.description || (!data && summary.description)) && (
+            <p className="na-caption mt-1 break-words text-muted-foreground">
+              {data?.description || summary.description}
+            </p>
+          )}
+        </div>
+        {data && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button type="button" variant="ghost" size="icon" className="size-6 shrink-0 rounded" aria-label="返回流程概览" onClick={onClear}>
+                <X className="size-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="left">返回流程概览</TooltipContent>
+          </Tooltip>
+        )}
+      </header>
+
+      {data ? (
+        <>
+          <dl className="divide-y px-4">
+            <PropertyRow label="最近状态"><StatusValue status={data.status} /></PropertyRow>
+            {data.kind === "trigger" && (
+              <PropertyRow label="触发方式">{flowTriggerName(data.triggerKind ?? data.label)}</PropertyRow>
+            )}
+            {data.kind === "job" && (
+              <PropertyRow label="执行步骤">{data.stepCount ?? 0} 个</PropertyRow>
+            )}
+            {data.kind === "step" && (
+              <>
+                {summary.jobs.length > 1 && <PropertyRow label="所属任务">{data.jobId}</PropertyRow>}
+                <PropertyRow label="执行动作"><span className="na-code break-all">{data.uses}</span></PropertyRow>
+              </>
+            )}
+          </dl>
+          {data.kind === "step" && (
+            <section className="border-t px-4 py-3" aria-labelledby="flow-node-inputs-heading">
+              <h4 id="flow-node-inputs-heading" className="na-title-section">参数</h4>
+              {inputEntries.length > 0 ? (
+                <dl className="mt-1 divide-y">
+                  {inputEntries.map(([key, value]) => (
+                    <PropertyRow key={key} label={flowInputLabel(key)}>
+                      <span className="na-code break-all">{value}</span>
+                    </PropertyRow>
+                  ))}
+                </dl>
+              ) : (
+                <p className="na-caption mt-2 text-muted-foreground">无参数</p>
+              )}
+            </section>
+          )}
+        </>
+      ) : (
+        <dl className="divide-y px-4">
+          <PropertyRow label="状态">{summary.enabled ? "已启用" : "已暂停"}</PropertyRow>
+          <PropertyRow label="最近运行">
+            <div className="space-y-0.5">
+              <StatusValue status={latestRun?.status ?? null} />
+              {latestRun && <span className="na-caption block text-muted-foreground">{formatRunTime(latestRun.started_at)}</span>}
+            </div>
+          </PropertyRow>
+          <PropertyRow label="触发">
+            {summary.triggers.map((trigger) => flowTriggerName(trigger.kind)).join("、") || "未配置"}
+          </PropertyRow>
+          <PropertyRow label="结构">{summary.jobs.length} 个任务 · {summary.step_count} 个步骤</PropertyRow>
+        </dl>
+      )}
+    </aside>
+  );
+}
+
 export function FlowTopology({
   summary,
   definitions,
+  latestRun,
 }: {
   summary: FlowSummary;
   definitions: FlowNodeDefinition[];
+  latestRun: FlowRunReport | null;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const instanceRef = useRef<ReactFlowInstance<FlowTopologyNode> | null>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const topology = useMemo(
-    () => buildFlowTopology(summary, definitions),
-    [definitions, summary],
+    () => buildFlowTopology(summary, definitions, latestRun),
+    [definitions, latestRun, summary],
   );
-  const fitView = useCallback((duration = 0) => {
-    void instanceRef.current?.fitView({ padding: 0.22, minZoom: 0.35, maxZoom: 1.15, duration });
-  }, []);
+  const nodes = useMemo(
+    () => topology.nodes.map((node) => ({ ...node, selected: node.id === selectedNodeId })),
+    [selectedNodeId, topology.nodes],
+  );
+  const selectedNode = topology.nodes.find((node) => node.id === selectedNodeId) ?? null;
+  const placeAtTopLeft = useCallback((duration = 0) => {
+    const container = containerRef.current;
+    const instance = instanceRef.current;
+    if (!container || !instance || topology.nodes.length === 0) return;
+    const bounds = getNodesBounds(topology.nodes);
+    const padding = 24;
+    const width = Math.max(container.clientWidth - padding * 2, 1);
+    const height = Math.max(container.clientHeight - padding * 2, 1);
+    const zoom = Math.min(1, Math.max(0.35, Math.min(
+      width / Math.max(bounds.width, 1),
+      height / Math.max(bounds.height, 1),
+    )));
+    void instance.setViewport({
+      x: padding - bounds.x * zoom,
+      y: padding - bounds.y * zoom,
+      zoom,
+    }, { duration });
+  }, [topology.nodes]);
 
   useEffect(() => {
-    const frame = window.requestAnimationFrame(() => fitView());
+    const frame = window.requestAnimationFrame(() => placeAtTopLeft());
     return () => window.cancelAnimationFrame(frame);
-  }, [fitView, topology]);
+  }, [placeAtTopLeft]);
 
   useEffect(() => {
     if (!containerRef.current || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => fitView());
+    const observer = new ResizeObserver(() => placeAtTopLeft());
     observer.observe(containerRef.current);
     return () => observer.disconnect();
-  }, [fitView]);
+  }, [placeAtTopLeft]);
 
   return (
-    <div ref={containerRef} role="region" aria-label="工作流图" className="h-full min-h-0 w-full overflow-hidden bg-background">
-      <ReactFlow<FlowTopologyNode>
-        nodes={topology.nodes}
-        edges={topology.edges}
-        nodeTypes={nodeTypes}
-        fitView
-        fitViewOptions={{ padding: 0.22, minZoom: 0.35, maxZoom: 1.15 }}
-        minZoom={0.35}
-        maxZoom={1.35}
-        nodesDraggable={false}
-        nodesConnectable={false}
-        elementsSelectable={false}
-        zoomOnDoubleClick={false}
-        panOnDrag
-        zoomOnScroll
-        preventScrolling
-        proOptions={{ hideAttribution: true }}
-        onInit={(instance) => {
-          instanceRef.current = instance;
-          fitView();
-        }}
-      >
-        <Panel position="bottom-right" className="!m-3 flex items-center rounded-md border bg-background/95 p-0.5 shadow-sm">
-          <ControlButton label="缩小" onClick={() => void instanceRef.current?.zoomOut({ duration: 120 })}>
-            <ZoomOut className="size-3.5" />
-          </ControlButton>
-          <ControlButton label="放大" onClick={() => void instanceRef.current?.zoomIn({ duration: 120 })}>
-            <ZoomIn className="size-3.5" />
-          </ControlButton>
-          <ControlButton label="适应视图" onClick={() => fitView(160)}>
-            <Maximize2 className="size-3.5" />
-          </ControlButton>
-        </Panel>
-      </ReactFlow>
+    <div role="region" aria-label="工作流图" className="flex h-full min-h-0 w-full overflow-hidden bg-background">
+      <div ref={containerRef} role="region" aria-label="工作流画布" className="min-w-0 flex-1 overflow-hidden">
+        <ReactFlow<FlowTopologyNode>
+          nodes={nodes}
+          edges={topology.edges}
+          nodeTypes={nodeTypes}
+          minZoom={0.35}
+          maxZoom={1.35}
+          nodesDraggable={false}
+          nodesConnectable={false}
+          elementsSelectable
+          zoomOnDoubleClick={false}
+          panOnDrag
+          zoomOnScroll
+          preventScrolling
+          proOptions={{ hideAttribution: true }}
+          onInit={(instance) => {
+            instanceRef.current = instance;
+            placeAtTopLeft();
+          }}
+          onNodeClick={(_, node) => setSelectedNodeId(node.id)}
+          onPaneClick={() => setSelectedNodeId(null)}
+        >
+          <Panel position="bottom-right" className="!m-3 flex items-center rounded-md border bg-background/95 p-0.5 shadow-sm">
+            <ControlButton label="缩小" onClick={() => void instanceRef.current?.zoomOut({ duration: 120 })}>
+              <ZoomOut className="size-3.5" />
+            </ControlButton>
+            <ControlButton label="放大" onClick={() => void instanceRef.current?.zoomIn({ duration: 120 })}>
+              <ZoomIn className="size-3.5" />
+            </ControlButton>
+            <ControlButton label="适应视图" onClick={() => placeAtTopLeft(160)}>
+              <Maximize2 className="size-3.5" />
+            </ControlButton>
+          </Panel>
+        </ReactFlow>
+      </div>
+      <FlowInspector
+        summary={summary}
+        latestRun={latestRun}
+        selectedNode={selectedNode}
+        onClear={() => setSelectedNodeId(null)}
+      />
     </div>
   );
 }
