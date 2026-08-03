@@ -5,7 +5,8 @@ import { IconNav, type NavItem } from "@/shared/components/IconNav";
 import { FlowFormEditor } from "./components/FlowFormEditor";
 import { FlowList } from "./components/FlowList";
 import { EmptyState } from "./components/shared";
-import { isFormCompatible, useFlowPanel } from "./hooks/useFlowPanel";
+import { isFormCompatible } from "./formState";
+import { useFlowPanel } from "./hooks/useFlowPanel";
 import { RunHistoryView } from "./views/RunHistoryView";
 import { FlowDictionaryView } from "./views/FlowDictionaryView";
 import { SummaryView } from "./views/SummaryView";
@@ -27,6 +28,9 @@ export function FlowPanel() {
     selectedCheck,
     activeSection,
     detailViewMode,
+    selectedRunId,
+    dictionaryKind,
+    dictionarySelection,
     editorMode,
     formDraft,
     editorYaml,
@@ -38,6 +42,9 @@ export function FlowPanel() {
     isRunningFlow,
     loadError,
     setDetailViewMode,
+    setSelectedRunId,
+    setDictionaryKind,
+    setDictionarySelection,
     selectSection,
     selectFlow,
     startCreate,
@@ -93,7 +100,7 @@ export function FlowPanel() {
               selectedId={selectedId}
               draft={sidebarDraft}
               onSelect={selectFlow}
-              onCreate={startCreate}
+              onCreate={() => startCreate()}
               onCreateYaml={startCreateYaml}
             />
             <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -101,6 +108,7 @@ export function FlowPanel() {
                 <FlowFormEditor
                   draft={formDraft}
                   definitions={nodeDefinitions}
+                  events={eventDefinitions}
                   error={editorError}
                   isSaving={isSaving}
                   isExisting={Boolean(selectedRecord)}
@@ -128,7 +136,7 @@ export function FlowPanel() {
                   viewMode={detailViewMode}
                   latestRun={latestSelectedRun}
                   checkReport={selectedCheck}
-                  formCompatible={isFormCompatible(selectedRecord, selectedCheck)}
+                  formCompatible={isFormCompatible(selectedRecord, selectedCheck, eventDefinitions)}
                   isRunning={isRunningFlow}
                   onViewModeChange={setDetailViewMode}
                   onEdit={startEdit}
@@ -138,7 +146,7 @@ export function FlowPanel() {
                   onDelete={() => void deleteSelected()}
                 />
               ) : (
-                <EmptyState onCreate={startCreate} />
+                <EmptyState onCreate={() => startCreate()} />
               )}
             </main>
           </>
@@ -148,12 +156,22 @@ export function FlowPanel() {
               runs={runHistory}
               definitions={nodeDefinitions}
               availableFlowIds={new Set(flows.map((flow) => flow.id))}
+              selectedRunId={selectedRunId}
+              onSelectRun={setSelectedRunId}
               onOpenFlow={selectFlow}
             />
           </main>
         ) : (
           <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
-            <FlowDictionaryView events={eventDefinitions} nodes={nodeDefinitions} />
+            <FlowDictionaryView
+              events={eventDefinitions}
+              nodes={nodeDefinitions}
+              kind={dictionaryKind}
+              selection={dictionarySelection}
+              onKindChange={setDictionaryKind}
+              onSelectionChange={setDictionarySelection}
+              onCreateFromEvent={startCreate}
+            />
           </main>
         )}
       </div>

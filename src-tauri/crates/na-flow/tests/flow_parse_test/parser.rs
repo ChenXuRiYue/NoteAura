@@ -14,6 +14,13 @@ fn parses_valid_workflow_summary() {
         .triggers
         .iter()
         .any(|trigger| trigger.kind == "schedule"));
+    let schedule = summary
+        .triggers
+        .iter()
+        .find(|trigger| trigger.kind == "schedule")
+        .unwrap();
+    assert_eq!(schedule.filters["cron"], ["0 18 * * *"]);
+    assert_eq!(schedule.filters["timezone"], ["Asia/Shanghai"]);
     assert_eq!(summary.jobs[0].id, "backup");
     assert_eq!(summary.step_count, 2);
 }
@@ -76,4 +83,43 @@ fn accepts_legacy_gt_metadata_and_migrates_it_when_enabled_changes() {
     assert!(!updated.contains("\ngt:\n"));
     assert!(updated.contains("  enabled: true"));
     assert!(parse_workflow(&updated).unwrap().enabled);
+}
+
+#[test]
+fn parses_standard_github_workflow_without_private_metadata() {
+    let workflow = r#"
+name: Standard workflow
+on:
+  workflow_dispatch:
+jobs:
+  main:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: noteaura/files/assert-exists@v1
+        with:
+          path: "${{ github.workspace }}"
+"#;
+
+    let summary = parse_workflow(workflow).unwrap();
+
+    assert!(summary.id.starts_with("flow.imported_"));
+    assert!(summary.enabled);
+    assert_eq!(summary.jobs[0].id, "main");
+}
+
+#[test]
+fn rejects_standard_github_job_without_runs_on() {
+    let workflow = r#"
+name: Missing runner
+on:
+  workflow_dispatch:
+jobs:
+  main:
+    steps:
+      - uses: noteaura/files/assert-exists@v1
+"#;
+
+    let error = parse_workflow(workflow).unwrap_err().to_string();
+
+    assert!(error.contains("jobs.main.runs-on 是必填字段"));
 }

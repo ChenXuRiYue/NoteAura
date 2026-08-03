@@ -19,6 +19,7 @@ fn flow_test_state(data: DataHub) -> AppState {
         event_pool: std::sync::Mutex::new(na_flow::EventPool::new()),
         node_registry: std::sync::Mutex::new(node_registry),
         flow_execution: std::sync::Mutex::new(()),
+        flow_dispatch_wakeup: None,
         extensions,
         plugin_host: std::sync::Arc::new(
             crate::application::plugins::host::PluginHostSupervisor::default(),
@@ -101,6 +102,109 @@ jobs:
         result.jobs[0].nodes[0].node_id,
         report.jobs[0].nodes[0].node_id
     );
+}
+
+#[test]
+fn published_event_is_persisted_and_dispatched() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut data = DataHub::open(directory.path()).unwrap();
+    let workflow = format!(
+        r#"name: Startup check
+gn:
+  id: startup-check
+  enabled: true
+on:
+  app.started:
+jobs:
+  main:
+    steps:
+      - uses: noteaura/files/assert-exists@v1
+        with:
+          path: {}"#,
+        directory.path().display()
+    );
+    let summary = na_flow::parse_workflow(&workflow).unwrap();
+    data.flows_mut()
+        .save(&FlowRecord::new(
+            workflow,
+            summary,
+            None,
+            na_flow::now_rfc3339(),
+            na_flow::now_rfc3339(),
+        ))
+        .unwrap();
+    let state = flow_test_state(data);
+
+    let receipt = crate::publish_flow_event(
+        &state,
+        EventDraft {
+            source: "noteaura://app".to_string(),
+            event_type: "app.started".to_string(),
+            subject: Some("app:noteaura".to_string()),
+            data: json!({}),
+        },
+    )
+    .unwrap();
+    assert_eq!(receipt.run_intents.len(), 1);
+    assert_eq!(dispatcher::dispatch_pending(&state).unwrap(), 1);
+
+    let data = state.data.lock().unwrap();
+    let stored = data
+        .flow_intents()
+        .get(&receipt.run_intents[0].id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.status, na_data::FlowIntentStatus::Succeeded);
+    assert!(stored.run_id.is_some());
+}
+
+#[test]
+fn due_schedule_is_published_as_a_persisted_intent() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut data = DataHub::open(directory.path()).unwrap();
+    let workflow = format!(
+        r#"name: Scheduled check
+gn:
+  id: scheduled-check
+  enabled: true
+on:
+  schedule:
+    - cron: "* * * * *"
+      timezone: UTC
+jobs:
+  main:
+    steps:
+      - uses: noteaura/files/assert-exists@v1
+        with:
+          path: {}"#,
+        directory.path().display()
+    );
+    let summary = na_flow::parse_workflow(&workflow).unwrap();
+    data.flows_mut()
+        .save(&FlowRecord::new(
+            workflow,
+            summary,
+            None,
+            na_flow::now_rfc3339(),
+            na_flow::now_rfc3339(),
+        ))
+        .unwrap();
+    let state = flow_test_state(data);
+    let now = chrono::Utc::now();
+    let mut cursors = BTreeMap::from([(
+        "scheduled-check\0* * * * *\0UTC".to_string(),
+        now - chrono::Duration::minutes(2),
+    )]);
+
+    assert_eq!(
+        dispatcher::scan_due_schedules(&state, &mut cursors, now).unwrap(),
+        1
+    );
+    let data = state.data.lock().unwrap();
+    let pending = data.flow_intents().pending().unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].intent.flow_id, "scheduled-check");
+    assert_eq!(pending[0].intent.trigger, "schedule");
 }
 
 #[test]

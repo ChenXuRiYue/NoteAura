@@ -98,3 +98,85 @@ fn event_pool_reports_filter_mismatch() {
     assert_eq!(receipt.matches[0].reason, "filter_mismatch:branches");
     assert!(receipt.run_intents.is_empty());
 }
+
+#[test]
+fn flow_completion_cannot_trigger_the_same_flow() {
+    let workflow = r#"
+name: Self loop
+gn:
+  id: flow.self
+  enabled: true
+on:
+  flow.run.succeeded:
+jobs:
+  main:
+    steps:
+      - uses: noteaura/files/assert-exists@v1
+"#;
+    let record = FlowRecord::new(
+        workflow.to_string(),
+        parse_workflow(workflow).unwrap(),
+        None,
+        "2026-08-03T00:00:00Z".to_string(),
+        "2026-08-03T00:00:00Z".to_string(),
+    );
+    let receipt = EventPool::new()
+        .publish(
+            EventDraft {
+                source: "noteaura://na-flow".to_string(),
+                event_type: "flow.run.succeeded".to_string(),
+                subject: Some("flow:flow.self".to_string()),
+                data: json!({ "flow_id": "flow.self", "run_id": "run-1" }),
+            },
+            &[record],
+        )
+        .unwrap();
+
+    assert!(receipt.run_intents.is_empty());
+    assert_eq!(receipt.matches[0].reason, "self_flow_event_subscription");
+}
+
+#[test]
+fn event_chains_stop_at_the_depth_limit() {
+    let workflow = r#"
+name: Downstream
+gn:
+  id: flow.downstream
+  enabled: true
+on:
+  flow.run.succeeded:
+jobs:
+  main:
+    steps:
+      - uses: noteaura/files/assert-exists@v1
+"#;
+    let record = FlowRecord::new(
+        workflow.to_string(),
+        parse_workflow(workflow).unwrap(),
+        None,
+        "2026-08-03T00:00:00Z".to_string(),
+        "2026-08-03T00:00:00Z".to_string(),
+    );
+    let receipt = EventPool::new()
+        .publish(
+            EventDraft {
+                source: "noteaura://na-flow".to_string(),
+                event_type: "flow.run.succeeded".to_string(),
+                subject: Some("flow:flow.upstream".to_string()),
+                data: json!({
+                    "flow_id": "flow.upstream",
+                    "run_id": "run-8",
+                    "__flow_trace": {
+                        "correlation_id": "event-1",
+                        "causation_id": "intent-8",
+                        "depth": na_flow::MAX_FLOW_INTENT_DEPTH,
+                    }
+                }),
+            },
+            &[record],
+        )
+        .unwrap();
+
+    assert!(receipt.run_intents.is_empty());
+    assert_eq!(receipt.matches[0].reason, "max_intent_depth_exceeded");
+}

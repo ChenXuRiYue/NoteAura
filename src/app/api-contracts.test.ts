@@ -69,7 +69,12 @@ describe("Flow Tauri command contracts", () => {
     await flowApi.check("name: test");
     await flowApi.checkSaved("flow.publish");
     await flowApi.buildDraft(request);
-    await flowApi.save("name: test", "手动");
+    await flowApi.save("name: test", "手动", {
+      id: request.id,
+      enabled: request.enabled,
+      description: "发布笔记",
+      trigger: request.trigger,
+    });
     await flowApi.run("flow.publish");
 
     expect(mockedInvoke.mock.calls).toEqual([
@@ -77,7 +82,14 @@ describe("Flow Tauri command contracts", () => {
       ["flow_check", { workflow: "name: test" }],
       ["flow_check_saved", { id: "flow.publish" }],
       ["flow_build_draft", { request }],
-      ["flow_save", { request: { workflow: "name: test", folder: "手动" } }],
+      ["flow_save", { request: {
+        workflow: "name: test",
+        folder: "手动",
+        id: "flow.publish",
+        enabled: true,
+        description: "发布笔记",
+        trigger: { kind: "workflow_dispatch", filters: {} },
+      } }],
       ["flow_run", {
         id: "flow.publish",
         request: { intent: null, inputs: {} },

@@ -123,7 +123,8 @@ describe("Flow validation and repair", () => {
     expect(screen.getByRole("button", { name: "运行" })).toBeDisabled();
 
     await user.click(screen.getByRole("button", { name: "编辑" }));
-    expect(screen.getByRole("heading", { name: "编辑 Flow" })).toBeVisible();
+    expect(screen.getByText("编辑模式")).toBeVisible();
+    expect(screen.getByRole("region", { name: "工作流画布" })).toBeVisible();
     expect(screen.getAllByText("校验文件存在").length).toBeGreaterThan(0);
     expect(screen.queryByText("动作不可用")).not.toBeInTheDocument();
   });

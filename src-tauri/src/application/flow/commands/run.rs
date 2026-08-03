@@ -27,6 +27,26 @@ pub(super) fn flow_run_blocking(
         .flow_execution
         .try_lock()
         .map_err(|_| "flow_run_already_in_progress".to_string())?;
+    flow_run_locked(id, request, state)
+}
+
+pub(super) fn flow_run_serialized(
+    id: String,
+    request: Option<FlowRunRequest>,
+    state: &AppState,
+) -> Result<FlowRunReport, String> {
+    let _execution = state
+        .flow_execution
+        .lock()
+        .map_err(|_| "flow_execution_lock_poisoned".to_string())?;
+    flow_run_locked(id, request, state)
+}
+
+fn flow_run_locked(
+    id: String,
+    request: Option<FlowRunRequest>,
+    state: &AppState,
+) -> Result<FlowRunReport, String> {
     let (record, workspace) = {
         let data = state.data.lock().unwrap();
         let record = data
@@ -57,6 +77,7 @@ pub(super) fn flow_run_blocking(
         intent: None,
         inputs: Value::Object(Default::default()),
     });
+    let run_intent = request.intent.clone();
     let run_id = na_flow::resolve_run_id(&request);
     {
         let data = state.data.lock().unwrap();
@@ -97,11 +118,14 @@ pub(super) fn flow_run_blocking(
                 source: "noteaura://na-flow".to_string(),
                 event_type: "flow.run.result_persistence_failed".to_string(),
                 subject: Some(format!("flow:{}", report.flow_id)),
-                data: json!({
-                    "flow_id": report.flow_id,
-                    "run_id": report.run_id,
-                    "status": format!("{:?}", report.status).to_ascii_lowercase(),
-                }),
+                data: with_flow_trace(
+                    json!({
+                        "flow_id": report.flow_id,
+                        "run_id": report.run_id,
+                        "status": format!("{:?}", report.status).to_ascii_lowercase(),
+                    }),
+                    run_intent.as_ref(),
+                ),
             },
         );
     }
@@ -113,11 +137,14 @@ pub(super) fn flow_run_blocking(
                 source: "noteaura://na-flow".to_string(),
                 event_type: "flow.run.journal_failed".to_string(),
                 subject: Some(format!("flow:{}", report.flow_id)),
-                data: json!({
-                    "flow_id": report.flow_id,
-                    "run_id": report.run_id,
-                    "status": format!("{:?}", report.status).to_ascii_lowercase(),
-                }),
+                data: with_flow_trace(
+                    json!({
+                        "flow_id": report.flow_id,
+                        "run_id": report.run_id,
+                        "status": format!("{:?}", report.status).to_ascii_lowercase(),
+                    }),
+                    run_intent.as_ref(),
+                ),
             },
         );
         return Ok(report);
@@ -133,13 +160,33 @@ pub(super) fn flow_run_blocking(
             }
             .to_string(),
             subject: Some(format!("flow:{}", report.flow_id)),
-            data: json!({
-                "flow_id": report.flow_id,
-                "run_id": report.run_id,
-                "status": format!("{:?}", report.status).to_ascii_lowercase(),
-            }),
+            data: with_flow_trace(
+                json!({
+                    "flow_id": report.flow_id,
+                    "run_id": report.run_id,
+                    "status": format!("{:?}", report.status).to_ascii_lowercase(),
+                }),
+                run_intent.as_ref(),
+            ),
         },
     );
 
     Ok(report)
+}
+
+fn with_flow_trace(mut data: Value, intent: Option<&na_flow::FlowRunIntent>) -> Value {
+    let Some(intent) = intent else {
+        return data;
+    };
+    if let Some(object) = data.as_object_mut() {
+        object.insert(
+            "__flow_trace".to_string(),
+            json!({
+                "correlation_id": intent.correlation_id,
+                "causation_id": intent.id,
+                "depth": intent.depth,
+            }),
+        );
+    }
+    data
 }

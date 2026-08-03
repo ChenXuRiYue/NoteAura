@@ -15,6 +15,7 @@ import {
   Layers3,
   Maximize2,
   MousePointerClick,
+  Plus,
   Workflow,
   X,
   ZoomIn,
@@ -24,10 +25,10 @@ import {
 import { Button } from "@/shared/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { cn } from "@/shared/lib/utils";
+import { flowInputLabel } from "../formState";
 import type { FlowDiagnostic, FlowNodeDefinition, FlowRunReport, FlowRunStatus, FlowSummary } from "../types";
 import { runStatusText } from "../utils";
-import { buildFlowTopology, flowTriggerName, type FlowTopologyNode } from "../utils/topology";
-import { flowInputLabel } from "./FlowFormEditor";
+import { buildFlowTopology, flowTriggerName, type FlowTopologyEdge, type FlowTopologyNode } from "../utils/topology";
 
 function statusDotClass(status: FlowRunStatus | null) {
   return cn("size-1.5 shrink-0 rounded-full", {
@@ -145,7 +146,7 @@ function FlowInspector({
   const visibleDiagnostics = (data?.diagnostics ?? diagnostics).filter((item) => item.severity === "error");
 
   return (
-    <aside aria-label="焦点属性" className="na-thin-scroll h-full w-56 shrink-0 overflow-y-auto border-l bg-muted/10 xl:w-64">
+    <aside aria-label="焦点属性" className="na-thin-scroll h-full w-72 shrink-0 overflow-y-auto border-l bg-muted/10 xl:w-80">
       <header className="flex min-h-16 items-start gap-2 border-b px-4 py-3">
         <div className="min-w-0 flex-1">
           <p className="na-label text-muted-foreground">{data ? "节点属性" : "流程概览"}</p>
@@ -232,34 +233,31 @@ function FlowInspector({
   );
 }
 
-export function FlowTopology({
-  summary,
-  definitions,
-  latestRun,
-  diagnostics,
+export function FlowCanvas({
+  nodes: topologyNodes,
+  edges,
+  selectedNodeId,
+  onSelectedNodeIdChange,
+  onAddStep,
 }: {
-  summary: FlowSummary;
-  definitions: FlowNodeDefinition[];
-  latestRun: FlowRunReport | null;
-  diagnostics: FlowDiagnostic[];
+  nodes: FlowTopologyNode[];
+  edges: FlowTopologyEdge[];
+  selectedNodeId: string | null;
+  onSelectedNodeIdChange: (nodeId: string | null) => void;
+  onAddStep?: () => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const instanceRef = useRef<ReactFlowInstance<FlowTopologyNode> | null>(null);
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const topology = useMemo(
-    () => buildFlowTopology(summary, definitions, latestRun, diagnostics),
-    [definitions, diagnostics, latestRun, summary],
-  );
   const nodes = useMemo(
-    () => topology.nodes.map((node) => ({ ...node, selected: node.id === selectedNodeId })),
-    [selectedNodeId, topology.nodes],
+    () => topologyNodes.map((node) => ({ ...node, selected: node.id === selectedNodeId })),
+    [selectedNodeId, topologyNodes],
   );
-  const selectedNode = topology.nodes.find((node) => node.id === selectedNodeId) ?? null;
+  const layoutKey = topologyNodes.map((node) => `${node.id}:${node.position.x}:${node.position.y}`).join("|");
   const placeAtTopLeft = useCallback((duration = 0) => {
     const container = containerRef.current;
     const instance = instanceRef.current;
-    if (!container || !instance || topology.nodes.length === 0) return;
-    const bounds = getNodesBounds(topology.nodes);
+    if (!container || !instance || topologyNodes.length === 0) return;
+    const bounds = getNodesBounds(topologyNodes);
     const padding = 24;
     const width = Math.max(container.clientWidth - padding * 2, 1);
     const height = Math.max(container.clientHeight - padding * 2, 1);
@@ -272,7 +270,7 @@ export function FlowTopology({
       y: padding - bounds.y * zoom,
       zoom,
     }, { duration });
-  }, [topology.nodes]);
+  }, [layoutKey]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => placeAtTopLeft());
@@ -287,42 +285,77 @@ export function FlowTopology({
   }, [placeAtTopLeft]);
 
   return (
-    <div role="region" aria-label="工作流图" className="flex h-full min-h-0 w-full overflow-hidden bg-background">
-      <div ref={containerRef} role="region" aria-label="工作流画布" className="min-w-0 flex-1 overflow-hidden">
-        <ReactFlow<FlowTopologyNode>
-          nodes={nodes}
-          edges={topology.edges}
-          nodeTypes={nodeTypes}
-          minZoom={0.35}
-          maxZoom={1.35}
-          nodesDraggable={false}
-          nodesConnectable={false}
-          elementsSelectable
-          zoomOnDoubleClick={false}
-          panOnDrag
-          zoomOnScroll
-          preventScrolling
-          proOptions={{ hideAttribution: true }}
-          onInit={(instance) => {
-            instanceRef.current = instance;
-            placeAtTopLeft();
-          }}
-          onNodeClick={(_, node) => setSelectedNodeId(node.id)}
-          onPaneClick={() => setSelectedNodeId(null)}
-        >
-          <Panel position="bottom-right" className="!m-3 flex items-center rounded-md border bg-background/95 p-0.5 shadow-sm">
-            <ControlButton label="缩小" onClick={() => void instanceRef.current?.zoomOut({ duration: 120 })}>
-              <ZoomOut className="size-3.5" />
-            </ControlButton>
-            <ControlButton label="放大" onClick={() => void instanceRef.current?.zoomIn({ duration: 120 })}>
-              <ZoomIn className="size-3.5" />
-            </ControlButton>
-            <ControlButton label="适应视图" onClick={() => placeAtTopLeft(160)}>
-              <Maximize2 className="size-3.5" />
+    <div ref={containerRef} role="region" aria-label="工作流画布" className="min-w-0 flex-1 overflow-hidden">
+      <ReactFlow<FlowTopologyNode>
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        minZoom={0.35}
+        maxZoom={1.35}
+        nodesDraggable={false}
+        nodesConnectable={false}
+        elementsSelectable
+        zoomOnDoubleClick={false}
+        panOnDrag
+        zoomOnScroll
+        preventScrolling
+        proOptions={{ hideAttribution: true }}
+        onInit={(instance) => {
+          instanceRef.current = instance;
+          placeAtTopLeft();
+        }}
+        onNodeClick={(_, node) => onSelectedNodeIdChange(node.id)}
+        onPaneClick={() => onSelectedNodeIdChange(null)}
+      >
+        {onAddStep && (
+          <Panel position="top-right" className="!m-3 rounded-md border bg-background/95 p-0.5 shadow-sm">
+            <ControlButton label="添加步骤" onClick={onAddStep}>
+              <Plus className="size-3.5" />
             </ControlButton>
           </Panel>
-        </ReactFlow>
-      </div>
+        )}
+        <Panel position="bottom-right" className="!m-3 flex items-center rounded-md border bg-background/95 p-0.5 shadow-sm">
+          <ControlButton label="缩小" onClick={() => void instanceRef.current?.zoomOut({ duration: 120 })}>
+            <ZoomOut className="size-3.5" />
+          </ControlButton>
+          <ControlButton label="放大" onClick={() => void instanceRef.current?.zoomIn({ duration: 120 })}>
+            <ZoomIn className="size-3.5" />
+          </ControlButton>
+          <ControlButton label="适应视图" onClick={() => placeAtTopLeft(160)}>
+            <Maximize2 className="size-3.5" />
+          </ControlButton>
+        </Panel>
+      </ReactFlow>
+    </div>
+  );
+}
+
+export function FlowTopology({
+  summary,
+  definitions,
+  latestRun,
+  diagnostics,
+}: {
+  summary: FlowSummary;
+  definitions: FlowNodeDefinition[];
+  latestRun: FlowRunReport | null;
+  diagnostics: FlowDiagnostic[];
+}) {
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const topology = useMemo(
+    () => buildFlowTopology(summary, definitions, latestRun, diagnostics),
+    [definitions, diagnostics, latestRun, summary],
+  );
+  const selectedNode = topology.nodes.find((node) => node.id === selectedNodeId) ?? null;
+
+  return (
+    <div role="region" aria-label="工作流图" className="flex h-full min-h-0 w-full overflow-hidden bg-background">
+      <FlowCanvas
+        nodes={topology.nodes}
+        edges={topology.edges}
+        selectedNodeId={selectedNodeId}
+        onSelectedNodeIdChange={setSelectedNodeId}
+      />
       <FlowInspector
         summary={summary}
         latestRun={latestRun}

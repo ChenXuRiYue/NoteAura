@@ -110,6 +110,68 @@ jobs:
 }
 
 #[test]
+fn runner_resolves_github_workspace_and_event_payload_expressions() {
+    let workflow = r#"
+name: GitHub expressions
+on:
+  repository_dispatch:
+    types:
+      - files.changed
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - id: workspace
+        uses: noteaura/files/assert-exists@v1
+        with:
+          path: ${{ github.workspace }}
+      - id: event
+        uses: noteaura/files/assert-exists@v1
+        with:
+          path: ${{ github.event.client_payload.path }}
+"#;
+    let summary = parse_workflow(workflow).unwrap();
+    let record = FlowRecord::new(
+        workflow.to_string(),
+        summary,
+        None,
+        "2026-08-03T00:00:00Z".to_string(),
+        "2026-08-03T00:00:00Z".to_string(),
+    );
+    let mut executor = DryRunActionExecutor;
+
+    let report = run_flow_with_executor(
+        &record,
+        FlowRunRequest {
+            intent: Some(na_flow::FlowRunIntent {
+                id: "intent_github".to_string(),
+                flow_id: record.summary.id.clone(),
+                event_id: "event_github".to_string(),
+                trigger: "files.changed".to_string(),
+                reason: "event_matched".to_string(),
+                created_at: "2026-08-03T00:00:00Z".to_string(),
+                inputs: json!({}),
+                event: json!({
+                    "type": "files.changed",
+                    "data": { "path": "/tmp/event" },
+                }),
+                correlation_id: "event_github".to_string(),
+                causation_id: Some("event_github".to_string()),
+                depth: 0,
+            }),
+            inputs: json!({}),
+        },
+        &test_node_registry(),
+        json!({ "active_repo": "/tmp/workspace", "active_branch": "main" }),
+        &mut executor,
+    );
+
+    assert_eq!(report.status, FlowRunStatus::Succeeded);
+    assert_eq!(report.jobs[0].nodes[0].inputs["path"], "/tmp/workspace");
+    assert_eq!(report.jobs[0].nodes[1].inputs["path"], "/tmp/event");
+}
+
+#[test]
 fn runner_observer_receives_only_safe_ordered_lifecycle_metadata() {
     #[derive(Default)]
     struct Collector(Vec<FlowLifecycleEvent>);

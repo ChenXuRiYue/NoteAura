@@ -5,6 +5,7 @@ use crate::storage::{NamespacePolicy, Store};
 use super::credentials::{CredentialsRepository, CredentialsRepositoryMut};
 use super::dynamic::{DynamicDataRepository, DynamicDataRepositoryMut};
 use super::flow::{FlowDefinitionRepository, FlowDefinitionRepositoryMut};
+use super::flow_intent::{FlowIntentRepository, FlowIntentRepositoryMut};
 use super::plugin_containers::{PluginContainerRepository, PluginContainerRepositoryMut};
 use super::plugin_data::{PluginDataQuota, PluginDataRepository, PluginDataRepositoryMut};
 use super::profiles::{ProfileRepository, ProfileRepositoryMut};
@@ -60,6 +61,14 @@ impl DataHub {
 
     pub fn flows_mut(&mut self) -> FlowDefinitionRepositoryMut<'_> {
         FlowDefinitionRepositoryMut::new(&mut self.store)
+    }
+
+    pub fn flow_intents(&self) -> FlowIntentRepository<'_> {
+        FlowIntentRepository::new(&self.store)
+    }
+
+    pub fn flow_intents_mut(&mut self) -> FlowIntentRepositoryMut<'_> {
+        FlowIntentRepositoryMut::new(&mut self.store)
     }
 
     pub fn credentials(&self) -> CredentialsRepository<'_> {

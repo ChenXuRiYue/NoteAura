@@ -11,17 +11,13 @@ import {
 import { Badge } from "@/shared/ui/badge";
 import { cn } from "@/shared/lib/utils";
 import type { EventDefinition, FlowNodeDefinition } from "../types";
+import type { FlowDictionaryKind, FlowDictionarySelection } from "../uiState";
 import {
   defaultDictionaryFilters,
   dictionaryFilterCount,
   FlowDictionaryFilters,
   type DictionaryFilters,
 } from "./FlowDictionaryFilters";
-
-type DictionarySelection =
-  | { kind: "overview" }
-  | { kind: "event"; id: string }
-  | { kind: "node"; id: string };
 
 const domainNames: Record<string, string> = {
   app: "应用",
@@ -180,7 +176,7 @@ function DictionaryOverview({ events, nodes }: { events: EventDefinition[]; node
   );
 }
 
-function EventEntry({ event }: { event: EventDefinition }) {
+function EventEntry({ event, onCreateFlow }: { event: EventDefinition; onCreateFlow?: (eventType: string) => void }) {
   return (
     <article aria-label={`${event.summary} 词条`} className="na-thin-scroll h-full overflow-y-auto px-5 py-4 sm:px-6 sm:py-5">
       <div className="max-w-3xl">
@@ -191,7 +187,19 @@ function EventEntry({ event }: { event: EventDefinition }) {
               {event.stability === "stable" ? "稳定" : event.stability}
             </Badge>
           </div>
-          <h2 className="na-title-panel mt-2">{event.summary}</h2>
+          <div className="mt-2 flex items-center justify-between gap-3">
+            <h2 className="na-title-panel min-w-0 truncate">{event.summary}</h2>
+            {onCreateFlow && (
+              <button
+                type="button"
+                className="flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 na-caption text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                onClick={() => onCreateFlow(event.type)}
+              >
+                <Workflow className="size-3.5" />
+                以此事件新建 Flow
+              </button>
+            )}
+          </div>
           <p className="na-code mt-1 break-all text-muted-foreground">{event.type}</p>
           <p className="na-body mt-3 max-w-2xl text-muted-foreground">{event.description}</p>
         </header>
@@ -290,14 +298,23 @@ function NodeEntry({ node }: { node: FlowNodeDefinition }) {
 export function FlowDictionaryView({
   events,
   nodes,
+  kind,
+  selection,
+  onKindChange,
+  onSelectionChange,
+  onCreateFromEvent,
 }: {
   events: EventDefinition[];
   nodes: FlowNodeDefinition[];
+  kind: FlowDictionaryKind;
+  selection: FlowDictionarySelection;
+  onKindChange: (kind: FlowDictionaryKind) => void;
+  onSelectionChange: (selection: FlowDictionarySelection) => void;
+  onCreateFromEvent?: (eventType: string) => void;
 }) {
   const [query, setQuery] = useState("");
-  const [filters, setFilters] = useState<DictionaryFilters>(defaultDictionaryFilters);
+  const [filters, setFilters] = useState<DictionaryFilters>(() => ({ ...defaultDictionaryFilters, kind }));
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [selection, setSelection] = useState<DictionarySelection>({ kind: "overview" });
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const visibleEvents = useMemo(() => events.filter((event) => {
     if (filters.kind === "node") return false;
@@ -328,9 +345,13 @@ export function FlowDictionaryView({
   const hasActiveFilter = filters.kind !== "all" || dictionaryFilterCount(filters) > 0;
 
   useEffect(() => {
-    if (selection.kind === "event" && !visibleEvents.some((event) => event.type === selection.id)) setSelection({ kind: "overview" });
-    if (selection.kind === "node" && !visibleNodes.some((node) => node.uses === selection.id)) setSelection({ kind: "overview" });
-  }, [selection, visibleEvents, visibleNodes]);
+    setFilters((current) => current.kind === kind ? current : { ...current, kind });
+  }, [kind]);
+
+  useEffect(() => {
+    if (selection.kind === "event" && !visibleEvents.some((event) => event.type === selection.id)) onSelectionChange({ kind: "overview" });
+    if (selection.kind === "node" && !visibleNodes.some((node) => node.uses === selection.id)) onSelectionChange({ kind: "overview" });
+  }, [onSelectionChange, selection, visibleEvents, visibleNodes]);
 
   const selectedEvent = selection.kind === "event" ? visibleEvents.find((event) => event.type === selection.id) ?? null : null;
   const selectedNode = selection.kind === "node" ? visibleNodes.find((node) => node.uses === selection.id) ?? null : null;
@@ -352,7 +373,10 @@ export function FlowDictionaryView({
             nodeTypes={nodeTypes}
             open={filtersOpen}
             onQueryChange={setQuery}
-            onFiltersChange={setFilters}
+            onFiltersChange={(nextFilters) => {
+              setFilters(nextFilters);
+              if (nextFilters.kind !== kind) onKindChange(nextFilters.kind);
+            }}
             onOpenChange={setFiltersOpen}
           />
         </div>
@@ -362,7 +386,7 @@ export function FlowDictionaryView({
             <button
               type="button"
               aria-current={selection.kind === "overview" ? "page" : undefined}
-              onClick={() => setSelection({ kind: "overview" })}
+              onClick={() => onSelectionChange({ kind: "overview" })}
               className={cn(
                 "flex h-8 w-full items-center gap-2 px-3 text-left transition-colors",
                 selection.kind === "overview" ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
@@ -385,7 +409,7 @@ export function FlowDictionaryView({
                 type="button"
                 aria-label={`${event.summary} ${event.type}`}
                 aria-current={selected ? "page" : undefined}
-                onClick={() => setSelection({ kind: "event", id: event.type })}
+                onClick={() => onSelectionChange({ kind: "event", id: event.type })}
                 className={cn(
                   "flex min-h-10 w-full items-start gap-2 px-3 py-1.5 text-left transition-colors",
                   selected ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
@@ -412,7 +436,7 @@ export function FlowDictionaryView({
                 type="button"
                 aria-label={`${node.name} ${node.uses}`}
                 aria-current={selected ? "page" : undefined}
-                onClick={() => setSelection({ kind: "node", id: node.uses })}
+                onClick={() => onSelectionChange({ kind: "node", id: node.uses })}
                 className={cn(
                   "flex min-h-10 w-full items-start gap-2 px-3 py-1.5 text-left transition-colors",
                   selected ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
@@ -434,7 +458,7 @@ export function FlowDictionaryView({
       </aside>
 
       <main className="min-h-0 min-w-0 flex-1 overflow-hidden bg-muted/10">
-        {selectedEvent ? <EventEntry event={selectedEvent} />
+        {selectedEvent ? <EventEntry event={selectedEvent} onCreateFlow={onCreateFromEvent} />
           : selectedNode ? <NodeEntry node={selectedNode} />
             : <DictionaryOverview events={visibleEvents} nodes={visibleNodes} />}
       </main>

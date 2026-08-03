@@ -1,21 +1,16 @@
 export const SAMPLE_WORKFLOW = `name: 检查当前仓库
 
-gn:
-  id: flow.check_workspace
-  enabled: true
-  description: 检查当前仓库路径存在且不为空
-
 on:
   workflow_dispatch:
 
 jobs:
   check:
-    runs-on: noteaura-local
+    runs-on: ubuntu-latest
     steps:
       - id: repository
         uses: noteaura/files/assert-exists@v1
         with:
-          path: \${{ gn.workspace.active_repo }}
+          path: \${{ github.workspace }}
           non_empty: true
 `;
 

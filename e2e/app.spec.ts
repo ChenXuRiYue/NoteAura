@@ -194,7 +194,7 @@ async function installTauriHarness(page: Page) {
             step_count: request.steps.length,
           };
           builtDraft = {
-            raw_yaml: `name: ${request.name}\ngn:\n  id: ${request.id}\n  enabled: true\non:\n  workflow_dispatch:\njobs:\n  main:\n    steps:\n      - uses: noteaura/store/sync-now@v1\n`,
+            raw_yaml: `name: ${request.name}\non:\n  workflow_dispatch:\njobs:\n  main:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: noteaura/store/sync-now@v1\n`,
             summary,
             nodes: [],
             diagnostics: [],
@@ -407,11 +407,17 @@ test("creates and runs a beginner Flow", async ({ page, tauri }) => {
     horizontal: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
   }))).toEqual({ vertical: true, horizontal: true });
   expect(await tauri.callsFor("flow_build_draft")).toHaveLength(1);
-  expect(await tauri.callsFor("flow_save")).toHaveLength(1);
+  const [saveCall] = await tauri.callsFor("flow_save");
+  const saveRequest = saveCall.args.request as Record<string, unknown>;
+  expect(saveRequest.workflow).toContain("runs-on: ubuntu-latest");
+  for (const field of ["\ngn:", "\ngt:", "timezone:"]) expect(saveRequest.workflow).not.toContain(field);
+  expect(saveRequest).toEqual(expect.objectContaining({ enabled: true, description: null,
+    trigger: { kind: "workflow_dispatch", filters: {} },
+  }));
   expect(await tauri.callsFor("flow_run")).toHaveLength(1);
 });
 
-test("keeps Flow steps and configuration independently scrollable", async ({ page }) => {
+test("keeps the editable Flow canvas and inspector within stable page bounds", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Flow" }).click();
   await page.getByRole("complementary", { name: "Flow 列表" }).getByRole("button", { name: "新建 Flow" }).click();
@@ -421,21 +427,17 @@ test("keeps Flow steps and configuration independently scrollable", async ({ pag
   }
 
   const flowRegion = page.getByRole("region", { name: "流程" });
-  const scrollAreas = flowRegion.locator(".na-thin-scroll");
-  await expect(scrollAreas).toHaveCount(2);
-
-  const stepsScrollArea = scrollAreas.nth(0);
-  const configurationScrollArea = scrollAreas.nth(1);
-  expect(await stepsScrollArea.evaluate((element) => getComputedStyle(element).overflowY)).toBe("auto");
-  expect(await configurationScrollArea.evaluate((element) => getComputedStyle(element).overflowY)).toBe("auto");
-  expect(await stepsScrollArea.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
-
-  const currentStep = page.getByRole("button", { name: "编辑步骤 10" });
-  expect(await currentStep.evaluate((element) => {
-    const stepRect = element.getBoundingClientRect();
-    const scrollRect = element.closest(".na-thin-scroll")?.getBoundingClientRect();
-    return Boolean(scrollRect && stepRect.top >= scrollRect.top && stepRect.bottom <= scrollRect.bottom);
-  })).toBe(true);
+  const canvas = page.getByRole("region", { name: "工作流画布" });
+  const inspector = page.getByRole("complementary", { name: "焦点属性" });
+  const currentStep = page.getByRole("group", { name: "编辑步骤 10" });
+  await expect(flowRegion).toBeVisible();
+  await expect(canvas).toBeVisible();
+  await expect(inspector).toContainText("节点设置 · 步骤 10");
+  await expect(currentStep).toHaveClass(/selected/);
+  expect(await canvas.evaluate((element) => ({
+    vertical: element.scrollHeight <= element.clientHeight,
+    horizontal: element.scrollWidth <= element.clientWidth,
+  }))).toEqual({ vertical: true, horizontal: true });
 
   expect(await page.evaluate(() => ({
     vertical: document.documentElement.scrollHeight <= document.documentElement.clientHeight,

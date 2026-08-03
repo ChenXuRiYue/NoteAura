@@ -3,8 +3,9 @@ import { Search, SlidersHorizontal } from "lucide-react";
 
 import { Input } from "@/shared/ui/input";
 import { cn } from "@/shared/lib/utils";
+import type { FlowDictionaryKind } from "../uiState";
 
-export type DictionaryKindFilter = "all" | "event" | "node";
+export type DictionaryKindFilter = FlowDictionaryKind;
 export type DictionaryCapabilityFilter = "all" | "input" | "output";
 
 export interface DictionaryFilters {

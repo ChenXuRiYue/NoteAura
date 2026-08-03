@@ -10,6 +10,7 @@ use crate::{FlowRecord, FlowSummary};
 use catalog::builtin_event_definitions;
 
 pub const EVENT_RECENT_LIMIT: usize = 1000;
+pub const MAX_FLOW_INTENT_DEPTH: u8 = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CloudEvent {
@@ -69,6 +70,12 @@ pub struct FlowRunIntent {
     #[serde(default)]
     pub inputs: Value,
     pub event: Value,
+    #[serde(default)]
+    pub correlation_id: String,
+    #[serde(default)]
+    pub causation_id: Option<String>,
+    #[serde(default)]
+    pub depth: u8,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -194,6 +201,7 @@ impl EventPool {
         matched: &FlowTriggerMatch,
     ) -> FlowRunIntent {
         self.next_run_intent_seq = self.next_run_intent_seq.saturating_add(1);
+        let parent_trace = flow_trace(&event.data);
         FlowRunIntent {
             id: format!(
                 "run_intent_{}_{}",
@@ -207,6 +215,17 @@ impl EventPool {
             created_at: now_rfc3339(),
             inputs: Value::Object(Default::default()),
             event: event_summary(event),
+            correlation_id: parent_trace
+                .as_ref()
+                .map(|trace| trace.correlation_id.clone())
+                .unwrap_or_else(|| event.id.clone()),
+            causation_id: parent_trace
+                .as_ref()
+                .map(|trace| trace.causation_id.clone())
+                .or_else(|| Some(event.id.clone())),
+            depth: parent_trace
+                .map(|trace| trace.depth.saturating_add(1))
+                .unwrap_or(0),
         }
     }
 
@@ -232,6 +251,7 @@ fn preview_event(draft: EventDraft) -> CloudEvent {
 }
 
 fn preview_run_intent(event: &CloudEvent, matched: &FlowTriggerMatch) -> FlowRunIntent {
+    let parent_trace = flow_trace(&event.data);
     FlowRunIntent {
         id: "run_intent_preview".to_string(),
         flow_id: matched.flow_id.clone(),
@@ -241,6 +261,17 @@ fn preview_run_intent(event: &CloudEvent, matched: &FlowTriggerMatch) -> FlowRun
         created_at: now_rfc3339(),
         inputs: Value::Object(Default::default()),
         event: event_summary(event),
+        correlation_id: parent_trace
+            .as_ref()
+            .map(|trace| trace.correlation_id.clone())
+            .unwrap_or_else(|| event.id.clone()),
+        causation_id: parent_trace
+            .as_ref()
+            .map(|trace| trace.causation_id.clone())
+            .or_else(|| Some(event.id.clone())),
+        depth: parent_trace
+            .map(|trace| trace.depth.saturating_add(1))
+            .unwrap_or(0),
     }
 }
 
@@ -250,6 +281,14 @@ fn match_event_against_flows(event: &CloudEvent, flows: &[FlowRecord]) -> Vec<Fl
         let summary = &flow.summary;
         if !flow.enabled || !summary.enabled {
             matches.push(skipped(summary, &event.event_type, "flow_disabled"));
+            continue;
+        }
+        if is_targeted_schedule_for_other_flow(event, &summary.id) {
+            matches.push(skipped(
+                summary,
+                &event.event_type,
+                "schedule_target_mismatch",
+            ));
             continue;
         }
         let Some(trigger) = summary
@@ -264,6 +303,22 @@ fn match_event_against_flows(event: &CloudEvent, flows: &[FlowRecord]) -> Vec<Fl
             ));
             continue;
         };
+        if is_self_flow_event(event, &summary.id) {
+            matches.push(skipped(
+                summary,
+                &event.event_type,
+                "self_flow_event_subscription",
+            ));
+            continue;
+        }
+        if flow_trace(&event.data).is_some_and(|trace| trace.depth >= MAX_FLOW_INTENT_DEPTH) {
+            matches.push(skipped(
+                summary,
+                &event.event_type,
+                "max_intent_depth_exceeded",
+            ));
+            continue;
+        }
         if let Some(reason) = filter_mismatch_reason(event, &trigger.filters) {
             matches.push(FlowTriggerMatch {
                 flow_id: summary.id.clone(),
@@ -318,9 +373,8 @@ fn filter_mismatch_reason(
         let actual = match key.as_str() {
             "branches" => event_data_string(event, "branch"),
             "repositories" => event_data_string(event, "repo"),
-            "namespace" => event_data_string(event, "namespace"),
             "keys" => event_data_string(event, "key"),
-            _ => None,
+            _ => event_data_string(event, key),
         };
         let Some(actual) = actual else {
             return Some(format!("missing_filter_field:{key}"));
@@ -354,6 +408,31 @@ fn normalized_data(data: Value) -> Value {
     } else {
         data
     }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct FlowTrace {
+    correlation_id: String,
+    causation_id: String,
+    depth: u8,
+}
+
+fn flow_trace(data: &Value) -> Option<FlowTrace> {
+    serde_json::from_value(data.get("__flow_trace")?.clone()).ok()
+}
+
+fn is_self_flow_event(event: &CloudEvent, flow_id: &str) -> bool {
+    event.event_type.starts_with("flow.run.")
+        && event.data.get("flow_id").and_then(Value::as_str) == Some(flow_id)
+}
+
+fn is_targeted_schedule_for_other_flow(event: &CloudEvent, flow_id: &str) -> bool {
+    event.event_type == "schedule"
+        && event
+            .data
+            .get("target_flow_id")
+            .and_then(Value::as_str)
+            .is_some_and(|target| target != flow_id)
 }
 
 fn event_summary(event: &CloudEvent) -> Value {

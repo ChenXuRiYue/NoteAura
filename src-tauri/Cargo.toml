@@ -41,6 +41,7 @@ na-data = { path = "crates/na-data" }
 na-flow = { path = "crates/na-flow" }
 na-plugin-protocol = { path = "crates/na-plugin-protocol" }
 dirs-next = "2"
+chrono = { version = "0.4", features = ["serde"] }
 
 [dev-dependencies]
 criterion = { version = "0.7", features = ["html_reports"] }

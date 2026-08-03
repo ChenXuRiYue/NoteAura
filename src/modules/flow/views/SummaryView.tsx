@@ -126,6 +126,7 @@ export function SummaryView({
       <section className="shrink-0 border-b px-4 py-3 sm:px-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
+            <p className="na-caption font-medium text-muted-foreground">预览模式</p>
             <h2 className="na-title-panel truncate">{record.summary.name}</h2>
             {record.summary.description && <p className="na-caption mt-1 truncate text-muted-foreground">{record.summary.description}</p>}
             {blockingCount > 0 && <p className="na-caption mt-1 text-red-600">需修复 {blockingCount} 个问题</p>}

@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { ArrowUpRight, History } from "lucide-react";
 
 import { Badge } from "@/shared/ui/badge";
@@ -24,20 +23,17 @@ export function RunHistoryView({
   runs,
   definitions,
   availableFlowIds,
+  selectedRunId,
+  onSelectRun,
   onOpenFlow,
 }: {
   runs: FlowRunReport[];
   definitions: FlowNodeDefinition[];
   availableFlowIds: Set<string>;
+  selectedRunId: string | null;
+  onSelectRun: (id: string | null) => void;
   onOpenFlow: (id: string) => void;
 }) {
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(runs[0]?.run_id ?? null);
-
-  useEffect(() => {
-    if (runs.some((run) => run.run_id === selectedRunId)) return;
-    setSelectedRunId(runs[0]?.run_id ?? null);
-  }, [runs, selectedRunId]);
-
   const selectedRun = runs.find((run) => run.run_id === selectedRunId) ?? runs[0] ?? null;
   const definitionByUses = new Map(definitions.map((definition) => [definition.uses, definition]));
   const nodes = selectedRun?.jobs.flatMap((job) => job.nodes) ?? [];
@@ -58,7 +54,7 @@ export function RunHistoryView({
                 type="button"
                 aria-label={`${run.flow_name} ${runStatusText(run.status)}`}
                 aria-current={active ? "true" : undefined}
-                onClick={() => setSelectedRunId(run.run_id)}
+                onClick={() => onSelectRun(run.run_id)}
                 className={cn(
                   "flex min-h-12 w-full items-center gap-2 px-3 py-1.5 text-left transition-colors",
                   active ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",

@@ -10,6 +10,7 @@ import type {
   FlowNodeSpec,
   FlowRecord,
   FlowRunReport,
+  FlowSaveMetadata,
   RunJournalRecord,
   RunJournalSummary,
   SafeFlowRunResult,
@@ -27,8 +28,8 @@ export const flowApi = {
   check: (workflow: string) => invoke<FlowCheckReport>("flow_check", { workflow }),
   checkSaved: (id: string) => invoke<FlowCheckReport>("flow_check_saved", { id }),
   buildDraft: (request: FlowBuildRequest) => invoke<FlowBuildDraft>("flow_build_draft", { request }),
-  save: (workflow: string, folder: string) => invoke<FlowRecord>("flow_save", {
-    request: { workflow, folder },
+  save: (workflow: string, folder: string, metadata?: FlowSaveMetadata) => invoke<FlowRecord>("flow_save", {
+    request: { workflow, folder, ...metadata },
   }),
   setEnabled: (id: string, enabled: boolean) => invoke<FlowRecord>("flow_set_enabled", {
     id,

@@ -9,6 +9,7 @@ mod model;
 mod node;
 mod parser;
 mod runner;
+mod schedule;
 
 pub use builder::{
     build_flow_draft, build_flow_draft_from_yaml, validate_flow_summary, FlowBuildDraft,
@@ -17,7 +18,7 @@ pub use builder::{
 };
 pub use event::{
     CloudEvent, EventDefinition, EventDraft, EventPool, EventReceipt, FlowRunIntent,
-    FlowTriggerMatch,
+    FlowTriggerMatch, MAX_FLOW_INTENT_DEPTH,
 };
 pub use model::{
     default_folder_for_summary, normalize_folder, now_rfc3339, record_from_value, record_to_value,
@@ -36,3 +37,4 @@ pub use runner::{
     FlowLifecycleEvent, FlowLifecycleEventKind, FlowNodeRun, FlowRunObserver, FlowRunReport,
     FlowRunRequest, FlowRunStatus,
 };
+pub use schedule::next_cron_occurrence;

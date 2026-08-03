@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use chrono::Utc;
+
 use crate::{EventDefinition, FlowNodeRegistry, FlowSummary};
 
 use super::{FlowDiagnostic, FlowDiagnosticSeverity};
@@ -26,6 +28,9 @@ fn validate_triggers(
         .collect();
 
     for trigger in &summary.triggers {
+        if trigger.kind == "schedule" {
+            validate_schedule_trigger(trigger, diagnostics);
+        }
         let definition = definitions
             .get(trigger.kind.as_str())
             .copied()
@@ -56,6 +61,38 @@ fn validate_triggers(
     }
 }
 
+fn validate_schedule_trigger(
+    trigger: &crate::FlowTriggerSummary,
+    diagnostics: &mut Vec<FlowDiagnostic>,
+) {
+    let crons = trigger.filters.get("cron").cloned().unwrap_or_default();
+    if crons.is_empty() {
+        diagnostics.push(diagnostic(
+            FlowDiagnosticSeverity::Error,
+            "missing_schedule_cron",
+            "on.schedule.cron".to_string(),
+            "定时触发缺少 Cron 表达式".to_string(),
+        ));
+        return;
+    }
+    let timezone = trigger
+        .filters
+        .get("timezone")
+        .and_then(|values| values.first())
+        .map(String::as_str)
+        .unwrap_or("UTC");
+    for cron in crons {
+        if let Err(error) = crate::next_cron_occurrence(&cron, timezone, Utc::now()) {
+            diagnostics.push(diagnostic(
+                FlowDiagnosticSeverity::Error,
+                "invalid_schedule",
+                "on.schedule".to_string(),
+                error.to_string(),
+            ));
+        }
+    }
+}
+
 fn trigger_definition_alias<'a>(
     kind: &str,
     definitions: &'a BTreeMap<&str, &'a EventDefinition>,
@@ -67,7 +104,45 @@ fn trigger_definition_alias<'a>(
 }
 
 fn is_virtual_trigger(kind: &str) -> bool {
-    matches!(kind, "schedule" | "file_watch")
+    matches!(
+        kind,
+        "branch_protection_rule"
+            | "check_run"
+            | "check_suite"
+            | "create"
+            | "delete"
+            | "deployment"
+            | "deployment_status"
+            | "discussion"
+            | "discussion_comment"
+            | "file_watch"
+            | "fork"
+            | "gollum"
+            | "issue_comment"
+            | "issues"
+            | "label"
+            | "merge_group"
+            | "milestone"
+            | "page_build"
+            | "project"
+            | "project_card"
+            | "project_column"
+            | "public"
+            | "pull_request"
+            | "pull_request_review"
+            | "pull_request_review_comment"
+            | "pull_request_target"
+            | "push"
+            | "registry_package"
+            | "release"
+            | "repository_dispatch"
+            | "schedule"
+            | "status"
+            | "watch"
+            | "workflow_call"
+            | "workflow_dispatch"
+            | "workflow_run"
+    )
 }
 
 fn validate_jobs(
@@ -218,8 +293,11 @@ fn validate_step_references(
                 | "gt.workspace.active_repo"
                 | "gn.workspace.active_branch"
                 | "gt.workspace.active_branch"
+                | "github.workspace"
+                | "github.ref_name"
         ) || valid_dynamic_expression(&expression, "event")
             || valid_dynamic_expression(&expression, "inputs")
+            || valid_dynamic_expression(&expression, "github.event")
         {
             continue;
         }

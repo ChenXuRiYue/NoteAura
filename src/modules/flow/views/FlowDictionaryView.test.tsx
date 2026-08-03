@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { EventDefinition, FlowNodeDefinition } from "../types";
+import type { FlowDictionaryKind, FlowDictionarySelection } from "../uiState";
 import { FlowDictionaryView } from "./FlowDictionaryView";
 
 const event: EventDefinition = {
@@ -28,10 +30,35 @@ const node: FlowNodeDefinition = {
   source: { kind: "core", id: null, name: "Note Aura Core", version: "0.1.5" },
 };
 
+function DictionaryHarness({
+  events,
+  nodes,
+  initialKind = "all",
+  initialSelection = { kind: "overview" },
+}: {
+  events: EventDefinition[];
+  nodes: FlowNodeDefinition[];
+  initialKind?: FlowDictionaryKind;
+  initialSelection?: FlowDictionarySelection;
+}) {
+  const [kind, setKind] = useState<FlowDictionaryKind>(initialKind);
+  const [selection, setSelection] = useState<FlowDictionarySelection>(initialSelection);
+  return (
+    <FlowDictionaryView
+      events={events}
+      nodes={nodes}
+      kind={kind}
+      selection={selection}
+      onKindChange={setKind}
+      onSelectionChange={setSelection}
+    />
+  );
+}
+
 describe("FlowDictionaryView", () => {
   it("presents triggers and nodes as detailed searchable entries", async () => {
     const user = userEvent.setup();
-    render(<FlowDictionaryView events={[event]} nodes={[node]} />);
+    render(<DictionaryHarness events={[event]} nodes={[node]} />);
 
     expect(screen.getByRole("region", { name: "字典关系总览" })).toHaveTextContent("1 个事件 · 1 个节点");
     await user.click(screen.getByRole("button", { name: "提交已创建 git.commit.created" }));
@@ -68,7 +95,7 @@ describe("FlowDictionaryView", () => {
       outputs_schema: {},
       source: { kind: "plugin", id: "example", name: "示例插件", version: "1.0.0" },
     };
-    render(<FlowDictionaryView events={[event, appEvent]} nodes={[node, pluginNode]} />);
+    render(<DictionaryHarness events={[event, appEvent]} nodes={[node, pluginNode]} />);
 
     await user.click(screen.getByRole("button", { name: "事件" }));
     expect(screen.getByRole("region", { name: "字典关系总览" })).toHaveTextContent("2 个事件 · 0 个节点");
@@ -91,5 +118,49 @@ describe("FlowDictionaryView", () => {
     expect(screen.getByRole("button", { name: `发布站点 ${pluginNode.uses}` })).toBeVisible();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "字典筛选" })).not.toBeInTheDocument();
+  });
+
+  it("returns to the overview when a persisted entry is unavailable", async () => {
+    render(
+      <DictionaryHarness
+        events={[event]}
+        nodes={[]}
+        initialKind="node"
+        initialSelection={{ kind: "node", id: node.uses }}
+      />,
+    );
+
+    expect(await screen.findByRole("region", { name: "字典关系总览" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "关系总览" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("uses an event entry as a new Flow start", async () => {
+    const user = userEvent.setup();
+    const onCreateFromEvent = vi.fn();
+    const { rerender } = render(
+      <FlowDictionaryView
+        events={[event]}
+        nodes={[]}
+        kind="all"
+        selection={{ kind: "overview" }}
+        onKindChange={() => undefined}
+        onSelectionChange={() => undefined}
+        onCreateFromEvent={onCreateFromEvent}
+      />,
+    );
+    rerender(
+      <FlowDictionaryView
+        events={[event]}
+        nodes={[]}
+        kind="all"
+        selection={{ kind: "event", id: event.type }}
+        onKindChange={() => undefined}
+        onSelectionChange={() => undefined}
+        onCreateFromEvent={onCreateFromEvent}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "以此事件新建 Flow" }));
+    expect(onCreateFromEvent).toHaveBeenCalledWith(event.type);
   });
 });

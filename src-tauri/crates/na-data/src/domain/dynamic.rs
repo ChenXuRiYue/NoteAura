@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::{DataError, Result};
 
-const HOST_OWNED_NAMESPACES: &[&str] = &["plugin-containers"];
+const HOST_OWNED_NAMESPACES: &[&str] = &["plugin-containers", "flow-intents"];
 
 #[derive(Debug, Clone)]
 pub struct DynamicNamespaceInfo {

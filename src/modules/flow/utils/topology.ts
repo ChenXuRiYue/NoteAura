@@ -2,12 +2,14 @@ import dagre from "@dagrejs/dagre";
 import { MarkerType, Position, type Edge, type Node } from "@xyflow/react";
 
 import type {
+  EventDefinition,
   FlowNodeDefinition,
   FlowDiagnostic,
   FlowRunReport,
   FlowRunStatus,
   FlowSummary,
 } from "../types";
+import type { FlowFormDraft } from "../components/flowFormTypes";
 
 export type FlowTopologyNodeKind = "trigger" | "job" | "step";
 
@@ -23,6 +25,9 @@ export type FlowTopologyNodeData = {
   uses?: string;
   inputs?: Record<string, string>;
   diagnostics?: FlowDiagnostic[];
+  draftKey?: string;
+  stepIndex?: number;
+  accessibleLabel?: string;
 };
 
 export type FlowTopologyNode = Node<FlowTopologyNodeData, "flow">;
@@ -67,8 +72,55 @@ function flowNode(
     selectable: true,
     connectable: false,
     focusable: true,
-    ariaLabel: `${data.eyebrow} ${data.label}`,
+    ariaLabel: data.accessibleLabel || `${data.eyebrow} ${data.label}`,
   };
+}
+
+export const FLOW_DRAFT_TRIGGER_NODE_ID = "draft:trigger";
+
+export function flowDraftStepNodeId(key: string) {
+  return `draft:step:${key}`;
+}
+
+export function buildFlowDraftTopology(
+  draft: FlowFormDraft,
+  definitions: FlowNodeDefinition[],
+  events: EventDefinition[],
+) {
+  const definitionsByUses = new Map(definitions.map((definition) => [definition.uses, definition]));
+  const event = events.find((definition) => definition.type === draft.triggerKind);
+  const nodes: FlowTopologyNode[] = [flowNode(FLOW_DRAFT_TRIGGER_NODE_ID, "trigger", {
+    eyebrow: "触发",
+    label: event?.summary ?? flowTriggerName(draft.triggerKind),
+    description: event?.description
+      ?? (draft.triggerKind === "schedule" ? "按设定时间自动启动" : "需要时由你启动"),
+    status: null,
+    triggerKind: draft.triggerKind,
+    accessibleLabel: "配置触发方式",
+  })];
+  const edges: FlowTopologyEdge[] = [];
+  let previousId = FLOW_DRAFT_TRIGGER_NODE_ID;
+
+  draft.steps.forEach((step, stepIndex) => {
+    const definition = definitionsByUses.get(step.uses);
+    const nodeId = flowDraftStepNodeId(step.key);
+    nodes.push(flowNode(nodeId, "step", {
+      eyebrow: `步骤 ${stepIndex + 1}`,
+      label: step.name || definition?.name || step.uses || "选择动作",
+      description: definition?.summary || (step.uses ? "动作当前不可用" : "尚未配置"),
+      status: null,
+      jobId: draft.jobId,
+      uses: step.uses,
+      inputs: step.inputs,
+      draftKey: step.key,
+      stepIndex,
+      accessibleLabel: `编辑步骤 ${stepIndex + 1}`,
+    }));
+    edges.push(flowEdge(previousId, nodeId, stepIndex));
+    previousId = nodeId;
+  });
+
+  return { nodes: layoutTopology(nodes, edges), edges };
 }
 
 function flowEdge(source: string, target: string, index: number): FlowTopologyEdge {

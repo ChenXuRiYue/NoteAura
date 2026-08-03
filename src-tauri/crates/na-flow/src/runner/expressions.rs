@@ -37,15 +37,23 @@ fn render_value(value: &str, context: &FlowExecutionContext) -> Result<String> {
 fn resolve_expression(expression: &str, context: &FlowExecutionContext) -> Result<String> {
     let value = match expression {
         "gn.now" | "gt.now" => Value::String(context.now.clone()),
-        "gn.workspace.active_repo" | "gt.workspace.active_repo" => {
+        "gn.workspace.active_repo" | "gt.workspace.active_repo" | "github.workspace" => {
             get_path(&context.workspace, &["active_repo"])
                 .cloned()
                 .unwrap_or(Value::Null)
         }
-        "gn.workspace.active_branch" | "gt.workspace.active_branch" => {
+        "gn.workspace.active_branch" | "gt.workspace.active_branch" | "github.ref_name" => {
             get_path(&context.workspace, &["active_branch"])
                 .cloned()
                 .unwrap_or(Value::Null)
+        }
+        _ if expression.starts_with("github.event.client_payload.") => resolve_path_expression(
+            expression,
+            "github.event.client_payload",
+            event_payload(&context.event),
+        )?,
+        _ if expression.starts_with("github.event.") => {
+            resolve_path_expression(expression, "github.event", event_payload(&context.event))?
         }
         _ if expression.starts_with("event.") => {
             resolve_path_expression(expression, "event", &context.event)?
@@ -65,6 +73,10 @@ fn resolve_expression(expression: &str, context: &FlowExecutionContext) -> Resul
     value_to_string(&value).ok_or_else(|| {
         FlowError::Validation(format!("表达式没有可渲染值: ${{{{ {expression} }}}}"))
     })
+}
+
+fn event_payload(event: &Value) -> &Value {
+    event.get("data").unwrap_or(event)
 }
 
 fn resolve_path_expression(expression: &str, root: &str, value: &Value) -> Result<Value> {

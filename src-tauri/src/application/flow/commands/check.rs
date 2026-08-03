@@ -58,12 +58,30 @@ pub(super) fn inspect_saved_record(
     registry: &FlowNodeRegistry,
 ) -> CheckedFlow {
     let mut checked = inspect_workflow(&record.raw_yaml, events, registry);
-    if let Some(parsed) = &checked.summary {
+    if let Some(parsed) = &mut checked.summary {
+        parsed.id = record.summary.id.clone();
+        parsed.enabled = record.enabled;
+        parsed.description = record.summary.description.clone();
+        if parsed.triggers.len() == record.summary.triggers.len()
+            && parsed
+                .triggers
+                .iter()
+                .zip(&record.summary.triggers)
+                .all(|(left, right)| left.kind == right.kind)
+        {
+            for (parsed_trigger, saved_trigger) in
+                parsed.triggers.iter_mut().zip(&record.summary.triggers)
+            {
+                if parsed_trigger.filters.is_empty() && !saved_trigger.filters.is_empty() {
+                    parsed_trigger.filters = saved_trigger.filters.clone();
+                }
+            }
+        }
         if parsed != &record.summary || parsed.enabled != record.enabled {
             checked.report.diagnostics.push(FlowDiagnostic {
                 severity: FlowDiagnosticSeverity::Error,
                 code: "stale_record".to_string(),
-                path: "gn".to_string(),
+                path: "$".to_string(),
                 message: "Flow 定义与保存状态不一致，请重新保存".to_string(),
             });
             checked.report.valid = false;

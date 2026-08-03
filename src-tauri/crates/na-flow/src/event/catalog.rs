@@ -27,6 +27,18 @@ pub(super) fn builtin_event_definitions() -> Vec<EventDefinition> {
             &[("inputs", "object")],
         ),
         event_definition(
+            "schedule",
+            "noteaura://scheduler",
+            "time",
+            event_copy(
+                "定时到达",
+                "已到达 Flow 设定的运行时间",
+                "应用运行期间到达指定 Cron 时间时触发，时间语义与 GitHub Actions 一致，使用 UTC。",
+            ),
+            &["cron"],
+            &[("cron", "string")],
+        ),
+        event_definition(
             "git.repo.opened",
             "noteaura://na-git",
             "git",

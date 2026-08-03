@@ -79,7 +79,7 @@ fn builds_flow_draft_from_event_and_nodes() {
                 uses: "noteaura/files/assert-exists@v1".to_string(),
                 inputs: BTreeMap::from([(
                     "path".to_string(),
-                    "${{ gn.workspace.active_repo }}".to_string(),
+                    "${{ github.workspace }}".to_string(),
                 )]),
             },
             FlowBuildStepRequest {
@@ -99,13 +99,60 @@ fn builds_flow_draft_from_event_and_nodes() {
 
     let draft = build_flow_draft(request, &pool.catalog(), &registry).unwrap();
 
-    assert!(draft.raw_yaml.contains("on:\n  git.commit.created:"));
+    assert!(draft
+        .raw_yaml
+        .contains("on:\n  repository_dispatch:\n    types:\n      - git.commit.created"));
+    assert!(draft.raw_yaml.contains(
+        "if: \"${{ contains(fromJSON('[\\\"main\\\"]'), github.event.client_payload.branch) }}\""
+    ));
+    assert!(draft.raw_yaml.contains("runs-on: ubuntu-latest"));
+    assert!(!draft.raw_yaml.contains("\ngn:"));
+    assert!(!draft.raw_yaml.contains("\ngt:"));
     assert_eq!(draft.summary.id, "flow.publish_notes_blog");
     assert_eq!(draft.nodes.len(), 2);
     assert!(draft
         .diagnostics
         .iter()
         .all(|diagnostic| diagnostic.code != "unknown_node"));
+}
+
+#[test]
+fn builds_schedule_as_a_cron_entry_list() {
+    let request = FlowBuildRequest {
+        id: "flow.daily".to_string(),
+        name: "每日检查".to_string(),
+        description: None,
+        enabled: true,
+        trigger: FlowBuildTriggerRequest {
+            kind: "schedule".to_string(),
+            filters: BTreeMap::from([
+                ("cron".to_string(), vec!["0 9 * * *".to_string()]),
+                ("timezone".to_string(), vec!["Asia/Shanghai".to_string()]),
+            ]),
+        },
+        job_id: "main".to_string(),
+        job_name: None,
+        steps: vec![FlowBuildStepRequest {
+            id: None,
+            name: None,
+            uses: "noteaura/files/assert-exists@v1".to_string(),
+            inputs: BTreeMap::from([("path".to_string(), "/tmp".to_string())]),
+        }],
+    };
+
+    let draft =
+        build_flow_draft(request, &EventPool::new().catalog(), &test_node_registry()).unwrap();
+
+    assert!(draft
+        .raw_yaml
+        .contains("  schedule:\n    - cron: \"0 9 * * *\""));
+    assert!(!draft.raw_yaml.contains("timezone"));
+    assert_eq!(draft.summary.triggers[0].filters["cron"], ["0 9 * * *"]);
+    assert!(!draft.summary.triggers[0].filters.contains_key("timezone"));
+    assert!(draft
+        .diagnostics
+        .iter()
+        .all(|item| item.code != "invalid_schedule"));
 }
 
 #[test]
@@ -239,4 +286,35 @@ jobs:
         .diagnostics
         .iter()
         .any(|diagnostic| diagnostic.code == "invalid_expression"));
+}
+
+#[test]
+fn draft_accepts_common_github_context_expressions() {
+    let workflow = r#"
+name: GitHub contexts
+on:
+  workflow_dispatch:
+jobs:
+  main:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: noteaura/files/assert-exists@v1
+        with:
+          path: "${{ github.workspace }}"
+      - uses: noteaura/files/assert-exists@v1
+        with:
+          path: "${{ github.event.client_payload.path }}"
+"#;
+
+    let draft = na_flow::build_flow_draft_from_yaml(
+        workflow.to_string(),
+        &EventPool::new().catalog(),
+        &test_node_registry(),
+    )
+    .unwrap();
+
+    assert!(draft
+        .diagnostics
+        .iter()
+        .all(|diagnostic| diagnostic.code != "unsupported_expression"));
 }

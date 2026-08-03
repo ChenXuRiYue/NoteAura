@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import type { FlowFormDraft } from "../components/flowFormTypes";
 import type { FlowNodeDefinition, FlowRunReport, FlowSummary } from "../types";
-import { buildFlowTopology, flowTriggerName } from "./topology";
+import { buildFlowDraftTopology, buildFlowTopology, flowDraftStepNodeId, flowTriggerName } from "./topology";
 
 const definition: FlowNodeDefinition = {
   uses: "noteaura/files/assert-exists@v1",
@@ -29,6 +30,38 @@ function summary(): FlowSummary {
 }
 
 describe("Flow topology", () => {
+  it("uses the same topology model for editable drafts", () => {
+    const draft: FlowFormDraft = {
+      id: "flow.draft",
+      name: "草稿",
+      description: null,
+      enabled: true,
+      folder: "未分类",
+      triggerKind: "workflow_dispatch",
+      triggerFilters: {},
+      jobId: "main",
+      jobName: null,
+      steps: [
+        { key: "first", id: null, name: null, uses: definition.uses, inputs: { path: "/tmp" } },
+        { key: "second", id: null, name: null, uses: "", inputs: {} },
+      ],
+    };
+
+    const topology = buildFlowDraftTopology(draft, [definition], []);
+
+    expect(topology.nodes.map((node) => node.ariaLabel)).toEqual([
+      "配置触发方式",
+      "编辑步骤 1",
+      "编辑步骤 2",
+    ]);
+    expect(topology.nodes[1].id).toBe(flowDraftStepNodeId("first"));
+    expect(topology.nodes[2].data.label).toBe("选择动作");
+    expect(topology.edges.map((edge) => edge.target)).toEqual([
+      flowDraftStepNodeId("first"),
+      flowDraftStepNodeId("second"),
+    ]);
+  });
+
   it("builds the beginner flow as a compact trigger-to-step chain", () => {
     const topology = buildFlowTopology(summary(), [definition]);
 

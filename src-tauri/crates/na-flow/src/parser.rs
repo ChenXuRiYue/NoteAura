@@ -26,11 +26,16 @@ pub fn parse_workflow(workflow: &str) -> Result<FlowSummary> {
     }
 
     let name = top_scalar(&lines, "name")?;
-    let (metadata_range, _) = metadata_section_range(&lines)?;
-    let id = section_scalar(&lines, metadata_range.clone(), "id")?;
-    let enabled = parse_bool(&section_scalar(&lines, metadata_range.clone(), "enabled")?)
-        .ok_or_else(|| FlowError::Validation("enabled 必须是布尔值".to_string()))?;
-    let description = section_scalar_optional(&lines, metadata_range, "description");
+    let metadata = metadata_section_range(&lines);
+    let (id, enabled, description) = if let Some((metadata_range, _)) = metadata.clone() {
+        let id = section_scalar(&lines, metadata_range.clone(), "id")?;
+        let enabled = parse_bool(&section_scalar(&lines, metadata_range.clone(), "enabled")?)
+            .ok_or_else(|| FlowError::Validation("enabled 必须是布尔值".to_string()))?;
+        let description = section_scalar_optional(&lines, metadata_range, "description");
+        (id, enabled, description)
+    } else {
+        (fallback_flow_id(&name), true, None)
+    };
 
     let on_range = section_range(&lines, "on")?;
     let triggers = parse_triggers(&lines, on_range)?;
@@ -40,7 +45,7 @@ pub fn parse_workflow(workflow: &str) -> Result<FlowSummary> {
         ));
     }
 
-    let jobs = parse_jobs(&lines, section_range(&lines, "jobs")?)?;
+    let jobs = parse_jobs(&lines, section_range(&lines, "jobs")?, metadata.is_none())?;
     if jobs.is_empty() {
         return Err(FlowError::Validation(
             "jobs 至少需要声明一个 job".to_string(),
@@ -61,7 +66,10 @@ pub fn parse_workflow(workflow: &str) -> Result<FlowSummary> {
 
 pub fn set_workflow_enabled(workflow: &str, enabled: bool) -> Result<String> {
     let lines = parse_lines(workflow)?;
-    let (gn_range, legacy_gt) = metadata_section_range(&lines)?;
+    let Some((gn_range, legacy_gt)) = metadata_section_range(&lines) else {
+        parse_workflow(workflow)?;
+        return Ok(workflow.to_string());
+    };
     let metadata_header_line = lines[gn_range.start - 1].line_no - 1;
     let base_indent = child_indent(&lines, gn_range.clone())
         .ok_or_else(|| FlowError::Validation("缺少必填字段 enabled".to_string()))?;
@@ -87,14 +95,24 @@ pub fn set_workflow_enabled(workflow: &str, enabled: bool) -> Result<String> {
     Ok(updated)
 }
 
-fn metadata_section_range(lines: &[YamlLine]) -> Result<(std::ops::Range<usize>, bool)> {
+fn metadata_section_range(lines: &[YamlLine]) -> Option<(std::ops::Range<usize>, bool)> {
     if let Ok(range) = section_range(lines, "gn") {
-        return Ok((range, false));
+        return Some((range, false));
     }
     if let Ok(range) = section_range(lines, "gt") {
-        return Ok((range, true));
+        return Some((range, true));
     }
-    Err(FlowError::Validation("缺少必填字段 gn".to_string()))
+    None
+}
+
+fn fallback_flow_id(name: &str) -> String {
+    let hash = name
+        .as_bytes()
+        .iter()
+        .fold(0xcbf29ce484222325_u64, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
+        });
+    format!("flow.imported_{hash:016x}")
 }
 
 fn parse_triggers(
@@ -122,12 +140,35 @@ fn parse_triggers(
         let trigger_range = (index + 1)..trigger_end;
         let detail = trigger_detail(&kv.key, lines, trigger_range.clone());
         let filters = trigger_filters(&kv.key, lines, trigger_range);
-        triggers.push(FlowTriggerSummary {
-            kind: kv.key.clone(),
-            label: kv.key,
-            detail,
-            filters,
-        });
+        if kv.key == "repository_dispatch" {
+            let event_types = filters.get("types").cloned().unwrap_or_default();
+            if event_types.is_empty() {
+                triggers.push(FlowTriggerSummary {
+                    kind: kv.key.clone(),
+                    label: kv.key,
+                    detail,
+                    filters,
+                });
+            } else {
+                triggers.extend(
+                    event_types
+                        .into_iter()
+                        .map(|event_type| FlowTriggerSummary {
+                            kind: event_type.clone(),
+                            label: event_type,
+                            detail: Some("repository_dispatch".to_string()),
+                            filters: BTreeMap::new(),
+                        }),
+                );
+            }
+        } else {
+            triggers.push(FlowTriggerSummary {
+                kind: kv.key.clone(),
+                label: kv.key,
+                detail,
+                filters,
+            });
+        }
         index = trigger_end;
     }
     Ok(triggers)
@@ -178,6 +219,7 @@ fn trigger_filters(
     range: std::ops::Range<usize>,
 ) -> BTreeMap<String, Vec<String>> {
     let fields: &[&str] = match kind {
+        "schedule" => &["cron", "timezone"],
         "file_watch" => &["paths", "types", "glob"],
         "store_changed" => &["namespace", "keys"],
         _ => &[
@@ -187,6 +229,7 @@ fn trigger_filters(
             "types",
             "namespace",
             "keys",
+            "flow_id",
         ],
     };
     fields
@@ -230,7 +273,11 @@ fn collect_nested_scalars(
     values
 }
 
-fn parse_jobs(lines: &[YamlLine], range: std::ops::Range<usize>) -> Result<Vec<FlowJobSummary>> {
+fn parse_jobs(
+    lines: &[YamlLine],
+    range: std::ops::Range<usize>,
+    require_github_runner: bool,
+) -> Result<Vec<FlowJobSummary>> {
     let Some(base_indent) = child_indent(lines, range.clone()) else {
         return Ok(Vec::new());
     };
@@ -250,6 +297,15 @@ fn parse_jobs(lines: &[YamlLine], range: std::ops::Range<usize>) -> Result<Vec<F
         })?;
         let job_end = next_sibling_index(lines, index + 1, range.end, base_indent);
         let name = direct_child_scalar(lines, (index + 1)..job_end, line.indent, "name");
+        if require_github_runner
+            && direct_child_scalar(lines, (index + 1)..job_end, line.indent, "runs-on")
+                .is_none_or(|runner| runner.trim().is_empty())
+        {
+            return Err(FlowError::Validation(format!(
+                "jobs.{}.runs-on 是必填字段",
+                kv.key
+            )));
+        }
         let steps_range = direct_child_range(lines, (index + 1)..job_end, line.indent, "steps")
             .ok_or_else(|| FlowError::Validation(format!("jobs.{}.steps 是必填字段", kv.key)))?;
         let steps = parse_steps(lines, steps_range, &kv.key)?;

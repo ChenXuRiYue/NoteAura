@@ -73,6 +73,13 @@ export interface FlowBuildRequest {
   steps: FlowBuildStepRequest[];
 }
 
+export interface FlowSaveMetadata {
+  id: string;
+  enabled: boolean;
+  description?: string | null;
+  trigger?: FlowBuildTriggerRequest;
+}
+
 export type FlowDiagnosticSeverity = "error" | "warning" | "info";
 
 export interface FlowDiagnostic {

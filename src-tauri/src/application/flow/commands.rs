@@ -14,8 +14,8 @@ use tauri::{AppHandle, Manager, State};
 use na_data::{DataHub, RunJournalRecord, RunJournalSummary, SafeFlowRunResult};
 use na_flow::{
     CloudEvent, EventDefinition, EventDraft, EventReceipt, FlowBuildDraft, FlowBuildRequest,
-    FlowNodeDefinition, FlowNodeOwner, FlowNodeRegistry, FlowNodeSpec, FlowRecord, FlowRunReport,
-    FlowRunRequest, FlowSummary,
+    FlowBuildTriggerRequest, FlowNodeDefinition, FlowNodeOwner, FlowNodeRegistry, FlowNodeSpec,
+    FlowRecord, FlowRunReport, FlowRunRequest, FlowSummary, FlowTriggerSummary,
 };
 
 use crate::application::data::sync;
@@ -26,6 +26,7 @@ use crate::application::plugins::registry::ExtensionRegistry;
 use crate::{publish_flow_event, AppState};
 
 pub(crate) mod check;
+pub(crate) mod dispatcher;
 mod executor;
 mod run;
 
@@ -85,6 +86,14 @@ struct FlowNodeCatalogSource {
 pub(crate) struct FlowSaveRequest {
     workflow: String,
     folder: Option<String>,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    enabled: Option<bool>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    trigger: Option<FlowBuildTriggerRequest>,
 }
 
 /// 供 `publish_flow_event` / `match_flow_event`(定义在 `lib.rs`,事件池入口)
@@ -123,9 +132,26 @@ pub(crate) fn flow_save(
     if !checked.report.valid {
         return Err(flow_check_error(&checked.report));
     }
-    let summary = checked
+    let mut summary = checked
         .summary
         .ok_or_else(|| flow_check_error(&checked.report))?;
+    if let Some(id) = request.id.filter(|id| !id.trim().is_empty()) {
+        summary.id = id;
+    }
+    if let Some(enabled) = request.enabled {
+        summary.enabled = enabled;
+    }
+    if request.description.is_some() {
+        summary.description = request.description;
+    }
+    if let Some(trigger) = request.trigger {
+        summary.triggers = vec![FlowTriggerSummary {
+            kind: trigger.kind.clone(),
+            label: trigger.kind,
+            detail: None,
+            filters: trigger.filters,
+        }];
+    }
     let now = na_flow::now_rfc3339();
     let mut data = state.data.lock().unwrap();
     // 保存是损坏/旧 schema Flow 的修复入口；无法解析的旧值按不存在处理并覆盖。
@@ -153,6 +179,8 @@ pub(crate) fn flow_save(
         folders.push(folder);
         save_flow_folders_to_data(&mut data, folders)?;
     }
+    drop(data);
+    state.wake_flow_dispatcher();
     Ok(record)
 }
 
@@ -204,7 +232,10 @@ pub(crate) fn flow_get(
 #[tauri::command]
 pub(crate) fn flow_delete(id: String, state: State<'_, AppState>) -> Result<(), String> {
     let mut data = state.data.lock().unwrap();
-    data.flows_mut().delete(&id).map_err(|e| e.to_string())
+    data.flows_mut().delete(&id).map_err(|e| e.to_string())?;
+    drop(data);
+    state.wake_flow_dispatcher();
+    Ok(())
 }
 
 #[tauri::command]
@@ -223,6 +254,8 @@ pub(crate) fn flow_set_enabled(
         na_flow::set_workflow_enabled(&record.raw_yaml, enabled).map_err(|e| e.to_string())?;
     record.set_enabled(enabled, na_flow::now_rfc3339());
     data.flows_mut().save(&record).map_err(|e| e.to_string())?;
+    drop(data);
+    state.wake_flow_dispatcher();
     Ok(record)
 }
 

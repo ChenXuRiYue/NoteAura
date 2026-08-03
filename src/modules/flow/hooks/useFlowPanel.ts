@@ -4,35 +4,32 @@ import { EXTENSIONS_CHANGED_EVENT } from "@/platform/extensions/events";
 
 import { flowApi } from "../api";
 import { DEFAULT_FLOW_FOLDER, SAMPLE_WORKFLOW } from "../constants";
-import { createBlankFormStep, flowInputLabel, type FlowFormDraft } from "../components/FlowFormEditor";
+import type { FlowFormDraft } from "../components/flowFormTypes";
+import {
+  buildRequest,
+  createBlankFormStep,
+  formDraftFromRecord,
+  isFormCompatible,
+  nextFlowId,
+  nextStepKey,
+  serializeDraft,
+  validateFlowForm,
+} from "../formState";
 import type {
   EventDefinition,
-  FlowBuildRequest,
   FlowCheckReport,
-  FlowDetailViewMode,
   FlowListItem,
   FlowNodeDefinition,
   FlowRecord,
   FlowRunReport,
 } from "../types";
+import { FLOW_UI_STATE_KEY, flowUiStore, type FlowPanelSection } from "../uiState";
 import { normalizeFolder } from "../utils";
 import { restorePersistedRun } from "../utils/history";
+import { useFlowWorkspaceState } from "./useFlowWorkspaceState";
 
 export type FlowEditorMode = "form" | "yaml" | null;
-export type FlowPanelSection = "library" | "history" | "dictionary";
-
-let localStepSequence = 0;
-
-function nextStepKey() {
-  localStepSequence += 1;
-  return `step-${localStepSequence}`;
-}
-
-function nextFlowId() {
-  const uuid = globalThis.crypto?.randomUUID?.().replace(/-/g, "");
-  const fallback = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
-  return `flow.${uuid || fallback}`;
-}
+export type { FlowPanelSection } from "../uiState";
 
 function errorMessage(error: unknown) {
   const raw = error instanceof Error ? error.message : String(error);
@@ -41,80 +38,6 @@ function errorMessage(error: unknown) {
     flow_run_already_in_progress: "另一个 Flow 正在运行，请稍后再试。",
   };
   return known[raw] ?? raw;
-}
-
-function serializeDraft(draft: FlowFormDraft | null) {
-  return draft ? JSON.stringify(draft) : "";
-}
-
-export function isFormCompatible(record: FlowRecord, checkReport: FlowCheckReport | null = null) {
-  const { triggers, jobs } = record.summary;
-  const rawYamlOnly = checkReport?.diagnostics.some((item) => item.code === "invalid_workflow") ?? false;
-  return !rawYamlOnly
-    && triggers.length === 1
-    && triggers[0]?.kind === "workflow_dispatch"
-    && jobs.length === 1;
-}
-
-function repairLegacyUses(uses: string, definitions: FlowNodeDefinition[]) {
-  const suffix = uses.startsWith("gittributary/") ? uses.slice("gittributary/".length) : null;
-  const replacement = suffix ? `noteaura/${suffix}` : uses;
-  return definitions.some((definition) => definition.uses === replacement) ? replacement : uses;
-}
-
-export function formDraftFromRecord(record: FlowRecord, definitions: FlowNodeDefinition[]): FlowFormDraft {
-  return {
-    id: record.summary.id,
-    name: record.summary.name,
-    description: record.summary.description ?? null,
-    enabled: record.enabled,
-    folder: normalizeFolder(record.folder, record.summary),
-    triggerFilters: record.summary.triggers[0].filters ?? {},
-    jobId: record.summary.jobs[0].id,
-    jobName: record.summary.jobs[0].name ?? null,
-    steps: record.summary.jobs[0].steps.map((step) => ({
-      key: nextStepKey(),
-      id: step.id ?? null,
-      name: step.name ?? null,
-      uses: repairLegacyUses(step.uses, definitions),
-      inputs: step.inputs ?? {},
-    })),
-  };
-}
-
-export function validateFlowForm(draft: FlowFormDraft, definitions: FlowNodeDefinition[]) {
-  if (!draft.name.trim()) return "请填写 Flow 名称。";
-  if (draft.steps.length === 0) return "请至少添加一个执行步骤。";
-
-  for (const [index, step] of draft.steps.entries()) {
-    if (!step.uses) return `步骤 ${index + 1} 请选择执行动作。`;
-    const definition = definitions.find((item) => item.uses === step.uses);
-    if (!definition) return `步骤 ${index + 1} 的执行动作当前不可用。`;
-    for (const [key, type] of Object.entries(definition.inputs_schema)) {
-      if (!type.endsWith("?") && !step.inputs[key]?.trim()) {
-        return `步骤 ${index + 1} 请填写${flowInputLabel(key)}。`;
-      }
-    }
-  }
-  return null;
-}
-
-function buildRequest(draft: FlowFormDraft): FlowBuildRequest {
-  return {
-    id: draft.id,
-    name: draft.name.trim(),
-    description: draft.description,
-    enabled: draft.enabled,
-    trigger: { kind: "workflow_dispatch", filters: draft.triggerFilters },
-    job_id: draft.jobId,
-    job_name: draft.jobName,
-    steps: draft.steps.map((step) => ({
-      id: step.id,
-      name: step.name,
-      uses: step.uses,
-      inputs: Object.fromEntries(Object.entries(step.inputs).filter(([, value]) => value !== "")),
-    })),
-  };
 }
 
 async function loadPersistedRuns(flows: FlowListItem[]) {
@@ -129,11 +52,14 @@ export function useFlowPanel() {
   const [flows, setFlows] = useState<FlowListItem[]>([]);
   const [eventDefinitions, setEventDefinitions] = useState<EventDefinition[]>([]);
   const [nodeDefinitions, setNodeDefinitions] = useState<FlowNodeDefinition[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<FlowRecord | null>(null);
   const [selectedCheck, setSelectedCheck] = useState<FlowCheckReport | null>(null);
-  const [activeSection, setActiveSection] = useState<FlowPanelSection>("library");
-  const [detailViewMode, setDetailViewMode] = useState<FlowDetailViewMode>("graph");
+  const workspace = useFlowWorkspaceState();
+  const {
+    selectedId, setSelectedId, activeSection, setActiveSection, detailViewMode, setDetailViewMode,
+    selectedRunId, setSelectedRunId, dictionaryKind, setDictionaryKind,
+    dictionarySelection, setDictionarySelection,
+  } = workspace;
   const [editorMode, setEditorMode] = useState<FlowEditorMode>(null);
   const [formDraft, setFormDraft] = useState<FlowFormDraft | null>(null);
   const [formBaseline, setFormBaseline] = useState("");
@@ -164,14 +90,24 @@ export function useFlowPanel() {
     let cancelled = false;
     setIsLoading(true);
     setLoadError(null);
-    void Promise.all([flowApi.list(), flowApi.eventCatalog(), flowApi.nodeCatalog()]).then(([flowList, events, definitions]) => {
+    void Promise.all([
+      flowApi.list(),
+      flowApi.eventCatalog(),
+      flowApi.nodeCatalog(),
+      flowUiStore.get<unknown>(FLOW_UI_STATE_KEY).catch(() => null),
+    ]).then(([flowList, events, definitions, rawUiState]) => {
       if (cancelled) return;
       setFlows(flowList);
       setEventDefinitions(events);
       setNodeDefinitions(definitions);
-      setSelectedId(flowList[0]?.id ?? null);
+      workspace.restore(flowList, rawUiState);
       void loadPersistedRuns(flowList).then((reports) => {
-        if (!cancelled) setRunHistory(reports);
+        if (!cancelled) {
+          setRunHistory(reports);
+          setSelectedRunId((current) => current && reports.some((report) => report.run_id === current)
+            ? current
+            : reports[0]?.run_id ?? null);
+        }
       }).catch((error) => {
         if (!cancelled) setLoadError(errorMessage(error));
       });
@@ -283,7 +219,7 @@ export function useFlowPanel() {
     }
   };
 
-  const startCreate = () => {
+  const startCreate = (triggerKind = "workflow_dispatch") => {
     if (!confirmDiscard()) return;
     setLoadError(null);
     setActiveSection("library");
@@ -293,7 +229,10 @@ export function useFlowPanel() {
       description: null,
       enabled: true,
       folder: DEFAULT_FLOW_FOLDER,
-      triggerFilters: {},
+      triggerKind,
+      triggerFilters: triggerKind === "schedule"
+        ? { cron: ["0 9 * * *"] }
+        : {},
       jobId: "main",
       jobName: null,
       steps: [createBlankFormStep(nextStepKey())],
@@ -322,7 +261,7 @@ export function useFlowPanel() {
   const startEdit = () => {
     if (!selectedRecord) return;
     setLoadError(null);
-    if (!isFormCompatible(selectedRecord, selectedCheck)) {
+    if (!isFormCompatible(selectedRecord, selectedCheck, eventDefinitions)) {
       startEditYaml();
       return;
     }
@@ -363,13 +302,19 @@ export function useFlowPanel() {
     setIsSaving(true);
     setEditorError(null);
     try {
-      const draft = await flowApi.buildDraft(buildRequest(formDraft));
+      const request = buildRequest(formDraft);
+      const draft = await flowApi.buildDraft(request);
       const blockingDiagnostics = draft.diagnostics.filter((diagnostic) => diagnostic.severity === "error");
       if (blockingDiagnostics.length > 0) {
         setEditorError(blockingDiagnostics.map((diagnostic) => diagnostic.message).join("；"));
         return;
       }
-      const record = await flowApi.save(draft.raw_yaml, formDraft.folder);
+      const record = await flowApi.save(draft.raw_yaml, formDraft.folder, {
+        id: request.id,
+        enabled: request.enabled,
+        description: request.description,
+        trigger: request.trigger,
+      });
       setSelectedRecord(record);
       setSelectedCheck({ valid: true, diagnostics: draft.diagnostics });
       setSelectedId(record.summary.id);
@@ -393,7 +338,11 @@ export function useFlowPanel() {
     setIsSaving(true);
     try {
       const folder = selectedRecord ? normalizeFolder(selectedRecord.folder, selectedRecord.summary) : DEFAULT_FLOW_FOLDER;
-      const record = await flowApi.save(editorYaml, folder);
+      const record = await flowApi.save(editorYaml, folder, {
+        id: selectedRecord?.summary.id ?? nextFlowId(),
+        enabled: selectedRecord?.enabled ?? true,
+        description: selectedRecord?.summary.description,
+      });
       setSelectedRecord(record);
       setSelectedCheck(await flowApi.checkSaved(record.summary.id));
       setSelectedId(record.summary.id);
@@ -440,6 +389,7 @@ export function useFlowPanel() {
     try {
       const report = await flowApi.run(id);
       setRunHistory((current) => [report, ...current.filter((item) => item.run_id !== report.run_id)].slice(0, 100));
+      setSelectedRunId(report.run_id);
       setActiveSection("history");
     } catch (error) {
       setLoadError(errorMessage(error));
@@ -471,6 +421,9 @@ export function useFlowPanel() {
     selectedCheck,
     activeSection,
     detailViewMode,
+    selectedRunId,
+    dictionaryKind,
+    dictionarySelection,
     editorMode,
     formDraft,
     editorYaml,
@@ -482,6 +435,9 @@ export function useFlowPanel() {
     isRunningFlow,
     loadError,
     setDetailViewMode,
+    setSelectedRunId,
+    setDictionaryKind,
+    setDictionarySelection,
     selectSection,
     selectFlow,
     startCreate,

@@ -1,3 +1,4 @@
+use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Mutex};
 
 use na_data::DataHub;
@@ -12,6 +13,7 @@ use crate::{publish_flow_event, AppState};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let (flow_dispatch_wakeup, flow_dispatch_receiver) = sync_channel(64);
     // 初始化数据中心(存放在用户 home 下 .noteaura/)
     let store_dir = dirs_next::home_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("."))
@@ -41,7 +43,7 @@ pub fn run() {
         .unwrap_or_else(|error| panic!("无法汇聚 Flow 节点来源: {error}"));
     let extension_assets = extensions.clone();
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .register_uri_scheme_protocol("na-plugin", move |_context, request| {
             registry::asset_response(&extension_assets, &request)
         })
@@ -53,14 +55,22 @@ pub fn run() {
             event_pool: Mutex::new(EventPool::new()),
             node_registry: Mutex::new(node_registry),
             flow_execution: Mutex::new(()),
+            flow_dispatch_wakeup: Some(flow_dispatch_wakeup),
             extensions,
             plugin_host: Arc::new(PluginHostSupervisor::default()),
         })
-        .setup(|app| {
+        .setup(move |app| {
             let state = app.state::<AppState>();
             if let Err(error) = state.plugin_host.start() {
                 eprintln!("[na-plugin-host] {error}");
             }
+            let dispatcher_app = app.handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                crate::application::flow::commands::dispatcher::run_flow_dispatcher(
+                    dispatcher_app,
+                    flow_dispatch_receiver,
+                );
+            });
             let _ = publish_flow_event(
                 &state,
                 EventDraft {
@@ -169,6 +179,11 @@ pub fn run() {
             crate::application::plugins::host::plugin_host_status,
             crate::application::plugins::host::plugin_host_ping,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+    app.run(|app_handle, event| {
+        if matches!(event, tauri::RunEvent::Exit) {
+            app_handle.state::<AppState>().stop_flow_dispatcher();
+        }
+    });
 }
