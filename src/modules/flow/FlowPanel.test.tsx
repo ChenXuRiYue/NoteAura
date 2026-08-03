@@ -11,6 +11,7 @@ import type { FlowListItem, FlowNodeDefinition, FlowRecord, FlowRunReport } from
 vi.mock("./api", () => ({
   flowApi: {
     list: vi.fn(),
+    eventCatalog: vi.fn(),
     nodeCatalog: vi.fn(),
     get: vi.fn(),
     validate: vi.fn(),
@@ -111,6 +112,7 @@ function runReport(runId = "run-1", message = "路径存在"): FlowRunReport {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(flowApi.list).mockResolvedValue([]);
+  vi.mocked(flowApi.eventCatalog).mockResolvedValue([]);
   vi.mocked(flowApi.nodeCatalog).mockResolvedValue([definition]);
   vi.mocked(flowApi.get).mockResolvedValue(null);
   vi.mocked(flowApi.validate).mockResolvedValue(record().summary);
@@ -135,6 +137,9 @@ describe("Flow beginner journey", () => {
     expect(screen.getByRole("navigation", { name: "当前位置" })).toHaveTextContent("Flow/运行历史");
     await user.click(screen.getByRole("button", { name: "任务流库" }));
     expect(screen.getByRole("complementary", { name: "Flow 列表" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "字典" }));
+    expect(screen.getByRole("navigation", { name: "当前位置" })).toHaveTextContent("Flow/字典");
+    expect(screen.getByRole("complementary", { name: "字典索引" })).toBeVisible();
   });
 
   it("creates a manual flow from actions and runs it", async () => {

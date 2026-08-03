@@ -75,7 +75,17 @@ async function installTauriHarness(page: Page) {
       flow_list: [],
       flow_list_folders: [],
       flow_run_list: [],
-      flow_event_catalog: [],
+      flow_event_catalog: [{
+        type: "git.commit.created",
+        source: "noteaura://na-git",
+        domain: "git",
+        summary: "提交已创建",
+        description: "Git 仓库创建了新的提交。",
+        trigger_description: "通过 Note Aura 创建 commit 成功后触发。",
+        stability: "stable",
+        filters: ["repositories", "branches"],
+        data_schema: { repo: "string", branch: "string", commit: "string" },
+      }],
       flow_node_catalog: [{
         uses: "noteaura/store/sync-now@v1",
         name: "同步数据中心",
@@ -305,8 +315,18 @@ test("navigates across Flow, software data, opened repositories, and plugin mana
   await page.getByRole("button", { name: "Flow" }).click();
   await expect(page.getByRole("button", { name: "任务流库" })).toBeVisible();
   await expect(page.getByRole("button", { name: "运行历史" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "字典" })).toBeVisible();
   await expect(page.getByText("任务流", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "还没有 Flow" })).toBeVisible();
+  await page.getByRole("button", { name: "字典" }).click();
+  const dictionaryIndex = page.getByRole("complementary", { name: "字典索引" });
+  await expect(dictionaryIndex).toBeVisible();
+  await expect(page.getByRole("region", { name: "字典关系总览" })).toContainText("1 个事件 · 1 个节点");
+  await dictionaryIndex.getByRole("button", { name: "事件" }).click();
+  await dictionaryIndex.getByRole("button", { name: "筛选字典" }).click();
+  await dictionaryIndex.getByRole("combobox", { name: "领域" }).selectOption("git");
+  await page.getByRole("button", { name: "提交已创建 git.commit.created" }).click();
+  await expect(page.getByRole("article", { name: "提交已创建 词条" })).toContainText("repositories");
 
   await page.getByRole("button", { name: "设置" }).click();
   const settingsNavigation = page.getByRole("navigation", { name: "设置分类" });

@@ -1,4 +1,4 @@
-import { History, LibraryBig } from "lucide-react";
+import { BookOpenText, History, LibraryBig } from "lucide-react";
 
 import { DomainTrail } from "@/shared/components/DomainTrail";
 import { IconNav, type NavItem } from "@/shared/components/IconNav";
@@ -7,17 +7,20 @@ import { FlowList } from "./components/FlowList";
 import { EmptyState } from "./components/shared";
 import { isFormCompatible, useFlowPanel } from "./hooks/useFlowPanel";
 import { RunHistoryView } from "./views/RunHistoryView";
+import { FlowDictionaryView } from "./views/FlowDictionaryView";
 import { SummaryView } from "./views/SummaryView";
 import { YamlEditor } from "./views/YamlEditor";
 
 const flowSections: NavItem[] = [
   { id: "library", name: "任务流库", icon: LibraryBig },
   { id: "history", name: "运行历史", icon: History },
+  { id: "dictionary", name: "字典", icon: BookOpenText },
 ];
 
 export function FlowPanel() {
   const {
     flows,
+    eventDefinitions,
     nodeDefinitions,
     selectedId,
     selectedRecord,
@@ -78,7 +81,7 @@ export function FlowPanel() {
           <IconNav
             items={flowSections}
             activeId={activeSection}
-            onSelect={(id) => selectSection(id === "history" ? "history" : "library")}
+            onSelect={(id) => selectSection(id === "history" || id === "dictionary" ? id : "library")}
             size="sm"
           />
         </aside>
@@ -139,7 +142,7 @@ export function FlowPanel() {
               )}
             </main>
           </>
-        ) : (
+        ) : activeSection === "history" ? (
           <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
             <RunHistoryView
               runs={runHistory}
@@ -147,6 +150,10 @@ export function FlowPanel() {
               availableFlowIds={new Set(flows.map((flow) => flow.id))}
               onOpenFlow={selectFlow}
             />
+          </main>
+        ) : (
+          <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
+            <FlowDictionaryView events={eventDefinitions} nodes={nodeDefinitions} />
           </main>
         )}
       </div>

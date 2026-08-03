@@ -6,6 +6,7 @@ import { flowApi } from "../api";
 import { DEFAULT_FLOW_FOLDER, SAMPLE_WORKFLOW } from "../constants";
 import { createBlankFormStep, flowInputLabel, type FlowFormDraft } from "../components/FlowFormEditor";
 import type {
+  EventDefinition,
   FlowBuildRequest,
   FlowCheckReport,
   FlowDetailViewMode,
@@ -18,7 +19,7 @@ import { normalizeFolder } from "../utils";
 import { restorePersistedRun } from "../utils/history";
 
 export type FlowEditorMode = "form" | "yaml" | null;
-export type FlowPanelSection = "library" | "history";
+export type FlowPanelSection = "library" | "history" | "dictionary";
 
 let localStepSequence = 0;
 
@@ -126,6 +127,7 @@ async function loadPersistedRuns(flows: FlowListItem[]) {
 
 export function useFlowPanel() {
   const [flows, setFlows] = useState<FlowListItem[]>([]);
+  const [eventDefinitions, setEventDefinitions] = useState<EventDefinition[]>([]);
   const [nodeDefinitions, setNodeDefinitions] = useState<FlowNodeDefinition[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<FlowRecord | null>(null);
@@ -144,7 +146,6 @@ export function useFlowPanel() {
   const [isSaving, setIsSaving] = useState(false);
   const [isRunningFlow, setIsRunningFlow] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-
   const formDirty = editorMode === "form" && serializeDraft(formDraft) !== formBaseline;
   const yamlDirty = editorMode === "yaml" && editorYaml !== yamlBaseline;
   const hasUnsavedChanges = formDirty || yamlDirty;
@@ -159,14 +160,14 @@ export function useFlowPanel() {
     if (!nextId) setSelectedRecord(null);
     return list;
   }, []);
-
   useEffect(() => {
     let cancelled = false;
     setIsLoading(true);
     setLoadError(null);
-    void Promise.all([flowApi.list(), flowApi.nodeCatalog()]).then(([flowList, definitions]) => {
+    void Promise.all([flowApi.list(), flowApi.eventCatalog(), flowApi.nodeCatalog()]).then(([flowList, events, definitions]) => {
       if (cancelled) return;
       setFlows(flowList);
+      setEventDefinitions(events);
       setNodeDefinitions(definitions);
       setSelectedId(flowList[0]?.id ?? null);
       void loadPersistedRuns(flowList).then((reports) => {
@@ -181,12 +182,12 @@ export function useFlowPanel() {
     });
     return () => { cancelled = true; };
   }, []);
-
   useEffect(() => {
     let cancelled = false;
     const refreshNodeDefinitions = () => {
-      void Promise.all([flowApi.nodeCatalog(), flowApi.list()]).then(([definitions, flowList]) => {
+      void Promise.all([flowApi.eventCatalog(), flowApi.nodeCatalog(), flowApi.list()]).then(([events, definitions, flowList]) => {
         if (cancelled) return;
+        setEventDefinitions(events);
         setNodeDefinitions(definitions);
         setFlows(flowList);
         setLoadError(null);
@@ -200,7 +201,6 @@ export function useFlowPanel() {
       window.removeEventListener(EXTENSIONS_CHANGED_EVENT, refreshNodeDefinitions);
     };
   }, []);
-
   useEffect(() => {
     if (!selectedId) {
       setSelectedRecord(null);
@@ -464,6 +464,7 @@ export function useFlowPanel() {
 
   return {
     flows,
+    eventDefinitions,
     nodeDefinitions,
     selectedId,
     selectedRecord,

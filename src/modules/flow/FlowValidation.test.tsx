@@ -9,6 +9,7 @@ import type { FlowListItem, FlowNodeDefinition, FlowRecord } from "./types";
 vi.mock("./api", () => ({
   flowApi: {
     list: vi.fn(),
+    eventCatalog: vi.fn(),
     nodeCatalog: vi.fn(),
     get: vi.fn(),
     check: vi.fn(),
@@ -70,6 +71,7 @@ function listItem(value: FlowRecord, valid = true): FlowListItem {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(flowApi.eventCatalog).mockResolvedValue([]);
   vi.mocked(flowApi.nodeCatalog).mockResolvedValue([definition]);
   vi.mocked(flowApi.check).mockResolvedValue({ valid: true, diagnostics: [] });
   vi.mocked(flowApi.checkSaved).mockResolvedValue({ valid: true, diagnostics: [] });
