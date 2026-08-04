@@ -3,15 +3,18 @@ import { MarkerType, Position, type Edge, type Node } from "@xyflow/react";
 
 import type {
   EventDefinition,
-  FlowNodeDefinition,
   FlowDiagnostic,
+  FlowMachineSummary,
+  FlowNodeDefinition,
   FlowRunReport,
   FlowRunStatus,
+  FlowStateSummary,
+  FlowStateType,
   FlowSummary,
 } from "../types";
 import type { FlowFormDraft } from "../components/flowFormTypes";
 
-export type FlowTopologyNodeKind = "trigger" | "job" | "step";
+export type FlowTopologyNodeKind = "trigger" | FlowStateType;
 
 export type FlowTopologyNodeData = {
   kind: FlowTopologyNodeKind;
@@ -20,10 +23,16 @@ export type FlowTopologyNodeData = {
   description: string | null;
   status: FlowRunStatus | null;
   triggerKind?: string;
-  jobId?: string;
-  stepCount?: number;
+  stateType?: FlowStateType;
+  scopeId?: string;
+  condition?: string | null;
   uses?: string;
-  inputs?: Record<string, string>;
+  inputs?: Record<string, unknown>;
+  choices?: Array<{ condition: string; next: string }>;
+  next?: string | null;
+  defaultTarget?: string | null;
+  branchCount?: number;
+  maxConcurrency?: number | null;
   diagnostics?: FlowDiagnostic[];
   draftKey?: string;
   stepIndex?: number;
@@ -35,8 +44,25 @@ export type FlowTopologyEdge = Edge;
 
 const nodeSize: Record<FlowTopologyNodeKind, { width: number; height: number }> = {
   trigger: { width: 224, height: 58 },
-  job: { width: 176, height: 40 },
-  step: { width: 240, height: 64 },
+  task: { width: 240, height: 64 },
+  choice: { width: 208, height: 58 },
+  parallel: { width: 208, height: 58 },
+  map: { width: 208, height: 58 },
+  pass: { width: 208, height: 52 },
+  wait: { width: 208, height: 52 },
+  succeed: { width: 176, height: 44 },
+  fail: { width: 176, height: 44 },
+};
+
+const stateTypeNames: Record<FlowStateType, string> = {
+  task: "动作",
+  choice: "条件分支",
+  parallel: "并行",
+  map: "迭代",
+  pass: "数据转换",
+  wait: "等待",
+  succeed: "成功结束",
+  fail: "失败结束",
 };
 
 const triggerNames: Record<string, string> = {
@@ -104,17 +130,18 @@ export function buildFlowDraftTopology(
   draft.steps.forEach((step, stepIndex) => {
     const definition = definitionsByUses.get(step.uses);
     const nodeId = flowDraftStepNodeId(step.key);
-    nodes.push(flowNode(nodeId, "step", {
-      eyebrow: `步骤 ${stepIndex + 1}`,
+    nodes.push(flowNode(nodeId, "task", {
+      eyebrow: `动作 ${stepIndex + 1}`,
       label: step.name || definition?.name || step.uses || "选择动作",
       description: definition?.summary || (step.uses ? "动作当前不可用" : "尚未配置"),
       status: null,
-      jobId: draft.jobId,
+      stateType: "task",
+      scopeId: "main",
       uses: step.uses,
       inputs: step.inputs,
       draftKey: step.key,
       stepIndex,
-      accessibleLabel: `编辑步骤 ${stepIndex + 1}`,
+      accessibleLabel: `编辑动作 ${stepIndex + 1}`,
     }));
     edges.push(flowEdge(previousId, nodeId, stepIndex));
     previousId = nodeId;
@@ -123,14 +150,27 @@ export function buildFlowDraftTopology(
   return { nodes: layoutTopology(nodes, edges), edges };
 }
 
-function flowEdge(source: string, target: string, index: number): FlowTopologyEdge {
+function flowEdge(
+  source: string,
+  target: string,
+  index: number,
+  label?: string,
+  tone: "normal" | "branch" | "catch" | "nested" = "normal",
+): FlowTopologyEdge {
   return {
-    id: `edge:${index}:${source}:${target}`,
+    id: `edge:${index}:${source}:${target}:${tone}`,
     source,
     target,
     type: "smoothstep",
+    label,
     markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
-    style: { stroke: "var(--border)", strokeWidth: 1.5 },
+    style: {
+      stroke: tone === "catch" ? "var(--destructive)" : "var(--border)",
+      strokeWidth: 1.5,
+      strokeDasharray: tone === "catch" || tone === "nested" ? "4 4" : undefined,
+    },
+    labelStyle: { fontSize: 10, fill: "var(--muted-foreground)" },
+    labelBgStyle: { fill: "var(--background)", fillOpacity: 0.92 },
     selectable: false,
     focusable: false,
   };
@@ -139,32 +179,110 @@ function flowEdge(source: string, target: string, index: number): FlowTopologyEd
 function layoutTopology(nodes: FlowTopologyNode[], edges: FlowTopologyEdge[]) {
   const graph = new dagre.graphlib.Graph();
   graph.setDefaultEdgeLabel(() => ({}));
-  graph.setGraph({
-    rankdir: "TB",
-    nodesep: 34,
-    ranksep: 38,
-    marginx: 24,
-    marginy: 24,
-  });
-
-  for (const node of nodes) {
-    const size = nodeSize[node.data.kind];
-    graph.setNode(node.id, { ...size });
-  }
+  graph.setGraph({ rankdir: "TB", nodesep: 42, ranksep: 48, marginx: 24, marginy: 24 });
+  for (const node of nodes) graph.setNode(node.id, { ...nodeSize[node.data.kind] });
   for (const edge of edges) graph.setEdge(edge.source, edge.target);
   dagre.layout(graph);
-
   return nodes.map((node) => {
     const position = graph.node(node.id) as { x: number; y: number };
     const size = nodeSize[node.data.kind];
-    return {
-      ...node,
-      position: {
-        x: position.x - size.width / 2,
-        y: position.y - size.height / 2,
-      },
-    };
+    return { ...node, position: { x: position.x - size.width / 2, y: position.y - size.height / 2 } };
   });
+}
+
+function stateNodeId(scopeId: string, stateId: string) {
+  return `state:${scopeId}:${stateId}`;
+}
+
+function stateDescription(state: FlowStateSummary, definition?: FlowNodeDefinition) {
+  if (state.comment) return state.comment;
+  if (state.state_type === "task") return definition?.summary || (definition ? null : "动作当前不可用");
+  if (state.state_type === "choice") return `${state.choices?.length ?? 0} 个条件分支`;
+  if (state.state_type === "parallel") return `${state.branches?.length ?? 0} 个并行分支`;
+  if (state.state_type === "map") return `并发 ${state.max_concurrency || "自动"}`;
+  if (state.state_type === "wait") return state.seconds != null ? `等待 ${state.seconds} 秒` : state.timestamp ?? null;
+  return null;
+}
+
+function runtimeStatus(latestRun: FlowRunReport | null, scopeId: string, stateId: string) {
+  if (!latestRun) return null;
+  const statuses = latestRun.jobs
+    .filter((scope) => runtimeScopeMatches(scope.job_id, scopeId))
+    .flatMap((scope) => scope.nodes)
+    .filter((node) => node.node_id === stateId)
+    .map((node) => node.status);
+  if (statuses.includes("running")) return "running";
+  if (statuses.includes("failed")) return "failed";
+  if (statuses.includes("pending")) return "pending";
+  if (statuses.length > 0 && statuses.every((status) => status === "skipped")) return "skipped";
+  return statuses.length > 0 ? "succeeded" : null;
+}
+
+function runtimeScopeMatches(runtimeScopeId: string, topologyScopeId: string) {
+  const runtimeSegments = runtimeScopeId.split("/");
+  const topologySegments = topologyScopeId.split("/");
+  if (runtimeSegments.length !== topologySegments.length) return false;
+  return topologySegments.every((segment, index) => {
+    const runtimeSegment = runtimeSegments[index] ?? "";
+    if (!segment.endsWith(":item")) return runtimeSegment === segment;
+    const itemIndex = runtimeSegment.slice(segment.length + 1);
+    return runtimeSegment.startsWith(`${segment}:`) && /^\d+$/.test(itemIndex);
+  });
+}
+
+function addMachineTopology(
+  machine: FlowMachineSummary,
+  scopeId: string,
+  definitionsByUses: Map<string, FlowNodeDefinition>,
+  latestRun: FlowRunReport | null,
+  diagnostics: FlowDiagnostic[],
+  nodes: FlowTopologyNode[],
+  edges: FlowTopologyEdge[],
+  nextEdgeIndex: () => number,
+) {
+  for (const state of machine.states) {
+    const definition = state.resource ? definitionsByUses.get(state.resource) : undefined;
+    nodes.push(flowNode(stateNodeId(scopeId, state.id), state.state_type, {
+      eyebrow: stateTypeNames[state.state_type],
+      label: state.state_type === "task" ? definition?.name || state.id : state.id,
+      description: stateDescription(state, definition),
+      status: runtimeStatus(latestRun, scopeId, state.id),
+      stateType: state.state_type,
+      scopeId,
+      uses: state.resource ?? undefined,
+      inputs: state.arguments ?? {},
+      choices: state.choices ?? [],
+      next: state.next,
+      defaultTarget: state.default,
+      branchCount: state.state_type === "parallel" ? state.branches?.length : undefined,
+      maxConcurrency: state.max_concurrency,
+      diagnostics: diagnostics.filter((item) => item.path.includes(`.${state.id}`)),
+    }));
+  }
+
+  for (const state of machine.states) {
+    const source = stateNodeId(scopeId, state.id);
+    if (state.next) edges.push(flowEdge(source, stateNodeId(scopeId, state.next), nextEdgeIndex()));
+    for (const choice of state.choices ?? []) {
+      edges.push(flowEdge(source, stateNodeId(scopeId, choice.next), nextEdgeIndex(), choice.condition, "branch"));
+    }
+    if (state.default) {
+      edges.push(flowEdge(source, stateNodeId(scopeId, state.default), nextEdgeIndex(), "Default", "branch"));
+    }
+    for (const handler of state.catch ?? []) {
+      edges.push(flowEdge(source, stateNodeId(scopeId, handler.next), nextEdgeIndex(), "Catch", "catch"));
+    }
+    for (const [index, branch] of (state.branches ?? []).entries()) {
+      const branchScope = `${scopeId}/${state.id}:branch:${index}`;
+      addMachineTopology(branch, branchScope, definitionsByUses, latestRun, diagnostics, nodes, edges, nextEdgeIndex);
+      edges.push(flowEdge(source, stateNodeId(branchScope, branch.start_at), nextEdgeIndex(), `分支 ${index + 1}`, "nested"));
+    }
+    if (state.item_processor) {
+      const itemScope = `${scopeId}/${state.id}:item`;
+      addMachineTopology(state.item_processor, itemScope, definitionsByUses, latestRun, diagnostics, nodes, edges, nextEdgeIndex);
+      edges.push(flowEdge(source, stateNodeId(itemScope, state.item_processor.start_at), nextEdgeIndex(), "每一项", "nested"));
+    }
+  }
 }
 
 export function buildFlowTopology(
@@ -176,6 +294,8 @@ export function buildFlowTopology(
   const definitionsByUses = new Map(definitions.map((definition) => [definition.uses, definition]));
   const nodes: FlowTopologyNode[] = [];
   const edges: FlowTopologyEdge[] = [];
+  let edgeIndex = 0;
+  const nextEdgeIndex = () => edgeIndex++;
   const triggerIds = summary.triggers.map((trigger, index) => {
     const id = `trigger:${index}:${trigger.kind}`;
     nodes.push(flowNode(id, "trigger", {
@@ -184,59 +304,21 @@ export function buildFlowTopology(
       description: trigger.detail ?? null,
       status: latestRun?.status ?? null,
       triggerKind: trigger.kind,
-      diagnostics: diagnostics.filter((item) => item.path.startsWith(`on.${trigger.kind}`)),
+      diagnostics: diagnostics.filter((item) => item.path.startsWith(`trigger.${trigger.kind}`)),
     }));
     return id;
   });
-
-  let previousIds = triggerIds;
-  let edgeIndex = 0;
-  const showJobNodes = summary.jobs.length > 1
-    || summary.jobs.some((job) => Boolean(job.name) || job.id !== "main" || job.steps.length === 0);
-
-  const connectPrevious = (target: string) => {
-    for (const source of previousIds) {
-      edges.push(flowEdge(source, target, edgeIndex));
-      edgeIndex += 1;
-    }
-    previousIds = [target];
-  };
-
-  for (const [jobIndex, job] of summary.jobs.entries()) {
-    const runJob = latestRun?.jobs.find((item) => item.job_id === job.id)
-      ?? latestRun?.jobs[jobIndex];
-    if (showJobNodes || job.steps.length === 0) {
-      const jobNodeId = `job:${jobIndex}:${job.id}`;
-      nodes.push(flowNode(jobNodeId, "job", {
-        eyebrow: `任务 ${jobIndex + 1}`,
-        label: job.name || job.id,
-        description: job.steps.length === 0 ? "无执行步骤" : `${job.steps.length} 个步骤`,
-        status: runJob?.status ?? null,
-        jobId: job.id,
-        stepCount: job.steps.length,
-      }));
-      connectPrevious(jobNodeId);
-    }
-
-    for (const [stepIndex, step] of job.steps.entries()) {
-      const definition = definitionsByUses.get(step.uses);
-      const runtimeId = step.id || `${job.id}-${stepIndex + 1}`;
-      const runNode = runJob?.nodes.find((node) => node.node_id === runtimeId)
-        ?? runJob?.nodes[stepIndex];
-      const stepNodeId = `step:${jobIndex}:${stepIndex}:${runtimeId}`;
-      nodes.push(flowNode(stepNodeId, "step", {
-        eyebrow: `步骤 ${stepIndex + 1}`,
-        label: step.name || definition?.name || step.uses,
-        description: definition?.summary || (definition ? null : "动作当前不可用"),
-        status: runNode?.status ?? null,
-        jobId: job.id,
-        uses: step.uses,
-        inputs: step.inputs ?? {},
-        diagnostics: diagnostics.filter((item) => item.path.startsWith(`jobs.${job.id}.steps[${stepIndex}]`)),
-      }));
-      connectPrevious(stepNodeId);
-    }
-  }
-
+  addMachineTopology(
+    summary.machine,
+    "main",
+    definitionsByUses,
+    latestRun,
+    diagnostics,
+    nodes,
+    edges,
+    nextEdgeIndex,
+  );
+  const start = stateNodeId("main", summary.machine.start_at);
+  for (const triggerId of triggerIds) edges.push(flowEdge(triggerId, start, nextEdgeIndex()));
   return { nodes: layoutTopology(nodes, edges), edges };
 }

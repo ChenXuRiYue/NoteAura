@@ -12,10 +12,16 @@ import {
 import "@xyflow/react/dist/style.css";
 import {
   AlertCircle,
+  CircleCheck,
+  CircleX,
+  GitBranch,
   Layers3,
   Maximize2,
   MousePointerClick,
   Plus,
+  Repeat2,
+  Shuffle,
+  Timer,
   Workflow,
   X,
   ZoomIn,
@@ -41,8 +47,16 @@ function statusDotClass(status: FlowRunStatus | null) {
 }
 
 function FlowNodeCard({ data, selected }: NodeProps<FlowTopologyNode>) {
-  const Icon = data.kind === "trigger" ? MousePointerClick : data.kind === "job" ? Layers3 : Workflow;
-  const compact = data.kind === "job";
+  const Icon = data.kind === "trigger" ? MousePointerClick
+    : data.kind === "choice" ? GitBranch
+      : data.kind === "parallel" ? Layers3
+        : data.kind === "map" ? Repeat2
+          : data.kind === "wait" ? Timer
+            : data.kind === "pass" ? Shuffle
+              : data.kind === "succeed" ? CircleCheck
+                : data.kind === "fail" ? CircleX
+                  : Workflow;
+  const compact = data.kind === "pass" || data.kind === "wait" || data.kind === "succeed" || data.kind === "fail";
   const hasError = data.diagnostics?.some((item) => item.severity === "error") ?? false;
   return (
     <div className={cn(
@@ -187,24 +201,31 @@ function FlowInspector({
             {data.kind === "trigger" && (
               <PropertyRow label="触发方式">{flowTriggerName(data.triggerKind ?? data.label)}</PropertyRow>
             )}
-            {data.kind === "job" && (
-              <PropertyRow label="执行步骤">{data.stepCount ?? 0} 个</PropertyRow>
-            )}
-            {data.kind === "step" && (
+            {data.kind !== "trigger" && (
               <>
-                {summary.jobs.length > 1 && <PropertyRow label="所属任务">{data.jobId}</PropertyRow>}
+                <PropertyRow label="状态类型">{data.eyebrow}</PropertyRow>
+                {data.next && <PropertyRow label="下一状态">{data.next}</PropertyRow>}
+              </>
+            )}
+            {data.kind === "task" && (
+              <>
                 <PropertyRow label="执行动作"><span className="na-code break-all">{data.uses}</span></PropertyRow>
               </>
             )}
+            {data.kind === "choice" && (data.choices?.length ?? 0) > 0 && (
+              <PropertyRow label="条件分支">{data.choices?.length} 个</PropertyRow>
+            )}
+            {data.kind === "parallel" && <PropertyRow label="并行分支">{data.branchCount ?? 0} 个</PropertyRow>}
+            {data.kind === "map" && <PropertyRow label="最大并发">{data.maxConcurrency || "自动"}</PropertyRow>}
           </dl>
-          {data.kind === "step" && (
+          {data.kind === "task" && (
             <section className="border-t px-4 py-3" aria-labelledby="flow-node-inputs-heading">
               <h4 id="flow-node-inputs-heading" className="na-title-section">参数</h4>
               {inputEntries.length > 0 ? (
                 <dl className="mt-1 divide-y">
                   {inputEntries.map(([key, value]) => (
                     <PropertyRow key={key} label={flowInputLabel(key)}>
-                      <span className="na-code break-all">{value}</span>
+                      <span className="na-code break-all">{typeof value === "string" ? value : JSON.stringify(value)}</span>
                     </PropertyRow>
                   ))}
                 </dl>
@@ -226,7 +247,7 @@ function FlowInspector({
           <PropertyRow label="触发">
             {summary.triggers.map((trigger) => flowTriggerName(trigger.kind)).join("、") || "未配置"}
           </PropertyRow>
-          <PropertyRow label="结构">{summary.jobs.length} 个任务 · {summary.step_count} 个步骤</PropertyRow>
+          <PropertyRow label="结构">{summary.state_count} 个状态 · {summary.task_count} 个动作</PropertyRow>
         </dl>
       )}
     </aside>

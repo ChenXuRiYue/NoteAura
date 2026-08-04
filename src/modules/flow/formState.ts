@@ -1,5 +1,5 @@
 import type { FlowFormDraft, FlowFormStepDraft } from "./components/flowFormTypes";
-import type { EventDefinition, FlowBuildRequest, FlowCheckReport, FlowNodeDefinition, FlowRecord } from "./types";
+import type { EventDefinition, FlowBuildRequest, FlowCheckReport, FlowNodeDefinition, FlowRecord, FlowStateSummary, FlowSummary } from "./types";
 import { normalizeFolder } from "./utils";
 
 let localStepSequence = 0;
@@ -52,24 +52,44 @@ export function serializeDraft(draft: FlowFormDraft | null) {
   return draft ? JSON.stringify(draft) : "";
 }
 
+export function linearTaskStates(summary: FlowSummary): FlowStateSummary[] | null {
+  const byId = new Map(summary.machine.states.map((state) => [state.id, state]));
+  const ordered: FlowStateSummary[] = [];
+  const visited = new Set<string>();
+  let current: string | null = summary.machine.start_at;
+  while (current) {
+    if (visited.has(current)) return null;
+    const state = byId.get(current);
+    if (!state || state.state_type !== "task") return null;
+    if ((state.retry?.length ?? 0) > 0
+      || (state.catch?.length ?? 0) > 0
+      || state.output !== undefined && state.output !== null
+      || (state.branches?.length ?? 0) > 0
+      || state.item_processor) return null;
+    if (Object.values(state.arguments ?? {}).some((value) => value !== null && typeof value === "object")) {
+      return null;
+    }
+    visited.add(current);
+    ordered.push(state);
+    if (state.end) current = null;
+    else current = state.next ?? null;
+  }
+  return visited.size === summary.machine.states.length && ordered.length > 0 ? ordered : null;
+}
+
 export function isFormCompatible(record: FlowRecord, checkReport: FlowCheckReport | null = null, events: EventDefinition[] = []) {
-  const { triggers, jobs } = record.summary;
+  const { triggers } = record.summary;
   const rawYamlOnly = checkReport?.diagnostics.some((item) => item.code === "invalid_workflow") ?? false;
   return !rawYamlOnly
     && triggers.length === 1
     && (triggers[0]?.kind === "workflow_dispatch"
       || triggers[0]?.kind === "schedule"
       || events.some((event) => event.type === triggers[0]?.kind))
-    && jobs.length === 1;
+    && linearTaskStates(record.summary) !== null;
 }
 
-function repairLegacyUses(uses: string, definitions: FlowNodeDefinition[]) {
-  const suffix = uses.startsWith("gittributary/") ? uses.slice("gittributary/".length) : null;
-  const replacement = suffix ? `noteaura/${suffix}` : uses;
-  return definitions.some((definition) => definition.uses === replacement) ? replacement : uses;
-}
-
-export function formDraftFromRecord(record: FlowRecord, definitions: FlowNodeDefinition[]): FlowFormDraft {
+export function formDraftFromRecord(record: FlowRecord): FlowFormDraft {
+  const states = linearTaskStates(record.summary) ?? [];
   return {
     id: record.summary.id,
     name: record.summary.name,
@@ -78,14 +98,15 @@ export function formDraftFromRecord(record: FlowRecord, definitions: FlowNodeDef
     folder: normalizeFolder(record.folder, record.summary),
     triggerKind: record.summary.triggers[0].kind,
     triggerFilters: record.summary.triggers[0].filters ?? {},
-    jobId: record.summary.jobs[0].id,
-    jobName: record.summary.jobs[0].name ?? null,
-    steps: record.summary.jobs[0].steps.map((step) => ({
+    steps: states.map((step) => ({
       key: nextStepKey(),
-      id: step.id ?? null,
-      name: step.name ?? null,
-      uses: repairLegacyUses(step.uses, definitions),
-      inputs: step.inputs ?? {},
+      id: step.id,
+      name: step.comment ?? null,
+      uses: step.resource ?? "",
+      inputs: Object.fromEntries(Object.entries(step.arguments ?? {}).map(([key, value]) => [
+        key,
+        value === null ? "" : typeof value === "string" ? value : JSON.stringify(value),
+      ])),
     })),
   };
 }
@@ -112,7 +133,6 @@ export function validateFlowForm(draft: FlowFormDraft, definitions: FlowNodeDefi
 
 export function buildRequest(draft: FlowFormDraft): FlowBuildRequest {
   const triggerFilters = Object.fromEntries(Object.entries(draft.triggerFilters)
-    .filter(([key]) => draft.triggerKind !== "schedule" || key !== "timezone")
     .map(([key, values]) => [
       key,
       values
@@ -126,8 +146,6 @@ export function buildRequest(draft: FlowFormDraft): FlowBuildRequest {
     description: draft.description,
     enabled: draft.enabled,
     trigger: { kind: draft.triggerKind, filters: triggerFilters },
-    job_id: draft.jobId,
-    job_name: draft.jobName,
     steps: draft.steps.map((step) => ({
       id: step.id,
       name: step.name,

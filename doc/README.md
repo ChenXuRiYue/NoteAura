@@ -71,7 +71,7 @@ doc/
 | `站点/静态HTML构建器设计.md` | `na-site` Markdown → 静态站点构建设计 |
 | `站点/Pages发布目标设计.md` | Pages 发布目标配置与发布流程设计 |
 | `站点/Pages发布落地计划.md` | Pages 发布功能落地实现计划 |
-| `工作流/流体系设计规范.md` | `na-flow` GitHub Actions 子集 + CloudEvents 规范 |
+| `工作流/流体系设计规范.md` | `na-flow` ASL 状态机 + JSONata 子集 + CloudEvents 规范 |
 | `工作流/流节点设计.md` | Flow 节点概念与拆分原则 |
 | `工作流/流构造与执行技术实现.md` | Flow 构造草稿、Runner、Tauri 命令实现 |
 | `工作流/工作流操作说明手册.md` | 工作流模块操作说明 |

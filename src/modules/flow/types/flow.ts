@@ -5,17 +5,51 @@ export interface FlowTriggerSummary {
   filters?: Record<string, string[]>;
 }
 
-export interface FlowStepSummary {
-  id?: string | null;
-  name?: string | null;
-  uses: string;
-  inputs?: Record<string, string>;
+export type FlowStateType = "task" | "choice" | "parallel" | "map" | "pass" | "wait" | "succeed" | "fail";
+
+export interface FlowChoiceSummary {
+  condition: string;
+  next: string;
 }
 
-export interface FlowJobSummary {
+export interface FlowRetrySummary {
+  error_equals: string[];
+  interval_seconds: number;
+  max_attempts: number;
+  backoff_rate: number;
+}
+
+export interface FlowCatchSummary {
+  error_equals: string[];
+  next: string;
+}
+
+export interface FlowMachineSummary {
+  start_at: string;
+  states: FlowStateSummary[];
+}
+
+export interface FlowStateSummary {
   id: string;
-  name?: string | null;
-  steps: FlowStepSummary[];
+  state_type: FlowStateType;
+  comment?: string | null;
+  resource?: string | null;
+  arguments?: Record<string, unknown>;
+  output?: unknown;
+  next?: string | null;
+  end?: boolean;
+  choices?: FlowChoiceSummary[];
+  default?: string | null;
+  branches?: FlowMachineSummary[];
+  item_processor?: FlowMachineSummary | null;
+  items?: unknown;
+  max_concurrency?: number | null;
+  seconds?: number | null;
+  timestamp?: string | null;
+  error?: string | null;
+  cause?: string | null;
+  retry?: FlowRetrySummary[];
+  catch?: FlowCatchSummary[];
 }
 
 export interface FlowSummary {
@@ -24,8 +58,9 @@ export interface FlowSummary {
   description?: string | null;
   enabled: boolean;
   triggers: FlowTriggerSummary[];
-  jobs: FlowJobSummary[];
-  step_count: number;
+  machine: FlowMachineSummary;
+  state_count: number;
+  task_count: number;
 }
 
 export interface FlowRecord {
@@ -68,8 +103,6 @@ export interface FlowBuildRequest {
   description?: string | null;
   enabled: boolean;
   trigger: FlowBuildTriggerRequest;
-  job_id: string;
-  job_name?: string | null;
   steps: FlowBuildStepRequest[];
 }
 

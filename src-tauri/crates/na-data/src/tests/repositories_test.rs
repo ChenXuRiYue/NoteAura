@@ -3,20 +3,17 @@ use na_flow::{parse_workflow, FlowRecord};
 
 fn sample_flow() -> FlowRecord {
     let yaml = r#"
-name: Demo
-gn:
-  id: demo
-  enabled: true
-on:
-  workflow_dispatch:
-jobs:
-  main:
-    steps:
-      - uses: noteaura/files/assert-exists@v1
+Comment: Demo
+QueryLanguage: JSONata
+StartAt: Done
+States:
+  Done:
+    Type: Succeed
 "#
     .trim()
     .to_string();
-    let summary = parse_workflow(&yaml).unwrap();
+    let mut summary = parse_workflow(&yaml).unwrap();
+    summary.id = "demo".to_string();
     FlowRecord::new(
         yaml,
         summary,

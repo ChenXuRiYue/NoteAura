@@ -391,7 +391,7 @@ fn filter_mismatch_reason(
 
 fn filter_value_matches(expected: &str, actual: &str) -> bool {
     let expected = expected.trim();
-    expected == actual || expected == "*" || expected.starts_with("${{")
+    expected == actual || expected == "*"
 }
 
 fn event_data_string(event: &CloudEvent, key: &str) -> Option<String> {

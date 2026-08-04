@@ -64,7 +64,7 @@ const booleanDefinition: FlowNodeDefinition = {
 
 function record(enabled = true, trigger = "workflow_dispatch"): FlowRecord {
   return {
-    raw_yaml: "name: 检查仓库",
+    raw_yaml: "Comment: 检查仓库\nQueryLanguage: JSONata\nStartAt: check\nStates:\n  check:\n    Type: Task\n    Resource: noteaura/files/assert-exists@v1\n    Arguments:\n      path: /tmp/notes\n    End: true\n",
     enabled,
     folder: "未分类",
     created_at: "2026-07-28T00:00:00Z",
@@ -75,8 +75,12 @@ function record(enabled = true, trigger = "workflow_dispatch"): FlowRecord {
       description: null,
       enabled,
       triggers: [{ kind: trigger, label: trigger, filters: {} }],
-      jobs: [{ id: "main", steps: [{ id: "check", uses: definition.uses, inputs: { path: "/tmp/notes" } }] }],
-      step_count: 1,
+      machine: {
+        start_at: "check",
+        states: [{ id: "check", state_type: "task", resource: definition.uses, arguments: { path: "/tmp/notes" }, end: true }],
+      },
+      state_count: 1,
+      task_count: 1,
     },
   };
 }
@@ -183,7 +187,6 @@ describe("Flow beginner journey", () => {
       name: "检查仓库",
       enabled: true,
       trigger: { kind: "workflow_dispatch", filters: {} },
-      job_id: "main",
     }));
     expect(flowApi.save).toHaveBeenCalledWith(saved.raw_yaml, "未分类", {
       id: expect.stringMatching(/^flow\./),
@@ -209,11 +212,12 @@ describe("Flow beginner journey", () => {
     await screen.findByRole("heading", { name: "检查仓库" });
     expect(screen.getByRole("tabpanel", { name: "图" })).toBeVisible();
     expect(screen.getByRole("region", { name: "工作流图" })).toBeVisible();
-    expect(screen.getByRole("group", { name: "步骤 1 校验文件存在" })).toBeVisible();
+    expect(screen.getByRole("group", { name: "动作 校验文件存在" })).toBeVisible();
 
     await user.click(screen.getByRole("tab", { name: "YAML" }));
     expect(screen.getByRole("tabpanel", { name: "YAML" })).toBeVisible();
-    expect(screen.getByRole("region", { name: "Flow YAML" })).toHaveTextContent(saved.raw_yaml);
+    expect(screen.getByRole("region", { name: "Flow YAML" })).toHaveTextContent("QueryLanguage: JSONata");
+    expect(screen.getByRole("region", { name: "Flow YAML" })).toHaveTextContent("Resource: noteaura/files/assert-exists@v1");
     expect(flowApi.validate).not.toHaveBeenCalled();
     expect(flowApi.buildDraft).not.toHaveBeenCalled();
     expect(confirm).not.toHaveBeenCalled();
@@ -229,7 +233,7 @@ describe("Flow beginner journey", () => {
     const second = record();
     second.summary.id = "flow.publish";
     second.summary.name = "发布笔记";
-    second.raw_yaml = "name: 发布笔记";
+    second.raw_yaml = "Comment: 发布笔记\nQueryLanguage: JSONata\nStartAt: check\nStates:\n  check:\n    Type: Succeed\n";
     vi.mocked(flowApi.list).mockResolvedValue([listItem(first), listItem(second)]);
     vi.mocked(flowApi.get).mockImplementation(async (id) => id === second.summary.id ? second : first);
     render(<FlowPanel />);
@@ -263,7 +267,7 @@ describe("Flow beginner journey", () => {
     const user = userEvent.setup();
     const existing = record();
     const updated = record();
-    updated.raw_yaml = "name: 检查仓库\ngn:\n  id: flow.check\n";
+    updated.raw_yaml = "Comment: 检查仓库\nQueryLanguage: JSONata\nStartAt: done\nStates:\n  done:\n    Type: Succeed\n";
     vi.mocked(flowApi.list).mockResolvedValue([listItem(existing)]);
     vi.mocked(flowApi.get).mockResolvedValue(existing);
     vi.mocked(flowApi.save).mockResolvedValue(updated);
@@ -285,7 +289,7 @@ describe("Flow beginner journey", () => {
       description: existing.summary.description,
     }));
     expect(screen.getByRole("tab", { name: "YAML" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("region", { name: "Flow YAML" })).toHaveTextContent("id: flow.check");
+    expect(screen.getByRole("region", { name: "Flow YAML" })).toHaveTextContent("Type: Succeed");
   });
 
   it("refreshes available actions after extensions change", async () => {
@@ -311,7 +315,7 @@ describe("Flow beginner journey", () => {
     vi.mocked(flowApi.list).mockResolvedValue([listItem(enabled)]);
     vi.mocked(flowApi.get).mockResolvedValue(enabled);
     vi.mocked(flowApi.setEnabled)
-      .mockRejectedValueOnce(new Error("Flow 校验失败: 缺少必填字段 gn"))
+      .mockRejectedValueOnce(new Error("运行状态更新失败"))
       .mockResolvedValueOnce(paused);
 
     render(<FlowPanel />);
@@ -319,7 +323,7 @@ describe("Flow beginner journey", () => {
     const enabledSwitch = screen.getByRole("switch", { name: "启用 Flow" });
 
     await user.click(enabledSwitch);
-    expect(await screen.findByRole("alert")).toHaveTextContent("缺少必填字段 gn");
+    expect(await screen.findByRole("alert")).toHaveTextContent("运行状态更新失败");
 
     await user.click(enabledSwitch);
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
@@ -352,8 +356,8 @@ describe("Flow beginner journey", () => {
     await user.click(screen.getByRole("button", { name: "编辑路径" }));
     await user.type(screen.getByLabelText("路径"), "/tmp/notes");
     await user.click(screen.getByRole("button", { name: "添加步骤" }));
-    expect(screen.getByRole("group", { name: "编辑步骤 1" })).toBeVisible();
-    expect(screen.getByRole("group", { name: "编辑步骤 2" })).toHaveClass("selected");
+    expect(screen.getByRole("group", { name: "编辑动作 1" })).toBeVisible();
+    expect(screen.getByRole("group", { name: "编辑动作 2" })).toHaveClass("selected");
     expect(screen.queryByLabelText("路径")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "选择执行动作" }));
     await user.click(screen.getByRole("option", { name: /执行检查/ }));
@@ -443,9 +447,9 @@ describe("Flow beginner journey", () => {
     const existing = record();
     existing.summary.description = "保留现有说明";
     existing.summary.triggers[0].filters = { source: ["manual"] };
-    existing.summary.jobs[0].id = "check-repository";
-    existing.summary.jobs[0].name = "检查任务";
-    existing.summary.jobs[0].steps[0].name = "检查说明文件";
+    existing.summary.machine.start_at = "check-repository";
+    existing.summary.machine.states[0].id = "check-repository";
+    existing.summary.machine.states[0].comment = "检查说明文件";
     vi.mocked(flowApi.list)
       .mockResolvedValueOnce([listItem(existing)])
       .mockResolvedValue([listItem(existing)]);
@@ -468,8 +472,6 @@ describe("Flow beginner journey", () => {
     expect(vi.mocked(flowApi.buildDraft).mock.calls[0][0]).toEqual(expect.objectContaining({
       description: "保留现有说明",
       trigger: { kind: "workflow_dispatch", filters: { source: ["manual"] } },
-      job_id: "check-repository",
-      job_name: "检查任务",
       steps: [expect.objectContaining({ name: "检查说明文件" })],
     }));
   });

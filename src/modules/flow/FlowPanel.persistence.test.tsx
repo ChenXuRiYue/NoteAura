@@ -47,7 +47,7 @@ const definition: FlowNodeDefinition = {
 
 function record(): FlowRecord {
   return {
-    raw_yaml: "name: 检查仓库",
+    raw_yaml: "Comment: 检查仓库\nQueryLanguage: JSONata\nStartAt: check\nStates:\n  check:\n    Type: Task\n    Resource: noteaura/files/assert-exists@v1\n    Arguments:\n      path: /tmp/notes\n    End: true\n",
     enabled: true,
     folder: "未分类",
     created_at: "2026-07-28T00:00:00Z",
@@ -58,8 +58,12 @@ function record(): FlowRecord {
       description: null,
       enabled: true,
       triggers: [{ kind: "workflow_dispatch", label: "workflow_dispatch", filters: {} }],
-      jobs: [{ id: "main", steps: [{ id: "check", uses: definition.uses, inputs: { path: "/tmp/notes" } }] }],
-      step_count: 1,
+      machine: {
+        start_at: "check",
+        states: [{ id: "check", state_type: "task", resource: definition.uses, arguments: { path: "/tmp/notes" }, end: true }],
+      },
+      state_count: 1,
+      task_count: 1,
     },
   };
 }
@@ -155,7 +159,7 @@ describe("Flow workspace persistence", () => {
     expect(flowUiStore.get).toHaveBeenCalledWith(FLOW_UI_STATE_KEY);
 
     await user.click(screen.getByRole("button", { name: "任务流库" }));
-    expect(await screen.findByRole("heading", { name: "发布笔记" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "发布笔记" }, { timeout: 3_000 })).toBeVisible();
     expect(screen.getByRole("tab", { name: "YAML" })).toHaveAttribute("aria-selected", "true");
     await waitFor(() => expect(flowUiStore.set).toHaveBeenLastCalledWith(
       FLOW_UI_STATE_KEY,

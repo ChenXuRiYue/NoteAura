@@ -14,7 +14,5 @@ export interface FlowFormDraft {
   folder: string;
   triggerKind: string;
   triggerFilters: Record<string, string[]>;
-  jobId: string;
-  jobName: string | null;
   steps: FlowFormStepDraft[];
 }

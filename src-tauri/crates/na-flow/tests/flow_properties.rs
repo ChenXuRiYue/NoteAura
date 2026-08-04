@@ -1,5 +1,8 @@
-use na_flow::{default_folder_for_summary, normalize_folder, parse_workflow, workflow_key};
+use na_flow::{
+    default_folder_for_summary, normalize_folder, parse_workflow, workflow_key, FlowTriggerSummary,
+};
 use proptest::prelude::*;
+use std::collections::BTreeMap;
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
@@ -31,20 +34,20 @@ proptest! {
 #[test]
 fn default_folder_is_stable_after_parse_and_normalization() {
     let workflow = r#"
-name: Scheduled backup
-gn:
-  id: flow.scheduled_backup
-  enabled: true
-on:
-  schedule:
-    - cron: "0 18 * * *"
-jobs:
-  backup:
-    runs-on: noteaura-local
-    steps:
-      - uses: noteaura/git/push@v1
+Comment: Scheduled backup
+QueryLanguage: JSONata
+StartAt: Done
+States:
+  Done:
+    Type: Succeed
 "#;
-    let summary = parse_workflow(workflow).unwrap();
+    let mut summary = parse_workflow(workflow).unwrap();
+    summary.triggers = vec![FlowTriggerSummary {
+        kind: "schedule".to_string(),
+        label: "schedule".to_string(),
+        detail: None,
+        filters: BTreeMap::from([("cron".to_string(), vec!["0 18 * * *".to_string()])]),
+    }];
     let default = default_folder_for_summary(&summary);
     assert_eq!(default, "定时");
     assert_eq!(normalize_folder(None, Some(&summary)), default);

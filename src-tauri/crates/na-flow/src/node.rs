@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{FlowRecord, FlowSummary};
+use crate::{FlowMachineSummary, FlowRecord, FlowStateSummary, FlowStateType, FlowSummary};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FlowNodeDefinition {
@@ -15,15 +15,15 @@ pub struct FlowNodeDefinition {
     pub outputs_schema: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct FlowNodeSpec {
     pub id: String,
     pub name: Option<String>,
-    pub job_id: String,
+    pub scope_id: String,
     pub uses: String,
     pub node_type: String,
     pub summary: String,
-    pub inputs: BTreeMap<String, String>,
+    pub inputs: BTreeMap<String, serde_json::Value>,
     pub known: bool,
     #[serde(default)]
     pub owner: Option<FlowNodeOwner>,
@@ -158,33 +158,70 @@ impl FlowNodeRegistry {
     pub fn compile_summary(&self, summary: &FlowSummary) -> Vec<FlowNodeSpec> {
         compile_flow_nodes(summary, self)
     }
+
+    pub fn compile_task(&self, state: &FlowStateSummary, scope_id: &str) -> FlowNodeSpec {
+        compile_task(state, scope_id, self)
+    }
 }
 
 pub fn compile_flow_nodes(summary: &FlowSummary, registry: &FlowNodeRegistry) -> Vec<FlowNodeSpec> {
     let mut nodes = Vec::new();
-    for job in &summary.jobs {
-        for (index, step) in job.steps.iter().enumerate() {
-            let registered = registry.definitions.get(&step.uses);
-            let definition = registered.map(|item| &item.definition);
-            let fallback_id = format!("{}-{}", job.id, index + 1);
-            nodes.push(FlowNodeSpec {
-                id: step.id.clone().unwrap_or(fallback_id),
-                name: step.name.clone(),
-                job_id: job.id.clone(),
-                uses: step.uses.clone(),
-                node_type: definition
-                    .map(|item| item.node_type.clone())
-                    .unwrap_or_else(|| "unknown".to_string()),
-                summary: definition
-                    .map(|item| item.summary.clone())
-                    .unwrap_or_else(|| "未注册节点动作".to_string()),
-                inputs: step.inputs.clone(),
-                known: definition.is_some(),
-                owner: registered.map(|item| item.owner.clone()),
-            });
+    compile_machine(&summary.machine, "main", registry, &mut nodes);
+    nodes
+}
+
+fn compile_machine(
+    machine: &FlowMachineSummary,
+    scope_id: &str,
+    registry: &FlowNodeRegistry,
+    nodes: &mut Vec<FlowNodeSpec>,
+) {
+    for state in &machine.states {
+        if state.state_type == FlowStateType::Task {
+            nodes.push(compile_task(state, scope_id, registry));
+        }
+        for (index, branch) in state.branches.iter().enumerate() {
+            compile_machine(
+                branch,
+                &format!("{scope_id}/{}:branch:{index}", state.id),
+                registry,
+                nodes,
+            );
+        }
+        if let Some(processor) = &state.item_processor {
+            compile_machine(
+                processor,
+                &format!("{scope_id}/{}:item", state.id),
+                registry,
+                nodes,
+            );
         }
     }
-    nodes
+}
+
+fn compile_task(
+    state: &FlowStateSummary,
+    scope_id: &str,
+    registry: &FlowNodeRegistry,
+) -> FlowNodeSpec {
+    let uses = state.resource.clone().unwrap_or_default();
+    let registered = registry.definitions.get(&uses);
+    let definition = registered.map(|item| &item.definition);
+    FlowNodeSpec {
+        id: state.id.clone(),
+        name: state.comment.clone(),
+        scope_id: scope_id.to_string(),
+        uses,
+        node_type: definition
+            .map(|item| item.node_type.clone())
+            .unwrap_or_else(|| "unknown".to_string()),
+        summary: definition
+            .map(|item| item.summary.clone())
+            .unwrap_or_else(|| "未注册节点动作".to_string()),
+        inputs: state.arguments.clone(),
+        known: definition.is_some(),
+        owner: registered.map(|item| item.owner.clone()),
+    }
 }
 
 #[cfg(test)]
@@ -305,11 +342,11 @@ mod tests {
     }
 
     #[test]
-    fn deserializes_legacy_specs_without_owner() {
+    fn deserializes_specs_without_owner() {
         let spec: FlowNodeSpec = serde_json::from_value(serde_json::json!({
             "id": "scan",
             "name": null,
-            "job_id": "job",
+            "scope_id": "main",
             "uses": "com.example.demo/scan@v1",
             "node_type": "unknown",
             "summary": "Legacy",

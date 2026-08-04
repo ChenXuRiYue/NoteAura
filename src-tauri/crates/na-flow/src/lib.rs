@@ -22,14 +22,14 @@ pub use event::{
 };
 pub use model::{
     default_folder_for_summary, normalize_folder, now_rfc3339, record_from_value, record_to_value,
-    workflow_key, FlowError, FlowJobSummary, FlowRecord, FlowStepSummary, FlowSummary,
-    FlowTriggerSummary, Result, DEFAULT_FLOW_FOLDER, FLOW_FOLDERS_KEY, FLOW_KEY_PREFIX,
-    FLOW_NAMESPACE,
+    workflow_key, FlowCatchSummary, FlowChoiceSummary, FlowError, FlowMachineSummary, FlowRecord,
+    FlowRetrySummary, FlowStateSummary, FlowStateType, FlowSummary, FlowTriggerSummary, Result,
+    DEFAULT_FLOW_FOLDER, FLOW_FOLDERS_KEY, FLOW_KEY_PREFIX, FLOW_NAMESPACE,
 };
 pub use node::{
     compile_flow_nodes, FlowNodeDefinition, FlowNodeOwner, FlowNodeRegistry, FlowNodeSpec,
 };
-pub use parser::{parse_workflow, set_workflow_enabled};
+pub use parser::parse_workflow;
 pub use runner::{
     resolve_run_id, run_flow_with_executor, run_flow_with_executor_and_observer,
     run_flow_with_executor_for_run_id, run_flow_with_executor_for_run_id_and_observer,

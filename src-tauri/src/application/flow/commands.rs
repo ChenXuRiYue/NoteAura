@@ -1,7 +1,7 @@
 //! 工作流(na-flow)相关命令 + 应用级 Action 执行器。
 //!
 //! `AppFlowActionExecutor` 是 `na-flow` 和业务 crate(`na-git`/`na-data`)
-//! 的连接层:`na-flow` 只负责编排(顺序执行 job/step、渲染表达式),
+//! 的连接层:`na-flow` 只负责编排 ASL 状态机、渲染 JSONata 表达式,
 //! 真正的动作(commit/push/sync/文件操作)由这里注入执行。
 //!
 //! Core 节点暂时由 `match node.uses.as_str()` 分发；插件节点通过 manifest 注册，
@@ -30,7 +30,7 @@ pub(crate) mod dispatcher;
 mod executor;
 mod run;
 
-use check::{flow_check_error, inspect_saved_record, inspect_workflow};
+use check::{flow_check_error, flow_diagnostics_error, inspect_saved_record, inspect_workflow};
 use run::flow_run_blocking;
 
 pub(crate) fn inspect_flow_node_sources(
@@ -128,19 +128,30 @@ pub(crate) fn flow_save(
     let events = state.event_pool.lock().unwrap().catalog();
     let registry = state.node_registry.lock().unwrap();
     let checked = inspect_workflow(&request.workflow, &events, &registry);
-    drop(registry);
     if !checked.report.valid {
         return Err(flow_check_error(&checked.report));
     }
     let mut summary = checked
         .summary
         .ok_or_else(|| flow_check_error(&checked.report))?;
+    let requested_id = request
+        .id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty());
+    let existing = {
+        let data = state.data.lock().unwrap();
+        data.flows()
+            .get(requested_id.unwrap_or(&summary.id))
+            .map_err(|error| error.to_string())?
+    };
     if let Some(id) = request.id.filter(|id| !id.trim().is_empty()) {
         summary.id = id;
     }
-    if let Some(enabled) = request.enabled {
-        summary.enabled = enabled;
-    }
+    summary.enabled = request
+        .enabled
+        .or_else(|| existing.as_ref().map(|record| record.enabled))
+        .unwrap_or(true);
     if request.description.is_some() {
         summary.description = request.description;
     }
@@ -151,11 +162,20 @@ pub(crate) fn flow_save(
             detail: None,
             filters: trigger.filters,
         }];
+    } else if let Some(record) = &existing {
+        summary.triggers = record.summary.triggers.clone();
     }
+    let final_diagnostics = na_flow::validate_flow_summary(&summary, &events, &registry);
+    if final_diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == na_flow::FlowDiagnosticSeverity::Error)
+    {
+        return Err(flow_diagnostics_error(&final_diagnostics));
+    }
+    drop(registry);
     let now = na_flow::now_rfc3339();
     let mut data = state.data.lock().unwrap();
-    // 保存是损坏/旧 schema Flow 的修复入口；无法解析的旧值按不存在处理并覆盖。
-    let existing = data.flows().get(&summary.id).ok().flatten();
+    // 保存时沿用已有创建时间和文件夹，其余内容以当前请求为准。
     let created_at = existing
         .as_ref()
         .map(|record| record.created_at.clone())
@@ -250,8 +270,6 @@ pub(crate) fn flow_set_enabled(
         .get(&id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("Flow 不存在: {id}"))?;
-    record.raw_yaml =
-        na_flow::set_workflow_enabled(&record.raw_yaml, enabled).map_err(|e| e.to_string())?;
     record.set_enabled(enabled, na_flow::now_rfc3339());
     data.flows_mut().save(&record).map_err(|e| e.to_string())?;
     drop(data);

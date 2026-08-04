@@ -18,7 +18,7 @@ describe("YamlPreview", () => {
   it("copies the original YAML without formatting it", async () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);
-    const yaml = "name: 检查仓库\ngn:\n  id: flow.check\n";
+    const yaml = "name: 检查仓库\non:\n  workflow_dispatch:\n";
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText },

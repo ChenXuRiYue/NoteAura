@@ -184,21 +184,20 @@ async function installTauriHarness(page: Page) {
         }
         if (command === "flow_build_draft") {
           const request = args.request as Record<string, any>;
+          const firstStep = request.steps[0] as Record<string, any>;
+          const stateId = firstStep.id || "sync-now";
           const summary = {
-            id: request.id,
-            name: request.name,
-            description: request.description ?? null,
-            enabled: request.enabled,
+            id: request.id, name: request.name,
+            description: request.description ?? null, enabled: request.enabled,
             triggers: [{ kind: "workflow_dispatch", label: "手动运行", filters: {} }],
-            jobs: [{ id: "main", name: null, steps: request.steps }],
-            step_count: request.steps.length,
+            machine: { start_at: stateId, states: [{
+              id: stateId, state_type: "task", comment: firstStep.name ?? null,
+              resource: firstStep.uses, arguments: firstStep.inputs, end: true,
+              }],
+            }, state_count: 1, task_count: 1,
           };
-          builtDraft = {
-            raw_yaml: `name: ${request.name}\non:\n  workflow_dispatch:\njobs:\n  main:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: noteaura/store/sync-now@v1\n`,
-            summary,
-            nodes: [],
-            diagnostics: [],
-          };
+          builtDraft = { raw_yaml: `Comment: ${request.name}\nQueryLanguage: JSONata\nStartAt: ${stateId}\nStates:\n  ${stateId}:\n    Type: Task\n    Resource: ${firstStep.uses}\n    End: true\n`,
+            summary, nodes: [], diagnostics: [] };
           return builtDraft;
         }
         if (command === "flow_save") {
@@ -233,7 +232,7 @@ async function installTauriHarness(page: Page) {
                 run_id: "run-e2e",
                 flow_id: savedFlow.summary.id,
                 job_id: "main",
-                node_id: "main-1",
+                node_id: "sync-now",
                 uses: "noteaura/store/sync-now@v1",
                 status: "succeeded",
                 message: "同步完成",
@@ -369,7 +368,7 @@ test("creates and runs a beginner Flow", async ({ page, tauri }) => {
   await expect(page.getByRole("heading", { name: "同步笔记数据" })).toBeVisible();
   await expect(page.getByRole("tabpanel", { name: "图" })).toBeVisible();
   await expect(page.getByRole("region", { name: "工作流图" })).toBeVisible();
-  await expect(page.getByRole("group", { name: "步骤 1 同步数据中心" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "动作 同步数据中心" })).toBeVisible();
   const triggerNode = page.getByRole("group", { name: "触发 手动运行" });
   const triggerOffset = await triggerNode.evaluate((element) => {
     const node = element.getBoundingClientRect();
@@ -386,7 +385,7 @@ test("creates and runs a beginner Flow", async ({ page, tauri }) => {
   await expect(page.getByRole("button", { name: "适应视图" })).toBeVisible();
 
   await page.getByRole("tab", { name: "YAML" }).click();
-  await expect(page.getByRole("tabpanel", { name: "YAML" })).toContainText("name: 同步笔记数据");
+  await expect(page.getByRole("tabpanel", { name: "YAML" })).toContainText("Comment: 同步笔记数据");
   await expect(page.getByRole("tabpanel", { name: "YAML" })).toContainText("noteaura/store/sync-now@v1");
   await page.getByRole("tab", { name: "图" }).click();
 
@@ -398,7 +397,7 @@ test("creates and runs a beginner Flow", async ({ page, tauri }) => {
   await page.getByRole("button", { name: "打开任务流" }).click();
   const focusPanel = page.getByRole("complementary", { name: "焦点属性" });
   await expect(focusPanel).toContainText("成功");
-  await page.getByRole("group", { name: "步骤 1 同步数据中心" }).click();
+  await page.getByRole("group", { name: "动作 同步数据中心" }).click();
   await expect(focusPanel).toContainText("节点属性");
   await expect(focusPanel).toContainText("noteaura/store/sync-now@v1");
   await expect(focusPanel).toContainText("最近状态成功");
@@ -409,8 +408,9 @@ test("creates and runs a beginner Flow", async ({ page, tauri }) => {
   expect(await tauri.callsFor("flow_build_draft")).toHaveLength(1);
   const [saveCall] = await tauri.callsFor("flow_save");
   const saveRequest = saveCall.args.request as Record<string, unknown>;
-  expect(saveRequest.workflow).toContain("runs-on: ubuntu-latest");
-  for (const field of ["\ngn:", "\ngt:", "timezone:"]) expect(saveRequest.workflow).not.toContain(field);
+  expect(saveRequest.workflow).toContain("QueryLanguage: JSONata");
+  expect(saveRequest.workflow).toContain("Resource: noteaura/store/sync-now@v1");
+  for (const field of ["\non:", "\njobs:", "runs-on:", "timezone:"]) expect(saveRequest.workflow).not.toContain(field);
   expect(saveRequest).toEqual(expect.objectContaining({ enabled: true, description: null,
     trigger: { kind: "workflow_dispatch", filters: {} },
   }));
@@ -429,7 +429,7 @@ test("keeps the editable Flow canvas and inspector within stable page bounds", a
   const flowRegion = page.getByRole("region", { name: "流程" });
   const canvas = page.getByRole("region", { name: "工作流画布" });
   const inspector = page.getByRole("complementary", { name: "焦点属性" });
-  const currentStep = page.getByRole("group", { name: "编辑步骤 10" });
+  const currentStep = page.getByRole("group", { name: "编辑动作 10" });
   await expect(flowRegion).toBeVisible();
   await expect(canvas).toBeVisible();
   await expect(inspector).toContainText("节点设置 · 步骤 10");

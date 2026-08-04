@@ -16,8 +16,9 @@ function summary(triggerKind = "workflow_dispatch"): FlowSummary {
     name: "Publish",
     enabled: true,
     triggers: [{ kind: triggerKind, label: triggerKind }],
-    jobs: [],
-    step_count: 0,
+    machine: { start_at: "done", states: [{ id: "done", state_type: "succeed" }] },
+    state_count: 1,
+    task_count: 0,
   };
 }
 

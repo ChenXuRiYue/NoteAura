@@ -60,30 +60,22 @@ pub(super) fn test_node_registry() -> FlowNodeRegistry {
 }
 
 pub(super) const VALID_WORKFLOW: &str = r#"
-name: 每日晚间备份
-
-gn:
-  id: flow.daily_evening_backup
-  enabled: false
-  description: 每天 18:00 检查当前仓库
-
-on:
-  schedule:
-    - cron: "0 18 * * *"
-      timezone: Asia/Shanghai
-  workflow_dispatch:
-
-permissions:
-  git: [status, commit, push]
-  store: [read]
-  network: true
-
-jobs:
-  backup:
-    runs-on: noteaura-local
-    steps:
-      - id: commit
-        uses: noteaura/git/commit-all@v1
-      - id: push
-        uses: noteaura/git/push@v1
+Comment: 每日晚间备份
+QueryLanguage: JSONata
+StartAt: 检查
+States:
+  检查:
+    Type: Task
+    Resource: noteaura/files/assert-exists@v1
+    Arguments:
+      path: /tmp
+    Next: 推送
+  推送:
+    Type: Task
+    Resource: noteaura/git/push@v1
+    Arguments:
+      repo: /tmp/repo
+      remote: origin
+      branch: main
+    End: true
 "#;

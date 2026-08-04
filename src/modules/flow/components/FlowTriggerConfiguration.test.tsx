@@ -29,8 +29,6 @@ function TriggerHarness() {
     folder: "未分类",
     triggerKind: "workflow_dispatch",
     triggerFilters: {},
-    jobId: "main",
-    jobName: null,
     steps: [{ key: "step-1", id: null, name: null, uses: "example/action@v1", inputs: {} }],
   });
   return (

@@ -62,14 +62,14 @@ describe("Flow Tauri command contracts", () => {
       name: "发布",
       enabled: true,
       trigger: { kind: "workflow_dispatch", filters: {} },
-      job_id: "main",
       steps: [{ uses: "noteaura/store/sync-now@v1", inputs: {} }],
     };
-    await flowApi.validate("name: test");
-    await flowApi.check("name: test");
+    const workflow = "Comment: test\nQueryLanguage: JSONata\nStartAt: Done\nStates:\n  Done:\n    Type: Succeed\n";
+    await flowApi.validate(workflow);
+    await flowApi.check(workflow);
     await flowApi.checkSaved("flow.publish");
     await flowApi.buildDraft(request);
-    await flowApi.save("name: test", "手动", {
+    await flowApi.save(workflow, "手动", {
       id: request.id,
       enabled: request.enabled,
       description: "发布笔记",
@@ -78,12 +78,12 @@ describe("Flow Tauri command contracts", () => {
     await flowApi.run("flow.publish");
 
     expect(mockedInvoke.mock.calls).toEqual([
-      ["flow_validate", { workflow: "name: test" }],
-      ["flow_check", { workflow: "name: test" }],
+      ["flow_validate", { workflow }],
+      ["flow_check", { workflow }],
       ["flow_check_saved", { id: "flow.publish" }],
       ["flow_build_draft", { request }],
       ["flow_save", { request: {
-        workflow: "name: test",
+        workflow,
         folder: "手动",
         id: "flow.publish",
         enabled: true,

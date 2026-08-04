@@ -91,14 +91,14 @@ fn flow_run_locked(
         data.run_journal().clone()
     };
     let mut observer = RunJournalObserver::new(&journal);
-    let mut executor = AppFlowActionExecutor::new(state, plugin_bindings);
+    let executor = AppFlowActionExecutor::new(state, plugin_bindings);
     let report = na_flow::run_flow_with_executor_for_run_id_and_observer(
         &record,
         request,
         run_id,
         &registry,
         workspace,
-        &mut executor,
+        &executor,
         &mut observer,
     );
     let lifecycle_error = observer.take_error();

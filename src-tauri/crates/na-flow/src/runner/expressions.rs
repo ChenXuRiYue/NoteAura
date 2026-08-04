@@ -1,159 +1,79 @@
 use std::collections::BTreeMap;
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 
+use super::condition::{coerce_string, evaluate_expression, ExpressionContext};
 use super::FlowExecutionContext;
-use crate::{FlowError, Result};
+use crate::Result;
 
-pub(super) fn render_inputs(
-    inputs: &BTreeMap<String, String>,
-    context: &FlowExecutionContext,
+pub(super) fn render_arguments(
+    arguments: &BTreeMap<String, Value>,
+    execution: &FlowExecutionContext,
+    input: &Value,
+    result: &Value,
+    state_name: &str,
+    retry_count: u32,
 ) -> Result<BTreeMap<String, String>> {
-    inputs
+    let context = ExpressionContext {
+        execution,
+        input,
+        result,
+        state_name,
+        retry_count,
+    };
+    arguments
         .iter()
-        .map(|(key, value)| render_value(value, context).map(|rendered| (key.clone(), rendered)))
+        .map(|(key, value)| {
+            render_template(value, &context).map(|value| (key.clone(), coerce_string(&value)))
+        })
         .collect()
 }
 
-fn render_value(value: &str, context: &FlowExecutionContext) -> Result<String> {
-    let mut rendered = String::new();
-    let mut rest = value;
-    while let Some(start) = rest.find("${{") {
-        rendered.push_str(&rest[..start]);
-        let after_start = &rest[start + 3..];
-        let Some(end) = after_start.find("}}") else {
-            return Err(FlowError::Validation(format!(
-                "表达式缺少闭合 }}}}: {value}"
-            )));
-        };
-        let expression = after_start[..end].trim();
-        rendered.push_str(&resolve_expression(expression, context)?);
-        rest = &after_start[end + 2..];
-    }
-    rendered.push_str(rest);
-    Ok(rendered)
-}
-
-fn resolve_expression(expression: &str, context: &FlowExecutionContext) -> Result<String> {
-    let value = match expression {
-        "gn.now" | "gt.now" => Value::String(context.now.clone()),
-        "gn.workspace.active_repo" | "gt.workspace.active_repo" | "github.workspace" => {
-            get_path(&context.workspace, &["active_repo"])
-                .cloned()
-                .unwrap_or(Value::Null)
-        }
-        "gn.workspace.active_branch" | "gt.workspace.active_branch" | "github.ref_name" => {
-            get_path(&context.workspace, &["active_branch"])
-                .cloned()
-                .unwrap_or(Value::Null)
-        }
-        _ if expression.starts_with("github.event.client_payload.") => resolve_path_expression(
-            expression,
-            "github.event.client_payload",
-            event_payload(&context.event),
-        )?,
-        _ if expression.starts_with("github.event.") => {
-            resolve_path_expression(expression, "github.event", event_payload(&context.event))?
-        }
-        _ if expression.starts_with("event.") => {
-            resolve_path_expression(expression, "event", &context.event)?
-        }
-        _ if expression.starts_with("inputs.") => {
-            resolve_path_expression(expression, "inputs", &context.inputs)?
-        }
-        _ if expression.starts_with("steps.") => {
-            resolve_path_expression(expression, "steps", &context_steps(context))?
-        }
-        _ => {
-            return Err(FlowError::Validation(format!(
-                "不支持的表达式: ${{{{ {expression} }}}}"
-            )))
-        }
+pub(super) fn render_output(
+    output: Option<&Value>,
+    execution: &FlowExecutionContext,
+    input: &Value,
+    result: &Value,
+    state_name: &str,
+) -> Result<Value> {
+    let Some(output) = output else {
+        return Ok(result.clone());
     };
-    value_to_string(&value).ok_or_else(|| {
-        FlowError::Validation(format!("表达式没有可渲染值: ${{{{ {expression} }}}}"))
-    })
+    render_template(
+        output,
+        &ExpressionContext {
+            execution,
+            input,
+            result,
+            state_name,
+            retry_count: 0,
+        },
+    )
 }
 
-fn event_payload(event: &Value) -> &Value {
-    event.get("data").unwrap_or(event)
-}
-
-fn resolve_path_expression(expression: &str, root: &str, value: &Value) -> Result<Value> {
-    let path = expression
-        .strip_prefix(root)
-        .and_then(|rest| rest.strip_prefix('.'))
-        .ok_or_else(|| FlowError::Validation(format!("表达式路径无效: {expression}")))?;
-    let parts = path.split('.').collect::<Vec<_>>();
-    get_path(value, &parts)
-        .cloned()
-        .ok_or_else(|| FlowError::Validation(format!("表达式引用不存在: ${{{{ {expression} }}}}")))
-}
-
-fn get_path<'a>(value: &'a Value, parts: &[&str]) -> Option<&'a Value> {
-    parts.iter().try_fold(value, |current, part| {
-        if part.is_empty() {
-            return None;
-        }
-        match current {
-            Value::Object(map) => map.get(*part),
-            _ => None,
-        }
-    })
-}
-
-fn value_to_string(value: &Value) -> Option<String> {
+pub(super) fn render_template(value: &Value, context: &ExpressionContext<'_>) -> Result<Value> {
     match value {
-        Value::Null => None,
-        Value::String(value) => Some(value.clone()),
-        Value::Bool(value) => Some(value.to_string()),
-        Value::Number(value) => Some(value.to_string()),
-        Value::Array(_) | Value::Object(_) => Some(value.to_string()),
+        Value::String(source)
+            if source.trim_start().starts_with("{%") && source.trim_end().ends_with("%}") =>
+        {
+            evaluate_expression(source, context)
+        }
+        Value::Array(items) => items
+            .iter()
+            .map(|item| render_template(item, context))
+            .collect::<Result<Vec<_>>>()
+            .map(Value::Array),
+        Value::Object(object) => object
+            .iter()
+            .map(|(key, item)| render_template(item, context).map(|item| (key.clone(), item)))
+            .collect::<Result<Map<_, _>>>()
+            .map(Value::Object),
+        _ => Ok(value.clone()),
     }
-}
-
-fn context_steps(context: &FlowExecutionContext) -> Value {
-    context
-        .workspace
-        .get("__flow")
-        .and_then(|value| value.get("steps"))
-        .cloned()
-        .unwrap_or_else(|| Value::Object(Map::new()))
-}
-
-pub(super) fn insert_step_outputs(
-    context: &mut FlowExecutionContext,
-    step_id: &str,
-    outputs: &Value,
-) {
-    let workspace = context
-        .workspace
-        .as_object_mut()
-        .expect("workspace is normalized object");
-    let flow = workspace
-        .entry("__flow")
-        .or_insert_with(|| json!({ "steps": {} }));
-    if !flow.is_object() {
-        *flow = json!({ "steps": {} });
-    }
-    let flow_object = flow.as_object_mut().expect("flow is object");
-    let steps = flow_object
-        .entry("steps")
-        .or_insert_with(|| Value::Object(Map::new()));
-    if !steps.is_object() {
-        *steps = Value::Object(Map::new());
-    }
-    let steps_object = steps.as_object_mut().expect("steps is object");
-    steps_object.insert(
-        step_id.to_string(),
-        json!({
-            "outputs": outputs,
-        }),
-    );
 }
 
 pub(super) fn manual_event(flow_id: &str) -> Value {
-    json!({
+    serde_json::json!({
         "id": "evt_manual",
         "type": "workflow_dispatch",
         "source": "noteaura://ui",

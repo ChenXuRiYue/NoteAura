@@ -1,6 +1,6 @@
 mod validation;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -38,10 +38,6 @@ pub struct FlowBuildRequest {
     #[serde(default = "default_enabled")]
     pub enabled: bool,
     pub trigger: FlowBuildTriggerRequest,
-    #[serde(default = "default_job_id")]
-    pub job_id: String,
-    #[serde(default)]
-    pub job_name: Option<String>,
     pub steps: Vec<FlowBuildStepRequest>,
 }
 
@@ -61,7 +57,7 @@ pub struct FlowDiagnostic {
     pub message: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct FlowBuildDraft {
     pub raw_yaml: String,
     pub summary: FlowSummary,
@@ -70,13 +66,10 @@ pub struct FlowBuildDraft {
 }
 
 pub fn build_flow_draft(
-    mut request: FlowBuildRequest,
+    request: FlowBuildRequest,
     event_definitions: &[EventDefinition],
     registry: &FlowNodeRegistry,
 ) -> Result<FlowBuildDraft> {
-    if request.trigger.kind == "schedule" {
-        request.trigger.filters.remove("timezone");
-    }
     let raw_yaml = render_flow_yaml(&request);
     let mut summary = parse_workflow(&raw_yaml)?;
     summary.id = request.id.clone();
@@ -115,147 +108,58 @@ pub fn build_flow_draft_from_yaml(
 }
 
 fn render_flow_yaml(request: &FlowBuildRequest) -> String {
-    let mut yaml = String::new();
-    push_kv(&mut yaml, 0, "name", &request.name);
-    yaml.push('\n');
-    yaml.push_str("on:\n");
-    let job_condition = render_trigger(&mut yaml, &request.trigger);
-    yaml.push('\n');
-    yaml.push_str("jobs:\n");
-    let job_id = normalize_identifier(&request.job_id, "flow");
-    yaml.push_str(&format!("  {job_id}:\n"));
-    if let Some(job_name) = request.job_name.as_deref().filter(|item| !item.is_empty()) {
-        push_kv(&mut yaml, 4, "name", job_name);
-    }
-    if let Some(condition) = job_condition {
-        push_kv(&mut yaml, 4, "if", &condition);
-    }
-    yaml.push_str("    runs-on: ubuntu-latest\n");
-    yaml.push_str("    steps:\n");
-    for (index, step) in request.steps.iter().enumerate() {
-        let id = step
-            .id
-            .as_deref()
-            .filter(|item| !item.is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| default_step_id(&step.uses, index));
-        yaml.push_str(&format!(
-            "      - id: {}\n",
-            normalize_identifier(&id, "step")
-        ));
-        if let Some(name) = step.name.as_deref().filter(|item| !item.is_empty()) {
-            push_kv(&mut yaml, 8, "name", name);
-        }
-        push_kv(&mut yaml, 8, "uses", &step.uses);
-        if !step.inputs.is_empty() {
-            yaml.push_str("        with:\n");
-            for (key, value) in &step.inputs {
-                push_kv(&mut yaml, 10, key, value);
+    let mut used_ids = BTreeSet::new();
+    let step_ids = request
+        .steps
+        .iter()
+        .enumerate()
+        .map(|(index, step)| {
+            let candidate = step
+                .id
+                .as_deref()
+                .filter(|item| !item.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| default_step_id(&step.uses, index));
+            let base = normalize_identifier(&candidate, "step");
+            let mut id = base.clone();
+            let mut suffix = 2;
+            while !used_ids.insert(id.clone()) {
+                id = format!("{base}-{suffix}");
+                suffix += 1;
             }
+            id
+        })
+        .collect::<Vec<_>>();
+    let mut yaml = String::new();
+    push_kv(&mut yaml, 0, "Comment", &request.name);
+    yaml.push_str("QueryLanguage: JSONata\n");
+    if let Some(first) = step_ids.first() {
+        push_kv(&mut yaml, 0, "StartAt", first);
+    } else {
+        yaml.push_str("StartAt: missing-step\n");
+    }
+    yaml.push_str("States:\n");
+    for (index, step) in request.steps.iter().enumerate() {
+        let id = &step_ids[index];
+        yaml.push_str(&format!("  {}:\n", quote_yaml_key(id)));
+        yaml.push_str("    Type: Task\n");
+        if let Some(name) = step.name.as_deref().filter(|item| !item.is_empty()) {
+            push_kv(&mut yaml, 4, "Comment", name);
+        }
+        push_kv(&mut yaml, 4, "Resource", &step.uses);
+        if !step.inputs.is_empty() {
+            yaml.push_str("    Arguments:\n");
+            for (key, value) in &step.inputs {
+                push_kv(&mut yaml, 6, key, value);
+            }
+        }
+        if let Some(next) = step_ids.get(index + 1) {
+            push_kv(&mut yaml, 4, "Next", next);
+        } else {
+            yaml.push_str("    End: true\n");
         }
     }
     yaml
-}
-
-fn render_trigger(yaml: &mut String, trigger: &FlowBuildTriggerRequest) -> Option<String> {
-    if trigger.kind == "schedule" {
-        yaml.push_str("  schedule:\n");
-        for cron in trigger.filters.get("cron").into_iter().flatten() {
-            yaml.push_str(&format!(
-                "    - cron: \"{}\"\n",
-                cron.replace('\\', "\\\\").replace('"', "\\\"")
-            ));
-        }
-        return None;
-    }
-    if !is_github_trigger(&trigger.kind) {
-        yaml.push_str("  repository_dispatch:\n");
-        yaml.push_str("    types:\n");
-        yaml.push_str(&format!("      - {}\n", quote_yaml_scalar(&trigger.kind)));
-        return repository_dispatch_condition(&trigger.filters);
-    }
-    yaml.push_str(&format!("  {}:\n", trigger.kind));
-    for (filter, values) in &trigger.filters {
-        if values.is_empty() {
-            continue;
-        }
-        if values.len() == 1 {
-            push_kv(yaml, 4, filter, &values[0]);
-        } else {
-            yaml.push_str(&format!("    {filter}:\n"));
-            for value in values {
-                yaml.push_str(&format!("      - {}\n", quote_yaml_scalar(value)));
-            }
-        }
-    }
-    None
-}
-
-fn is_github_trigger(kind: &str) -> bool {
-    matches!(
-        kind,
-        "branch_protection_rule"
-            | "check_run"
-            | "check_suite"
-            | "create"
-            | "delete"
-            | "deployment"
-            | "deployment_status"
-            | "discussion"
-            | "discussion_comment"
-            | "fork"
-            | "gollum"
-            | "issue_comment"
-            | "issues"
-            | "label"
-            | "merge_group"
-            | "milestone"
-            | "page_build"
-            | "project"
-            | "project_card"
-            | "project_column"
-            | "public"
-            | "pull_request"
-            | "pull_request_review"
-            | "pull_request_review_comment"
-            | "pull_request_target"
-            | "push"
-            | "registry_package"
-            | "release"
-            | "repository_dispatch"
-            | "schedule"
-            | "status"
-            | "watch"
-            | "workflow_call"
-            | "workflow_dispatch"
-            | "workflow_run"
-    )
-}
-
-fn repository_dispatch_condition(filters: &BTreeMap<String, Vec<String>>) -> Option<String> {
-    let conditions = filters
-        .iter()
-        .filter(|(_, values)| !values.is_empty())
-        .map(|(key, values)| {
-            let json = serde_json::to_string(values)
-                .unwrap_or_else(|_| "[]".to_string())
-                .replace('\'', "''");
-            let payload_field = repository_dispatch_payload_field(key);
-            format!("contains(fromJSON('{json}'), github.event.client_payload.{payload_field})")
-        })
-        .collect::<Vec<_>>();
-    (!conditions.is_empty()).then(|| format!("${{{{ {} }}}}", conditions.join(" && ")))
-}
-
-fn repository_dispatch_payload_field(filter: &str) -> &str {
-    match filter {
-        "branches" => "branch",
-        "repositories" => "repo",
-        "paths" => "path",
-        "keys" => "key",
-        "types" => "type",
-        _ => filter,
-    }
 }
 
 fn push_kv(yaml: &mut String, indent: usize, key: &str, value: &str) {
@@ -268,13 +172,17 @@ fn push_kv(yaml: &mut String, indent: usize, key: &str, value: &str) {
 }
 
 fn quote_yaml_scalar(value: &str) -> String {
-    if value.is_empty() {
-        return "\"\"".to_string();
-    }
-    if value.contains("${{") || value.contains(':') || value.contains('#') || value.contains('"') {
-        format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
-    } else {
+    serde_json::to_string(value).expect("serializing a string cannot fail")
+}
+
+fn quote_yaml_key(value: &str) -> String {
+    if value
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'))
+    {
         value.to_string()
+    } else {
+        format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
     }
 }
 
@@ -291,7 +199,7 @@ fn normalize_identifier(value: &str, fallback: &str) -> String {
     let mut normalized = value
         .chars()
         .map(|ch| {
-            if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+            if ch.is_alphanumeric() || ch == '_' || ch == '-' {
                 ch
             } else {
                 '-'
@@ -303,7 +211,7 @@ fn normalize_identifier(value: &str, fallback: &str) -> String {
     if normalized
         .chars()
         .next()
-        .is_some_and(|first| !first.is_ascii_alphabetic() && first != '_')
+        .is_some_and(|first| !first.is_alphabetic() && first != '_')
     {
         normalized.insert(0, '_');
     }
@@ -316,10 +224,6 @@ fn normalize_identifier(value: &str, fallback: &str) -> String {
 
 fn default_enabled() -> bool {
     false
-}
-
-fn default_job_id() -> String {
-    "flow".to_string()
 }
 
 impl From<FlowBuildDraft> for serde_json::Value {

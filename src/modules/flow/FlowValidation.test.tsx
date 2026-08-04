@@ -37,7 +37,7 @@ const definition: FlowNodeDefinition = {
 
 function record(enabled = true): FlowRecord {
   return {
-    raw_yaml: "name: 检查仓库",
+    raw_yaml: "Comment: 检查仓库\nQueryLanguage: JSONata\nStartAt: check\nStates:\n  check:\n    Type: Task\n    Resource: noteaura/files/assert-exists@v1\n    Arguments:\n      path: /tmp/notes\n    End: true\n",
     enabled,
     folder: "未分类",
     created_at: "2026-07-31T00:00:00Z",
@@ -47,11 +47,12 @@ function record(enabled = true): FlowRecord {
       name: "检查仓库",
       enabled,
       triggers: [{ kind: "workflow_dispatch", label: "workflow_dispatch", filters: {} }],
-      jobs: [{
-        id: "main",
-        steps: [{ id: "check", uses: definition.uses, inputs: { path: "/tmp/notes" } }],
-      }],
-      step_count: 1,
+      machine: {
+        start_at: "check",
+        states: [{ id: "check", state_type: "task", resource: definition.uses, arguments: { path: "/tmp/notes" }, end: true }],
+      },
+      state_count: 1,
+      task_count: 1,
     },
   };
 }
@@ -79,7 +80,7 @@ beforeEach(() => {
   vi.mocked(flowApi.runResult).mockResolvedValue(null);
 });
 
-describe("Flow validation and repair", () => {
+describe("Flow validation", () => {
   it("blocks a paused flow until it is enabled", async () => {
     const user = userEvent.setup();
     const paused = record(false);
@@ -98,19 +99,19 @@ describe("Flow validation and repair", () => {
     expect(screen.getByRole("button", { name: "运行" })).toBeEnabled();
   });
 
-  it("blocks invalid flows and opens legacy actions in the form repair path", async () => {
+  it("blocks invalid flows without silently migrating unknown actions", async () => {
     const user = userEvent.setup();
-    const legacy = record();
-    legacy.summary.jobs[0].steps[0].uses = "gittributary/files/assert-exists@v1";
-    vi.mocked(flowApi.list).mockResolvedValue([listItem(legacy, false)]);
-    vi.mocked(flowApi.get).mockResolvedValue(legacy);
+    const invalid = record();
+    invalid.summary.machine.states[0].resource = "gittributary/files/assert-exists@v1";
+    vi.mocked(flowApi.list).mockResolvedValue([listItem(invalid, false)]);
+    vi.mocked(flowApi.get).mockResolvedValue(invalid);
     vi.mocked(flowApi.checkSaved).mockResolvedValue({
       valid: false,
       diagnostics: [{
         severity: "error",
-        code: "legacy_node",
-        path: "jobs.main.steps[0].uses",
-        message: "节点动作已升级，请替换为 noteaura/files/assert-exists@v1",
+        code: "unknown_node",
+        path: "States.check.Resource",
+        message: "节点动作未登记: gittributary/files/assert-exists@v1",
       }],
     });
 
@@ -119,13 +120,12 @@ describe("Flow validation and repair", () => {
     expect(await screen.findByRole("button", { name: "检查仓库 错误" })).toBeVisible();
     expect(screen.getByTitle("校验失败")).toBeVisible();
     expect(await screen.findByText("需修复 1 个问题")).toBeVisible();
-    expect(screen.getByText("节点动作已升级，请替换为 noteaura/files/assert-exists@v1")).toBeVisible();
+    expect(screen.getByText("节点动作未登记: gittributary/files/assert-exists@v1")).toBeVisible();
     expect(screen.getByRole("button", { name: "运行" })).toBeDisabled();
 
     await user.click(screen.getByRole("button", { name: "编辑" }));
     expect(screen.getByText("编辑模式")).toBeVisible();
     expect(screen.getByRole("region", { name: "工作流画布" })).toBeVisible();
-    expect(screen.getAllByText("校验文件存在").length).toBeGreaterThan(0);
-    expect(screen.queryByText("动作不可用")).not.toBeInTheDocument();
+    expect(screen.getAllByText("动作不可用").length).toBeGreaterThan(0);
   });
 });

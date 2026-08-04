@@ -62,21 +62,7 @@ pub(super) fn inspect_saved_record(
         parsed.id = record.summary.id.clone();
         parsed.enabled = record.enabled;
         parsed.description = record.summary.description.clone();
-        if parsed.triggers.len() == record.summary.triggers.len()
-            && parsed
-                .triggers
-                .iter()
-                .zip(&record.summary.triggers)
-                .all(|(left, right)| left.kind == right.kind)
-        {
-            for (parsed_trigger, saved_trigger) in
-                parsed.triggers.iter_mut().zip(&record.summary.triggers)
-            {
-                if parsed_trigger.filters.is_empty() && !saved_trigger.filters.is_empty() {
-                    parsed_trigger.filters = saved_trigger.filters.clone();
-                }
-            }
-        }
+        parsed.triggers = record.summary.triggers.clone();
         if parsed != &record.summary || parsed.enabled != record.enabled {
             checked.report.diagnostics.push(FlowDiagnostic {
                 severity: FlowDiagnosticSeverity::Error,
@@ -91,8 +77,11 @@ pub(super) fn inspect_saved_record(
 }
 
 pub(super) fn flow_check_error(report: &FlowCheckReport) -> String {
-    let messages = report
-        .diagnostics
+    flow_diagnostics_error(&report.diagnostics)
+}
+
+pub(super) fn flow_diagnostics_error(diagnostics: &[FlowDiagnostic]) -> String {
+    let messages = diagnostics
         .iter()
         .filter(|diagnostic| diagnostic.severity == FlowDiagnosticSeverity::Error)
         .map(|diagnostic| diagnostic.message.as_str())

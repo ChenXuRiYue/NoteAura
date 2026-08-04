@@ -34,9 +34,9 @@ pub struct FlowActionOutcome {
     pub message: Option<String>,
 }
 
-pub trait FlowActionExecutor {
+pub trait FlowActionExecutor: Sync {
     fn execute(
-        &mut self,
+        &self,
         node: &FlowNodeSpec,
         inputs: &BTreeMap<String, String>,
         context: &FlowExecutionContext,
@@ -78,7 +78,7 @@ pub struct FlowLifecycleEvent {
     pub occurred_at: String,
 }
 
-pub trait FlowRunObserver {
+pub trait FlowRunObserver: Send {
     /// 观察行为不能改变 Flow 的业务执行结果；需要上报写入错误的实现应自行记录错误。
     fn observe(&mut self, event: &FlowLifecycleEvent);
 }
@@ -141,7 +141,7 @@ pub struct DryRunActionExecutor;
 
 impl FlowActionExecutor for DryRunActionExecutor {
     fn execute(
-        &mut self,
+        &self,
         node: &FlowNodeSpec,
         inputs: &BTreeMap<String, String>,
         _context: &FlowExecutionContext,

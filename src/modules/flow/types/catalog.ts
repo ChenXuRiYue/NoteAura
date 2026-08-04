@@ -36,11 +36,11 @@ export type FlowNodeSource = {
 export interface FlowNodeSpec {
   id: string;
   name?: string | null;
-  job_id: string;
+  scope_id: string;
   uses: string;
   node_type: string;
   summary: string;
-  inputs: Record<string, string>;
+  inputs: Record<string, unknown>;
   known: boolean;
   owner?: { kind: "core" } | { kind: "plugin"; id: string } | null;
 }

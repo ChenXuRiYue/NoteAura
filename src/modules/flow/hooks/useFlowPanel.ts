@@ -233,8 +233,6 @@ export function useFlowPanel() {
       triggerFilters: triggerKind === "schedule"
         ? { cron: ["0 9 * * *"] }
         : {},
-      jobId: "main",
-      jobName: null,
       steps: [createBlankFormStep(nextStepKey())],
     };
     setSelectedId(null);
@@ -265,7 +263,7 @@ export function useFlowPanel() {
       startEditYaml();
       return;
     }
-    const draft = formDraftFromRecord(selectedRecord, nodeDefinitions);
+    const draft = formDraftFromRecord(selectedRecord);
     setFormDraft(draft);
     setFormBaseline(serializeDraft(draft));
     setEditorError(null);

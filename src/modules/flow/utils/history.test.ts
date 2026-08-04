@@ -38,8 +38,12 @@ const flows: FlowListItem[] = [{
     name: "检查仓库",
     enabled: true,
     triggers: [{ kind: "workflow_dispatch", label: "手动运行" }],
-    jobs: [{ id: "main", steps: [{ id: "check", uses: "noteaura/files/assert-exists@v1" }] }],
-    step_count: 1,
+    machine: {
+      start_at: "check",
+      states: [{ id: "check", state_type: "task", resource: "noteaura/files/assert-exists@v1", end: true }],
+    },
+    state_count: 1,
+    task_count: 1,
   },
 }];
 
@@ -59,5 +63,74 @@ describe("persisted Flow history", () => {
   it("keeps a journal-only run visible after its result is unavailable", () => {
     const report = restorePersistedRun(summary, null, []);
     expect(report).toMatchObject({ flow_name: "flow.check", jobs: [], status: "succeeded" });
+  });
+
+  it("uses execution scope to restore same-named states in different branches", () => {
+    const flow: FlowListItem = {
+      ...flows[0],
+      summary: {
+        ...flows[0].summary,
+        machine: {
+          start_at: "parallel",
+          states: [{
+            id: "parallel",
+            state_type: "parallel",
+            branches: [
+              { start_at: "work", states: [{ id: "work", state_type: "task", resource: "example/first@v1", end: true }] },
+              { start_at: "work", states: [{ id: "work", state_type: "task", resource: "example/second@v1", end: true }] },
+            ],
+            end: true,
+          }],
+        },
+      },
+    };
+    const persisted: SafeFlowRunResult = {
+      ...result,
+      jobs: [{
+        job_id: "main/parallel:branch:1",
+        status: "succeeded",
+        nodes: [{ node_id: "work", status: "succeeded" }],
+      }],
+    };
+
+    const report = restorePersistedRun(summary, persisted, [flow]);
+    expect(report.jobs[0].nodes[0].uses).toBe("example/second@v1");
+  });
+
+  it("restores Map item scopes and falls back for invalid scopes", () => {
+    const flow: FlowListItem = {
+      ...flows[0],
+      summary: {
+        ...flows[0].summary,
+        machine: {
+          start_at: "map",
+          states: [{
+            id: "map",
+            state_type: "map",
+            items: [],
+            item_processor: {
+              start_at: "work",
+              states: [{ id: "work", state_type: "task", resource: "example/map-item@v1", end: true }],
+            },
+            end: true,
+          }],
+        },
+      },
+    };
+    const persisted: SafeFlowRunResult = {
+      ...result,
+      jobs: [
+        { job_id: "main/map:item:2", status: "succeeded", nodes: [{ node_id: "work", status: "succeeded" }] },
+        { job_id: "main/missing:item:0", status: "succeeded", nodes: [{ node_id: "unknown", status: "succeeded" }] },
+        { job_id: "invalid", status: "succeeded", nodes: [{ node_id: "fallback", status: "succeeded" }] },
+      ],
+    };
+
+    const report = restorePersistedRun(summary, persisted, [flow]);
+    expect(report.jobs.map((job) => job.nodes[0].uses)).toEqual([
+      "example/map-item@v1",
+      "unknown",
+      "fallback",
+    ]);
   });
 });

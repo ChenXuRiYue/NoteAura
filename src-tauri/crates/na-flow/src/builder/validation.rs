@@ -1,10 +1,20 @@
-use std::collections::{BTreeMap, BTreeSet};
+mod fields;
+mod topology;
+mod values;
 
-use chrono::Utc;
+use std::collections::BTreeMap;
 
-use crate::{EventDefinition, FlowNodeRegistry, FlowSummary};
+use chrono::{DateTime, Utc};
+
+use crate::{
+    EventDefinition, FlowMachineSummary, FlowNodeRegistry, FlowStateSummary, FlowStateType,
+    FlowSummary,
+};
 
 use super::{FlowDiagnostic, FlowDiagnosticSeverity};
+use fields::validate_supported_fields;
+use topology::{state_targets, validate_reachability};
+use values::{validate_expression, validate_input_type, validate_value_expressions, value_missing};
 
 pub fn validate_flow_summary(
     summary: &FlowSummary,
@@ -13,7 +23,7 @@ pub fn validate_flow_summary(
 ) -> Vec<FlowDiagnostic> {
     let mut diagnostics = Vec::new();
     validate_triggers(summary, event_definitions, &mut diagnostics);
-    validate_jobs(summary, registry, &mut diagnostics);
+    validate_machine(&summary.machine, "States", registry, &mut diagnostics);
     diagnostics
 }
 
@@ -26,36 +36,34 @@ fn validate_triggers(
         .iter()
         .map(|definition| (definition.event_type.as_str(), definition))
         .collect();
-
     for trigger in &summary.triggers {
         if trigger.kind == "schedule" {
             validate_schedule_trigger(trigger, diagnostics);
         }
-        let definition = definitions
-            .get(trigger.kind.as_str())
-            .copied()
-            .or_else(|| trigger_definition_alias(&trigger.kind, &definitions));
-        let Some(definition) = definition else {
-            if is_virtual_trigger(&trigger.kind) {
-                continue;
-            }
+        let definition = definitions.get(trigger.kind.as_str()).copied().or_else(|| {
+            (trigger.kind == "store_changed")
+                .then(|| definitions.get("store.key.changed").copied())
+                .flatten()
+        });
+        if definition.is_none() && !is_virtual_trigger(&trigger.kind) {
             diagnostics.push(diagnostic(
                 FlowDiagnosticSeverity::Error,
                 "unknown_event",
-                format!("on.{}", trigger.kind),
+                format!("trigger.{}", trigger.kind),
                 format!("事件未登记: {}", trigger.kind),
             ));
             continue;
-        };
-
-        for filter in trigger.filters.keys() {
-            if !definition.filters.iter().any(|item| item == filter) {
-                diagnostics.push(diagnostic(
-                    FlowDiagnosticSeverity::Warning,
-                    "unknown_event_filter",
-                    format!("on.{}.{}", trigger.kind, filter),
-                    format!("事件 {} 未声明过滤字段 {}", trigger.kind, filter),
-                ));
+        }
+        if let Some(definition) = definition {
+            for filter in trigger.filters.keys() {
+                if !definition.filters.iter().any(|item| item == filter) {
+                    diagnostics.push(diagnostic(
+                        FlowDiagnosticSeverity::Warning,
+                        "unknown_event_filter",
+                        format!("trigger.{}.{}", trigger.kind, filter),
+                        format!("事件 {} 未声明过滤字段 {}", trigger.kind, filter),
+                    ));
+                }
             }
         }
     }
@@ -70,8 +78,8 @@ fn validate_schedule_trigger(
         diagnostics.push(diagnostic(
             FlowDiagnosticSeverity::Error,
             "missing_schedule_cron",
-            "on.schedule.cron".to_string(),
-            "定时触发缺少 Cron 表达式".to_string(),
+            "trigger.schedule.cron",
+            "定时触发缺少 Cron 表达式",
         ));
         return;
     }
@@ -86,314 +94,320 @@ fn validate_schedule_trigger(
             diagnostics.push(diagnostic(
                 FlowDiagnosticSeverity::Error,
                 "invalid_schedule",
-                "on.schedule".to_string(),
+                "trigger.schedule",
                 error.to_string(),
             ));
         }
     }
 }
 
-fn trigger_definition_alias<'a>(
-    kind: &str,
-    definitions: &'a BTreeMap<&str, &'a EventDefinition>,
-) -> Option<&'a EventDefinition> {
-    match kind {
-        "store_changed" => definitions.get("store.key.changed").copied(),
-        _ => None,
-    }
-}
-
-fn is_virtual_trigger(kind: &str) -> bool {
-    matches!(
-        kind,
-        "branch_protection_rule"
-            | "check_run"
-            | "check_suite"
-            | "create"
-            | "delete"
-            | "deployment"
-            | "deployment_status"
-            | "discussion"
-            | "discussion_comment"
-            | "file_watch"
-            | "fork"
-            | "gollum"
-            | "issue_comment"
-            | "issues"
-            | "label"
-            | "merge_group"
-            | "milestone"
-            | "page_build"
-            | "project"
-            | "project_card"
-            | "project_column"
-            | "public"
-            | "pull_request"
-            | "pull_request_review"
-            | "pull_request_review_comment"
-            | "pull_request_target"
-            | "push"
-            | "registry_package"
-            | "release"
-            | "repository_dispatch"
-            | "schedule"
-            | "status"
-            | "watch"
-            | "workflow_call"
-            | "workflow_dispatch"
-            | "workflow_run"
-    )
-}
-
-fn validate_jobs(
-    summary: &FlowSummary,
+fn validate_machine(
+    machine: &FlowMachineSummary,
+    path: &str,
     registry: &FlowNodeRegistry,
     diagnostics: &mut Vec<FlowDiagnostic>,
 ) {
-    for job in &summary.jobs {
-        let mut seen_ids = BTreeSet::new();
-        let mut prior_outputs = BTreeMap::<String, BTreeSet<String>>::new();
+    let states = machine
+        .states
+        .iter()
+        .map(|state| (state.id.as_str(), state))
+        .collect::<BTreeMap<_, _>>();
+    if !states.contains_key(machine.start_at.as_str()) {
+        diagnostics.push(diagnostic(
+            FlowDiagnosticSeverity::Error,
+            "unknown_start_state",
+            format!("{path}.StartAt"),
+            format!("StartAt 指向不存在的状态: {}", machine.start_at),
+        ));
+    }
 
-        for (step_index, step) in job.steps.iter().enumerate() {
-            let fallback_id = format!("{}-{}", job.id, step_index + 1);
-            let step_id = step.id.as_deref().unwrap_or(&fallback_id);
-            let step_path = format!("jobs.{}.steps[{}]", job.id, step_index);
-
-            if !seen_ids.insert(step_id.to_string()) {
+    for state in &machine.states {
+        let state_path = format!("{path}.{}", state.id);
+        validate_state(state, &state_path, registry, diagnostics);
+        for target in state_targets(state) {
+            if !states.contains_key(target) {
                 diagnostics.push(diagnostic(
                     FlowDiagnosticSeverity::Error,
-                    "duplicate_step_id",
-                    format!("{step_path}.id"),
-                    format!("同一 job 内 step id 重复: {step_id}"),
+                    "unknown_transition_target",
+                    state_path.clone(),
+                    format!("状态 {} 指向不存在的状态: {target}", state.id),
                 ));
             }
+        }
+        for (index, branch) in state.branches.iter().enumerate() {
+            validate_machine(
+                branch,
+                &format!("{state_path}.Branches[{index}].States"),
+                registry,
+                diagnostics,
+            );
+        }
+        if let Some(processor) = &state.item_processor {
+            validate_machine(
+                processor,
+                &format!("{state_path}.ItemProcessor.States"),
+                registry,
+                diagnostics,
+            );
+        }
+    }
 
-            let Some(definition) = registry.get(&step.uses) else {
-                let replacement = legacy_node_replacement(&step.uses, registry);
-                diagnostics.push(diagnostic(
-                    FlowDiagnosticSeverity::Error,
-                    if replacement.is_some() {
-                        "legacy_node"
-                    } else {
-                        "unknown_node"
-                    },
-                    format!("{step_path}.uses"),
-                    replacement.map_or_else(
-                        || format!("节点动作未登记: {}", step.uses),
-                        |uses| format!("节点动作已升级，请替换为 {uses}"),
-                    ),
-                ));
-                continue;
-            };
+    validate_reachability(machine, path, diagnostics);
+}
 
-            for (input, input_type) in &definition.inputs_schema {
-                if !input_type.ends_with('?')
-                    && step
-                        .inputs
-                        .get(input)
-                        .is_none_or(|value| value.trim().is_empty())
-                {
-                    diagnostics.push(diagnostic(
-                        FlowDiagnosticSeverity::Error,
-                        "missing_input",
-                        format!("{step_path}.with.{input}"),
-                        format!("节点 {} 缺少输入 {}", step.uses, input),
-                    ));
-                }
-            }
-
-            for (input, value) in &step.inputs {
-                if let Some(input_type) = definition.inputs_schema.get(input) {
-                    validate_input_type(
-                        &step.uses,
-                        input,
-                        input_type,
-                        value,
-                        diagnostics,
-                        format!("{step_path}.with.{input}"),
-                    );
-                } else {
-                    diagnostics.push(diagnostic(
-                        FlowDiagnosticSeverity::Warning,
-                        "unknown_input",
-                        format!("{step_path}.with.{input}"),
-                        format!("节点 {} 未声明输入 {}", step.uses, input),
-                    ));
-                }
-                validate_step_references(
-                    value,
-                    &prior_outputs,
+fn validate_state(
+    state: &FlowStateSummary,
+    path: &str,
+    registry: &FlowNodeRegistry,
+    diagnostics: &mut Vec<FlowDiagnostic>,
+) {
+    validate_supported_fields(state, path, diagnostics);
+    match state.state_type {
+        FlowStateType::Task => validate_task(state, path, registry, diagnostics),
+        FlowStateType::Choice => {
+            if state.choices.is_empty() {
+                error(
                     diagnostics,
-                    format!("{step_path}.with.{input}"),
+                    "missing_choice",
+                    path,
+                    "Choice 至少需要一个 Choices 分支",
                 );
             }
+            if state.default.is_none() {
+                error(
+                    diagnostics,
+                    "missing_choice_default",
+                    path,
+                    "Choice 必须提供 Default 分支",
+                );
+            }
+            if state.next.is_some() || state.end {
+                error(
+                    diagnostics,
+                    "invalid_choice_transition",
+                    path,
+                    "Choice 不能声明 Next 或 End",
+                );
+            }
+            for (index, choice) in state.choices.iter().enumerate() {
+                validate_expression(
+                    &choice.condition,
+                    &format!("{path}.Choices[{index}].Condition"),
+                    diagnostics,
+                );
+            }
+        }
+        FlowStateType::Parallel => {
+            if state.branches.is_empty() {
+                error(
+                    diagnostics,
+                    "missing_parallel_branches",
+                    path,
+                    "Parallel 至少需要一个 Branches 分支",
+                );
+            }
+            validate_normal_transition(state, path, diagnostics);
+        }
+        FlowStateType::Map => {
+            if state.item_processor.is_none() {
+                error(
+                    diagnostics,
+                    "missing_item_processor",
+                    path,
+                    "Map 缺少 ItemProcessor",
+                );
+            }
+            if state.items.is_none() {
+                error(diagnostics, "missing_map_items", path, "Map 缺少 Items");
+            }
+            if state.max_concurrency.is_some_and(|value| value > 32) {
+                error(
+                    diagnostics,
+                    "map_concurrency_too_high",
+                    path,
+                    "Map 的 MaxConcurrency 不能超过 32",
+                );
+            }
+            if let Some(items) = &state.items {
+                validate_value_expressions(items, &format!("{path}.Items"), diagnostics);
+            }
+            validate_normal_transition(state, path, diagnostics);
+        }
+        FlowStateType::Pass => {
+            validate_normal_transition(state, path, diagnostics);
+            if let Some(output) = &state.output {
+                validate_value_expressions(output, &format!("{path}.Output"), diagnostics);
+            }
+        }
+        FlowStateType::Wait => {
+            if state.seconds.is_some() == state.timestamp.is_some() {
+                error(
+                    diagnostics,
+                    "invalid_wait_time",
+                    path,
+                    "Wait 必须且只能声明 Seconds 或 Timestamp",
+                );
+            }
+            if state.seconds.is_some_and(|seconds| seconds > 86_400) {
+                error(
+                    diagnostics,
+                    "wait_too_long",
+                    path,
+                    "单次 Wait 不能超过 86400 秒",
+                );
+            }
+            if let Some(timestamp) = &state.timestamp {
+                match DateTime::parse_from_rfc3339(timestamp) {
+                    Ok(target) => {
+                        let wait = target.with_timezone(&Utc).signed_duration_since(Utc::now());
+                        if wait > chrono::Duration::seconds(86_400) {
+                            error(
+                                diagnostics,
+                                "wait_too_long",
+                                path,
+                                "单次 Wait 不能超过 86400 秒",
+                            );
+                        }
+                    }
+                    Err(_) => error(
+                        diagnostics,
+                        "invalid_wait_timestamp",
+                        &format!("{path}.Timestamp"),
+                        "Wait 的 Timestamp 必须是 RFC3339 时间",
+                    ),
+                }
+            }
+            validate_normal_transition(state, path, diagnostics);
+        }
+        FlowStateType::Succeed | FlowStateType::Fail => {
+            if state.next.is_some() || state.end {
+                error(
+                    diagnostics,
+                    "terminal_has_transition",
+                    path,
+                    "终止状态不能声明 Next 或 End",
+                );
+            }
+        }
+    }
 
-            prior_outputs.insert(
-                step_id.to_string(),
-                definition.outputs_schema.keys().cloned().collect(),
+    if !matches!(
+        state.state_type,
+        FlowStateType::Task | FlowStateType::Parallel | FlowStateType::Map
+    ) && (!state.retry.is_empty() || !state.catch.is_empty())
+    {
+        error(
+            diagnostics,
+            "invalid_error_handler",
+            path,
+            "只有 Task、Parallel 和 Map 可以声明 Retry 或 Catch",
+        );
+    }
+    for retry in &state.retry {
+        if retry.error_equals.is_empty()
+            || retry.max_attempts > 10
+            || !retry.backoff_rate.is_finite()
+            || retry.backoff_rate < 1.0
+        {
+            error(
+                diagnostics,
+                "invalid_retry",
+                path,
+                "Retry 需要 ErrorEquals，MaxAttempts 不能超过 10，BackoffRate 不能小于 1",
+            );
+        }
+    }
+    for catch in &state.catch {
+        if catch.error_equals.is_empty() {
+            error(
+                diagnostics,
+                "invalid_catch",
+                path,
+                "Catch 的 ErrorEquals 不能为空",
             );
         }
     }
 }
 
-fn legacy_node_replacement(uses: &str, registry: &FlowNodeRegistry) -> Option<String> {
-    let suffix = uses.strip_prefix("gittributary/")?;
-    let replacement = format!("noteaura/{suffix}");
-    registry.get(&replacement).map(|_| replacement)
-}
-
-fn validate_input_type(
-    uses: &str,
-    input: &str,
-    input_type: &str,
-    value: &str,
+fn validate_task(
+    state: &FlowStateSummary,
+    path: &str,
+    registry: &FlowNodeRegistry,
     diagnostics: &mut Vec<FlowDiagnostic>,
-    path: String,
 ) {
-    if value.contains("${{") {
+    validate_normal_transition(state, path, diagnostics);
+    let Some(resource) = state
+        .resource
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+    else {
+        error(diagnostics, "missing_resource", path, "Task 缺少 Resource");
         return;
-    }
-    let value_type = input_type.trim_end_matches('?');
-    let valid = match value_type {
-        "boolean" => matches!(value.trim(), "true" | "false"),
-        "number" => value.trim().parse::<f64>().is_ok(),
-        _ => true,
     };
-    if !valid {
-        diagnostics.push(diagnostic(
-            FlowDiagnosticSeverity::Error,
-            "invalid_input_type",
-            path,
-            format!("节点 {uses} 的输入 {input} 应为 {value_type}"),
-        ));
-    }
-}
-
-fn validate_step_references(
-    value: &str,
-    prior_outputs: &BTreeMap<String, BTreeSet<String>>,
-    diagnostics: &mut Vec<FlowDiagnostic>,
-    path: String,
-) {
-    if has_unclosed_expression(value) {
-        diagnostics.push(diagnostic(
-            FlowDiagnosticSeverity::Error,
-            "invalid_expression",
-            path,
-            format!("表达式缺少闭合符号: {value}"),
-        ));
+    let Some(definition) = registry.get(resource) else {
+        error(
+            diagnostics,
+            "unknown_node",
+            &format!("{path}.Resource"),
+            &format!("节点动作未登记: {resource}"),
+        );
         return;
+    };
+    for (input, input_type) in &definition.inputs_schema {
+        if !input_type.ends_with('?') && state.arguments.get(input).is_none_or(value_missing) {
+            error(
+                diagnostics,
+                "missing_input",
+                &format!("{path}.Arguments.{input}"),
+                &format!("节点 {resource} 缺少输入 {input}"),
+            );
+        }
     }
-    for expression in extract_expressions(value) {
-        if matches!(
-            expression.as_str(),
-            "gn.now"
-                | "gt.now"
-                | "gn.workspace.active_repo"
-                | "gt.workspace.active_repo"
-                | "gn.workspace.active_branch"
-                | "gt.workspace.active_branch"
-                | "github.workspace"
-                | "github.ref_name"
-        ) || valid_dynamic_expression(&expression, "event")
-            || valid_dynamic_expression(&expression, "inputs")
-            || valid_dynamic_expression(&expression, "github.event")
-        {
-            continue;
-        }
-        let Some(rest) = expression.strip_prefix("steps.") else {
+    for (input, value) in &state.arguments {
+        let input_path = format!("{path}.Arguments.{input}");
+        if let Some(input_type) = definition.inputs_schema.get(input) {
+            validate_input_type(resource, input, input_type, value, diagnostics, &input_path);
+        } else {
             diagnostics.push(diagnostic(
-                FlowDiagnosticSeverity::Error,
-                "unsupported_expression",
-                path.clone(),
-                format!("不支持的表达式: ${{{{ {expression} }}}}"),
-            ));
-            continue;
-        };
-        let mut parts = rest.split('.');
-        let Some(step_id) = parts.next() else {
-            continue;
-        };
-        if parts.next() != Some("outputs") {
-            diagnostics.push(diagnostic(
-                FlowDiagnosticSeverity::Error,
-                "invalid_step_output_reference",
-                path.clone(),
-                format!("输出引用格式无效: ${{{{ {expression} }}}}"),
-            ));
-            continue;
-        }
-        let Some(output) = parts.next() else {
-            diagnostics.push(diagnostic(
-                FlowDiagnosticSeverity::Error,
-                "invalid_step_output_reference",
-                path.clone(),
-                format!("输出引用缺少字段: ${{{{ {expression} }}}}"),
-            ));
-            continue;
-        };
-        if step_id.is_empty() || output.is_empty() || parts.next().is_some() {
-            diagnostics.push(diagnostic(
-                FlowDiagnosticSeverity::Error,
-                "invalid_step_output_reference",
-                path.clone(),
-                format!("输出引用格式无效: ${{{{ {expression} }}}}"),
-            ));
-            continue;
-        }
-
-        let Some(outputs) = prior_outputs.get(step_id) else {
-            diagnostics.push(diagnostic(
-                FlowDiagnosticSeverity::Error,
-                "invalid_step_reference_order",
-                path.clone(),
-                format!("只能引用前置节点输出: ${{{{ {expression} }}}}"),
-            ));
-            continue;
-        };
-
-        if !outputs.contains(output) {
-            diagnostics.push(diagnostic(
-                FlowDiagnosticSeverity::Error,
-                "unknown_step_output",
-                path.clone(),
-                format!("节点 {step_id} 未声明输出 {output}"),
+                FlowDiagnosticSeverity::Warning,
+                "unknown_input",
+                &input_path,
+                format!("节点 {resource} 未声明输入 {input}"),
             ));
         }
+        validate_value_expressions(value, &input_path, diagnostics);
+    }
+    if let Some(output) = &state.output {
+        validate_value_expressions(output, &format!("{path}.Output"), diagnostics);
     }
 }
 
-fn valid_dynamic_expression(expression: &str, root: &str) -> bool {
-    expression
-        .strip_prefix(root)
-        .and_then(|rest| rest.strip_prefix('.'))
-        .is_some_and(|path| !path.is_empty() && path.split('.').all(|part| !part.is_empty()))
+fn validate_normal_transition(
+    state: &FlowStateSummary,
+    path: &str,
+    diagnostics: &mut Vec<FlowDiagnostic>,
+) {
+    if state.next.is_some() == state.end {
+        error(
+            diagnostics,
+            "invalid_transition",
+            path,
+            "状态必须且只能声明 Next 或 End",
+        );
+    }
 }
 
-fn has_unclosed_expression(value: &str) -> bool {
-    let mut rest = value;
-    while let Some(start) = rest.find("${{") {
-        let after_start = &rest[start + 3..];
-        let Some(end) = after_start.find("}}") else {
-            return true;
-        };
-        rest = &after_start[end + 2..];
-    }
-    false
+fn is_virtual_trigger(kind: &str) -> bool {
+    matches!(kind, "workflow_dispatch" | "schedule" | "file_watch")
 }
 
-fn extract_expressions(value: &str) -> Vec<String> {
-    let mut expressions = Vec::new();
-    let mut rest = value;
-    while let Some(start) = rest.find("${{") {
-        let after_start = &rest[start + 3..];
-        let Some(end) = after_start.find("}}") else {
-            break;
-        };
-        expressions.push(after_start[..end].trim().to_string());
-        rest = &after_start[end + 2..];
-    }
-    expressions
+fn error(diagnostics: &mut Vec<FlowDiagnostic>, code: &str, path: &str, message: &str) {
+    diagnostics.push(diagnostic(
+        FlowDiagnosticSeverity::Error,
+        code,
+        path,
+        message,
+    ));
 }
 
 fn diagnostic(
