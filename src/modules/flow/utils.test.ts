@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import type { FlowSummary } from "./types";
+import type { FlowRunStatus, FlowSummary } from "./types";
 import {
   defaultFlowFolder,
   normalizeFolder,
@@ -61,6 +61,10 @@ describe("flow run presentation", () => {
   ] as const)("labels run status %s", (status, label) => {
     expect(runStatusText(status)).toBe(label);
     expect(runStatusTone(status).length).toBeGreaterThan(0);
+  });
+
+  it("preserves future run statuses until presentation catches up", () => {
+    expect(runStatusText("cancelled" as FlowRunStatus)).toBe("cancelled");
   });
 
   it("renders compact JSON with a hard 120-character ceiling", () => {

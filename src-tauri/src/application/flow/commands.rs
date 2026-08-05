@@ -1,11 +1,5 @@
-//! 工作流(na-flow)相关命令 + 应用级 Action 执行器。
-//!
-//! `AppFlowActionExecutor` 是 `na-flow` 和业务 crate(`na-git`/`na-data`)
-//! 的连接层:`na-flow` 只负责编排 ASL 状态机、渲染 JSONata 表达式,
-//! 真正的动作(commit/push/sync/文件操作)由这里注入执行。
-//!
-//! Core 节点暂时由 `match node.uses.as_str()` 分发；插件节点通过 manifest 注册，
-//! 运行时按插件与 backend method 快照路由到 sidecar。
+//! Flow Tauri 命令层：连接 ASL 编排、Core 动作和插件 sidecar。
+//! 具体动作分发由 `executor` 模块负责。
 
 use std::collections::BTreeMap;
 
@@ -94,10 +88,11 @@ pub(crate) struct FlowSaveRequest {
     description: Option<String>,
     #[serde(default)]
     trigger: Option<FlowBuildTriggerRequest>,
+    #[serde(default)]
+    graph_layout: Option<na_flow::FlowGraphLayout>,
 }
 
-/// 供 `publish_flow_event` / `match_flow_event`(定义在 `lib.rs`,事件池入口)
-/// 复用:通过 FlowDefinitionRepository 读取全部 Flow 记录,用来匹配触发条件。
+/// 读取全部 Flow 记录，供事件发布与匹配入口复用。
 pub(crate) fn flow_records_from_data(data: &DataHub) -> Result<Vec<FlowRecord>, String> {
     data.flows().list().map_err(|e| e.to_string())
 }
@@ -186,13 +181,19 @@ pub(crate) fn flow_save(
         .and_then(|record| record.folder.as_deref());
     let folder = na_flow::normalize_folder(requested_folder.or(existing_folder), Some(&summary));
 
-    let record = FlowRecord::new(
+    let graph_layout = request.graph_layout.or_else(|| {
+        existing
+            .as_ref()
+            .and_then(|record| record.graph_layout.clone())
+    });
+    let mut record = FlowRecord::new(
         request.workflow,
         summary,
         Some(folder.clone()),
         created_at,
         now,
     );
+    record.set_graph_layout(graph_layout);
     data.flows_mut().save(&record).map_err(|e| e.to_string())?;
     let mut folders = flow_folders_from_data(&data)?;
     if !folders.contains(&folder) {

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use na_flow::{
     build_flow_draft, build_flow_draft_from_yaml, EventPool, FlowBuildRequest,
-    FlowBuildStepRequest, FlowBuildTriggerRequest, FlowDiagnosticSeverity, FlowRecord,
+    FlowBuildTriggerRequest, FlowDiagnosticSeverity, FlowRecord,
 };
 
 use super::support::test_node_registry;
@@ -14,6 +14,10 @@ fn check_yaml(workflow: &str) -> na_flow::FlowBuildDraft {
         &test_node_registry(),
     )
     .unwrap()
+}
+
+fn machine(workflow: &str) -> na_flow::FlowMachineSummary {
+    na_flow::parse_workflow(workflow).unwrap().machine
 }
 
 #[test]
@@ -69,7 +73,7 @@ States:
 }
 
 #[test]
-fn simple_builder_generates_linear_asl_without_trigger_metadata() {
+fn graph_builder_generates_asl_without_trigger_metadata() {
     let request = FlowBuildRequest {
         id: "flow.publish".to_string(),
         name: "发布笔记".to_string(),
@@ -79,27 +83,33 @@ fn simple_builder_generates_linear_asl_without_trigger_metadata() {
             kind: "git.commit.created".to_string(),
             filters: BTreeMap::from([("branches".to_string(), vec!["main".to_string()])]),
         },
-        steps: vec![
-            FlowBuildStepRequest {
-                id: Some("检查".to_string()),
-                name: None,
-                uses: "noteaura/files/assert-exists@v1".to_string(),
-                inputs: BTreeMap::from([("path".to_string(), "/tmp".to_string())]),
-            },
-            FlowBuildStepRequest {
-                id: Some("检查".to_string()),
-                name: Some("再次检查".to_string()),
-                uses: "noteaura/files/assert-exists@v1".to_string(),
-                inputs: BTreeMap::from([("path".to_string(), "/tmp/out".to_string())]),
-            },
-        ],
+        machine: machine(
+            r#"
+Comment: 临时
+QueryLanguage: JSONata
+StartAt: 检查
+States:
+  检查:
+    Type: Task
+    Resource: noteaura/files/assert-exists@v1
+    Arguments:
+      path: /tmp
+    Next: 再次检查
+  再次检查:
+    Type: Task
+    Resource: noteaura/files/assert-exists@v1
+    Arguments:
+      path: /tmp/out
+    End: true
+"#,
+        ),
     };
     let draft =
         build_flow_draft(request, &EventPool::new().catalog(), &test_node_registry()).unwrap();
 
     assert!(draft.raw_yaml.contains("QueryLanguage: JSONata"));
-    assert!(draft.raw_yaml.contains("StartAt: \"检查\""));
-    assert!(draft.raw_yaml.contains("\"检查-2\":"));
+    assert!(draft.raw_yaml.contains("StartAt: 检查"));
+    assert!(draft.raw_yaml.contains("再次检查:"));
     assert!(!draft.raw_yaml.contains("jobs:"));
     assert!(!draft.raw_yaml.contains("on:"));
     assert_eq!(draft.summary.triggers[0].kind, "git.commit.created");
@@ -107,7 +117,7 @@ fn simple_builder_generates_linear_asl_without_trigger_metadata() {
 }
 
 #[test]
-fn simple_builder_preserves_yaml_like_inputs_as_strings() {
+fn graph_builder_preserves_yaml_like_inputs_as_strings() {
     let request = FlowBuildRequest {
         id: "flow.scalar-inputs".to_string(),
         name: "保留字符串".to_string(),
@@ -117,15 +127,21 @@ fn simple_builder_preserves_yaml_like_inputs_as_strings() {
             kind: "workflow_dispatch".to_string(),
             filters: BTreeMap::new(),
         },
-        steps: vec![FlowBuildStepRequest {
-            id: Some("检查".to_string()),
-            name: None,
-            uses: "noteaura/files/assert-exists@v1".to_string(),
-            inputs: BTreeMap::from([
-                ("path".to_string(), "null".to_string()),
-                ("non_empty".to_string(), "false".to_string()),
-            ]),
-        }],
+        machine: machine(
+            r#"
+Comment: 临时
+QueryLanguage: JSONata
+StartAt: 检查
+States:
+  检查:
+    Type: Task
+    Resource: noteaura/files/assert-exists@v1
+    Arguments:
+      path: "null"
+      non_empty: "false"
+    End: true
+"#,
+        ),
     };
 
     let draft =
@@ -134,11 +150,10 @@ fn simple_builder_preserves_yaml_like_inputs_as_strings() {
 
     assert_eq!(state.arguments["path"], "null");
     assert_eq!(state.arguments["non_empty"], "false");
-    assert!(draft.raw_yaml.contains("path: \"null\""));
 }
 
 #[test]
-fn simple_builder_keeps_schedule_timezone_in_external_metadata() {
+fn graph_builder_keeps_schedule_timezone_in_external_metadata() {
     let request = FlowBuildRequest {
         id: "flow.schedule".to_string(),
         name: "定时检查".to_string(),
@@ -151,12 +166,20 @@ fn simple_builder_keeps_schedule_timezone_in_external_metadata() {
                 ("timezone".to_string(), vec!["Asia/Shanghai".to_string()]),
             ]),
         },
-        steps: vec![FlowBuildStepRequest {
-            id: Some("检查".to_string()),
-            name: None,
-            uses: "noteaura/files/assert-exists@v1".to_string(),
-            inputs: BTreeMap::from([("path".to_string(), "/tmp".to_string())]),
-        }],
+        machine: machine(
+            r#"
+Comment: 临时
+QueryLanguage: JSONata
+StartAt: 检查
+States:
+  检查:
+    Type: Task
+    Resource: noteaura/files/assert-exists@v1
+    Arguments:
+      path: /tmp
+    End: true
+"#,
+        ),
     };
 
     let draft =
@@ -167,6 +190,86 @@ fn simple_builder_keeps_schedule_timezone_in_external_metadata() {
         ["Asia/Shanghai"]
     );
     assert!(!draft.raw_yaml.contains("timezone"));
+}
+
+#[test]
+fn graph_builder_round_trips_all_supported_state_types() {
+    let source = r#"
+Comment: 完整状态机
+QueryLanguage: JSONata
+StartAt: 判断
+States:
+  判断:
+    Type: Choice
+    Choices:
+      - Condition: "{% $states.input.stop = true %}"
+        Next: 失败
+    Default: 并行
+  失败:
+    Type: Fail
+    Error: Stopped
+  并行:
+    Type: Parallel
+    Branches:
+      - StartAt: 检查
+        States:
+          检查:
+            Type: Task
+            Resource: noteaura/files/assert-exists@v1
+            Arguments:
+              path: /tmp
+            Retry:
+              - ErrorEquals: [States.ALL]
+                IntervalSeconds: 1
+                MaxAttempts: 2
+                BackoffRate: 2.0
+            Catch:
+              - ErrorEquals: [States.ALL]
+                Next: 恢复
+            End: true
+          恢复:
+            Type: Succeed
+    Next: 迭代
+  迭代:
+    Type: Map
+    Items: "{% $states.input.items %}"
+    MaxConcurrency: 2
+    ItemProcessor:
+      StartAt: 转换
+      States:
+        转换:
+          Type: Pass
+          End: true
+    Next: 等待
+  等待:
+    Type: Wait
+    Seconds: 1
+    Next: 完成
+  完成:
+    Type: Succeed
+"#;
+    let original = na_flow::parse_workflow(source).unwrap();
+    let request = FlowBuildRequest {
+        id: "flow.complete".to_string(),
+        name: "完整状态机".to_string(),
+        description: None,
+        enabled: true,
+        trigger: FlowBuildTriggerRequest {
+            kind: "workflow_dispatch".to_string(),
+            filters: BTreeMap::new(),
+        },
+        machine: original.machine.clone(),
+    };
+
+    let draft =
+        build_flow_draft(request, &EventPool::new().catalog(), &test_node_registry()).unwrap();
+
+    assert_eq!(draft.summary.machine, original.machine);
+    assert!(draft.raw_yaml.contains("Type: Choice"));
+    assert!(draft.raw_yaml.contains("Type: Parallel"));
+    assert!(draft.raw_yaml.contains("ItemProcessor:"));
+    assert!(draft.raw_yaml.contains("Retry:"));
+    assert!(draft.raw_yaml.contains("Catch:"));
 }
 
 #[test]

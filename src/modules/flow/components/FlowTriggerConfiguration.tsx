@@ -5,7 +5,7 @@ import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import type { EventDefinition } from "../types";
-import type { FlowFormDraft } from "./flowFormTypes";
+import type { FlowGraphDraft } from "../types";
 
 export const FLOW_TRIGGER_KEY = "__trigger__";
 
@@ -36,9 +36,9 @@ export function FlowTriggerConfiguration({
   events,
   onChange,
 }: {
-  draft: FlowFormDraft;
+  draft: FlowGraphDraft;
   events: EventDefinition[];
-  onChange: (draft: FlowFormDraft) => void;
+  onChange: (draft: FlowGraphDraft) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");

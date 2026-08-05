@@ -5,18 +5,17 @@ import { ChevronDown } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import type { FlowNodeDefinition } from "../types";
-import type { FlowFormStepDraft } from "./flowFormTypes";
 
 type MenuPosition = CSSProperties & { maxHeight: number };
 
 export function FlowActionSelector({
   definitions,
-  step,
+  uses,
   definition,
   onSelect,
 }: {
   definitions: FlowNodeDefinition[];
-  step: FlowFormStepDraft;
+  uses: string;
   definition: FlowNodeDefinition | undefined;
   onSelect: (definition: FlowNodeDefinition) => void;
 }) {
@@ -90,10 +89,10 @@ export function FlowActionSelector({
       <div className="flex min-h-12 items-center justify-between gap-3 border-y py-1.5">
         <div className="min-w-0">
           <p className="na-label text-muted-foreground">执行动作</p>
-          <p className={cn("na-body-strong mt-0.5 truncate", step.uses && !definition ? "text-red-600" : !definition && "text-muted-foreground")}>
-            {definition?.name || step.uses || "尚未选择"}
+          <p className={cn("na-body-strong mt-0.5 truncate", uses && !definition ? "text-red-600" : !definition && "text-muted-foreground")}>
+            {definition?.name || uses || "尚未选择"}
           </p>
-          {step.uses && !definition && (
+          {uses && !definition && (
             <p className="na-caption mt-0.5 text-red-600">请更换或删除这个动作</p>
           )}
         </div>
@@ -106,7 +105,7 @@ export function FlowActionSelector({
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
         >
-          {step.uses ? "更换执行动作" : "选择执行动作"}
+          {uses ? "更换执行动作" : "选择执行动作"}
           <ChevronDown className="size-3.5" />
         </Button>
       </div>
@@ -126,10 +125,10 @@ export function FlowActionSelector({
               key={item.uses}
               type="button"
               role="option"
-              aria-selected={item.uses === step.uses}
+              aria-selected={item.uses === uses}
               className={cn(
                 "flex w-full flex-col rounded-sm px-2.5 py-2 text-left outline-none hover:bg-accent focus-visible:bg-accent",
-                item.uses === step.uses && "bg-accent/60",
+                item.uses === uses && "bg-accent/60",
               )}
               onClick={() => {
                 onSelect(item);

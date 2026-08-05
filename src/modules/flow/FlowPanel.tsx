@@ -2,10 +2,9 @@ import { BookOpenText, History, LibraryBig } from "lucide-react";
 
 import { DomainTrail } from "@/shared/components/DomainTrail";
 import { IconNav, type NavItem } from "@/shared/components/IconNav";
-import { FlowFormEditor } from "./components/FlowFormEditor";
+import { FlowGraphEditor } from "./components/FlowGraphEditor";
 import { FlowList } from "./components/FlowList";
 import { EmptyState } from "./components/shared";
-import { isFormCompatible } from "./formState";
 import { useFlowPanel } from "./hooks/useFlowPanel";
 import { RunHistoryView } from "./views/RunHistoryView";
 import { FlowDictionaryView } from "./views/FlowDictionaryView";
@@ -32,7 +31,8 @@ export function FlowPanel() {
     dictionaryKind,
     dictionarySelection,
     editorMode,
-    formDraft,
+    graphDraft,
+    graphDiagnostics,
     editorYaml,
     editorStatus,
     editorError,
@@ -51,9 +51,9 @@ export function FlowPanel() {
     startCreateYaml,
     startEdit,
     startEditYaml,
-    updateFormDraft,
+    updateGraphDraft,
     setEditorYaml,
-    saveForm,
+    saveGraph,
     saveYaml,
     cancelEdit,
     toggleEnabled,
@@ -63,7 +63,7 @@ export function FlowPanel() {
 
   const sidebarDraft = editorMode ? {
     id: selectedRecord?.summary.id ?? null,
-    name: formDraft?.name.trim()
+    name: graphDraft?.name.trim()
       || selectedRecord?.summary.name
       || (editorMode === "yaml" ? "YAML 草稿" : "未命名 Flow"),
   } : null;
@@ -104,16 +104,17 @@ export function FlowPanel() {
               onCreateYaml={startCreateYaml}
             />
             <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
-              {editorMode === "form" && formDraft ? (
-                <FlowFormEditor
-                  draft={formDraft}
+              {editorMode === "graph" && graphDraft ? (
+                <FlowGraphEditor
+                  draft={graphDraft}
                   definitions={nodeDefinitions}
                   events={eventDefinitions}
+                  diagnostics={graphDiagnostics}
                   error={editorError}
                   isSaving={isSaving}
                   isExisting={Boolean(selectedRecord)}
-                  onChange={updateFormDraft}
-                  onSave={() => void saveForm()}
+                  onChange={updateGraphDraft}
+                  onSave={() => void saveGraph()}
                   onCancel={cancelEdit}
                 />
               ) : editorMode === "yaml" ? (
@@ -133,10 +134,10 @@ export function FlowPanel() {
                 <SummaryView
                   record={selectedRecord}
                   definitions={nodeDefinitions}
+                  events={eventDefinitions}
                   viewMode={detailViewMode}
                   latestRun={latestSelectedRun}
                   checkReport={selectedCheck}
-                  formCompatible={isFormCompatible(selectedRecord, selectedCheck, eventDefinitions)}
                   isRunning={isRunningFlow}
                   onViewModeChange={setDetailViewMode}
                   onEdit={startEdit}

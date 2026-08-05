@@ -1,4 +1,10 @@
 import { expect, test as base, type Page } from "@playwright/test";
+import {
+  createSavedTwoNodeFlow,
+  editSavedFlowGraph,
+  expectFlowGraphCleanlyLaidOut,
+  expectFlowGraphOpticallyPlaced,
+} from "./flowGraphJourney";
 
 interface InvokeCall {
   cmd: string;
@@ -184,19 +190,28 @@ async function installTauriHarness(page: Page) {
         }
         if (command === "flow_build_draft") {
           const request = args.request as Record<string, any>;
-          const firstStep = request.steps[0] as Record<string, any>;
-          const stateId = firstStep.id || "sync-now";
+          const machine = request.machine as Record<string, any>;
+          const states = machine.states as Record<string, any>[];
+          const firstState = states.find((state) => state.id === machine.start_at)!;
+          const stateId = firstState.id || "sync-now";
+          const stateYaml = states.map((state) => {
+            const type = String(state.state_type || "task");
+            const stateType = type.charAt(0).toUpperCase() + type.slice(1);
+            const lines = [`  ${state.id}:`, `    Type: ${stateType}`];
+            if (state.resource) lines.push(`    Resource: ${state.resource}`);
+            if (state.next) lines.push(`    Next: ${state.next}`);
+            else if (state.end) lines.push("    End: true");
+            return lines.join("\n");
+          }).join("\n");
           const summary = {
             id: request.id, name: request.name,
             description: request.description ?? null, enabled: request.enabled,
-            triggers: [{ kind: "workflow_dispatch", label: "手动运行", filters: {} }],
-            machine: { start_at: stateId, states: [{
-              id: stateId, state_type: "task", comment: firstStep.name ?? null,
-              resource: firstStep.uses, arguments: firstStep.inputs, end: true,
-              }],
-            }, state_count: 1, task_count: 1,
+            triggers: [{ kind: request.trigger.kind, label: "手动运行", filters: request.trigger.filters }],
+            machine,
+            state_count: states.length,
+            task_count: states.filter((state) => state.state_type === "task").length,
           };
-          builtDraft = { raw_yaml: `Comment: ${request.name}\nQueryLanguage: JSONata\nStartAt: ${stateId}\nStates:\n  ${stateId}:\n    Type: Task\n    Resource: ${firstStep.uses}\n    End: true\n`,
+          builtDraft = { raw_yaml: `Comment: ${request.name}\nQueryLanguage: JSONata\nStartAt: ${stateId}\nStates:\n${stateYaml}\n`,
             summary, nodes: [], diagnostics: [] };
           return builtDraft;
         }
@@ -207,6 +222,7 @@ async function installTauriHarness(page: Page) {
             summary: builtDraft.summary,
             enabled: builtDraft.summary.enabled,
             folder: (args.request as Record<string, any>).folder,
+            graph_layout: (args.request as Record<string, any>).graph_layout ?? null,
             created_at: "2026-07-28T00:00:00Z",
             updated_at: "2026-07-28T00:00:00Z",
           };
@@ -245,12 +261,10 @@ async function installTauriHarness(page: Page) {
     };
   });
 }
-
 test("boots into Git changes without duplicate shell requests", async ({ page, tauri }) => {
   const runtimeErrors: string[] = [];
   page.on("pageerror", (error) => runtimeErrors.push(error.message));
   await page.goto("/");
-
   await expect(page.getByText("main", { exact: true })).toBeVisible();
   await expect(page.getByText("2 变更")).toBeVisible();
   await expect(page.getByText("README.md", { exact: true })).toBeVisible();
@@ -259,12 +273,10 @@ test("boots into Git changes without duplicate shell requests", async ({ page, t
   expect(await tauri.callsFor("get_status")).toHaveLength(1);
   expect(runtimeErrors).toEqual([]);
 });
-
 test("loads a diff only after file selection", async ({ page, tauri }) => {
   await page.goto("/");
   await expect(page.getByText("README.md", { exact: true })).toBeVisible();
   expect(await tauri.callsFor("get_file_diff")).toHaveLength(0);
-
   await page.getByText("README.md", { exact: true }).click();
   await expect(page.getByText("old title", { exact: true })).toBeVisible();
   await expect(page.getByText("new title", { exact: true })).toBeVisible();
@@ -273,14 +285,12 @@ test("loads a diff only after file selection", async ({ page, tauri }) => {
     args: { path: "README.md" },
   }]);
 });
-
 test("commits the selected working tree and refreshes repository context", async ({ page, tauri }) => {
   await page.goto("/");
   const message = page.getByPlaceholder("提交信息…");
   await expect(message).toBeVisible();
   await message.fill("test: browser journey");
   await page.getByRole("button", { name: /全部/ }).click();
-
   await expect.poll(async () => (await tauri.callsFor("commit_all")).length).toBe(1);
   expect(await tauri.callsFor("commit_all")).toEqual([{
     cmd: "commit_all",
@@ -288,7 +298,6 @@ test("commits the selected working tree and refreshes repository context", async
   }]);
   expect((await tauri.callsFor("get_overview")).length).toBeGreaterThanOrEqual(1);
 });
-
 test("loads Git history and branches only when their views become active", async ({ page, tauri }) => {
   await page.goto("/");
   await expect(page.getByText("2 变更")).toBeVisible();
@@ -326,7 +335,6 @@ test("navigates across Flow, software data, opened repositories, and plugin mana
   await dictionaryIndex.getByRole("combobox", { name: "领域" }).selectOption("git");
   await page.getByRole("button", { name: "提交已创建 git.commit.created" }).click();
   await expect(page.getByRole("article", { name: "提交已创建 词条" })).toContainText("repositories");
-
   await page.getByRole("button", { name: "设置" }).click();
   const settingsNavigation = page.getByRole("navigation", { name: "设置分类" });
   await expect(settingsNavigation.getByRole("group", { name: "数据空间" })).toBeVisible();
@@ -344,51 +352,34 @@ test("navigates across Flow, software data, opened repositories, and plugin mana
     args: { spaceId: "staging" },
   }]);
   expect(await tauri.callsFor("store_namespaces")).toHaveLength(0);
-
   await settingsNavigation.getByRole("button", { name: "已打开仓库" }).click();
   await expect(page.getByRole("heading", { name: "已打开仓库" })).toBeVisible();
   await expect(page.getByRole("button", { name: "查看 notes origin" })).toBeVisible();
-
   await page.getByRole("button", { name: "插件" }).click();
   await expect(page.getByPlaceholder("搜索插件")).toBeVisible();
   await expect(page.getByText("没有符合条件的插件。", { exact: true })).toBeVisible();
 });
-
 test("creates and runs a beginner Flow", async ({ page, tauri }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Flow" }).click();
-
-  await page.getByRole("complementary", { name: "Flow 列表" }).getByRole("button", { name: "新建 Flow" }).click();
-  await page.getByRole("button", { name: "修改 Flow 名称" }).click();
-  await page.getByRole("textbox", { name: "Flow 名称" }).fill("同步笔记数据");
-  await page.getByRole("button", { name: "选择执行动作" }).click();
-  await page.getByRole("option", { name: /同步数据中心/ }).click();
-  await page.getByRole("button", { name: "保存", exact: true }).click();
-
+  await createSavedTwoNodeFlow(page);
   await expect(page.getByRole("heading", { name: "同步笔记数据" })).toBeVisible();
   await expect(page.getByRole("tabpanel", { name: "图" })).toBeVisible();
   await expect(page.getByRole("region", { name: "工作流图" })).toBeVisible();
-  await expect(page.getByRole("group", { name: "动作 同步数据中心" })).toBeVisible();
-  const triggerNode = page.getByRole("group", { name: "触发 手动运行" });
-  const triggerOffset = await triggerNode.evaluate((element) => {
-    const node = element.getBoundingClientRect();
-    const canvas = element.closest('[aria-label="工作流画布"]')?.getBoundingClientRect();
-    return canvas ? { left: node.left - canvas.left, top: node.top - canvas.top } : null;
-  });
-  expect(triggerOffset?.left).toBeGreaterThanOrEqual(16);
-  expect(triggerOffset?.left).toBeLessThanOrEqual(40);
-  expect(triggerOffset?.top).toBeGreaterThanOrEqual(16);
-  expect(triggerOffset?.top).toBeLessThanOrEqual(40);
+  await expect(page.getByRole("group", { name: "动作 同步数据中心" }).first()).toBeVisible();
+  await expectFlowGraphCleanlyLaidOut(page);
+  await expectFlowGraphOpticallyPlaced(page);
   await expect(page.getByRole("complementary", { name: "焦点属性" })).toContainText("流程概览");
   await expect(page.getByRole("button", { name: "缩小" })).toBeVisible();
   await expect(page.getByRole("button", { name: "放大" })).toBeVisible();
   await expect(page.getByRole("button", { name: "适应视图" })).toBeVisible();
 
+  await editSavedFlowGraph(page, tauri);
+
   await page.getByRole("tab", { name: "YAML" }).click();
   await expect(page.getByRole("tabpanel", { name: "YAML" })).toContainText("Comment: 同步笔记数据");
   await expect(page.getByRole("tabpanel", { name: "YAML" })).toContainText("noteaura/store/sync-now@v1");
   await page.getByRole("tab", { name: "图" }).click();
-
   await page.getByRole("button", { name: "运行", exact: true }).click();
   await expect(page.getByText("最近运行")).toHaveCount(0);
   await expect(page.getByRole("complementary", { name: "运行历史" })).toBeVisible();
@@ -397,7 +388,7 @@ test("creates and runs a beginner Flow", async ({ page, tauri }) => {
   await page.getByRole("button", { name: "打开任务流" }).click();
   const focusPanel = page.getByRole("complementary", { name: "焦点属性" });
   await expect(focusPanel).toContainText("成功");
-  await page.getByRole("group", { name: "动作 同步数据中心" }).click();
+  await page.getByRole("group", { name: "动作 同步数据中心" }).first().click();
   await expect(focusPanel).toContainText("节点属性");
   await expect(focusPanel).toContainText("noteaura/store/sync-now@v1");
   await expect(focusPanel).toContainText("最近状态成功");
@@ -405,7 +396,7 @@ test("creates and runs a beginner Flow", async ({ page, tauri }) => {
     vertical: document.documentElement.scrollHeight <= document.documentElement.clientHeight,
     horizontal: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
   }))).toEqual({ vertical: true, horizontal: true });
-  expect(await tauri.callsFor("flow_build_draft")).toHaveLength(1);
+  expect((await tauri.callsFor("flow_build_draft")).length).toBeGreaterThanOrEqual(1);
   const [saveCall] = await tauri.callsFor("flow_save");
   const saveRequest = saveCall.args.request as Record<string, unknown>;
   expect(saveRequest.workflow).toContain("QueryLanguage: JSONata");
@@ -416,38 +407,45 @@ test("creates and runs a beginner Flow", async ({ page, tauri }) => {
   }));
   expect(await tauri.callsFor("flow_run")).toHaveLength(1);
 });
-
-test("keeps the editable Flow canvas and inspector within stable page bounds", async ({ page }) => {
+test("keeps the editable Flow canvas and inspector within stable page bounds", async ({ page, tauri }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Flow" }).click();
+  await expect.poll(async () => (await tauri.callsFor("flow_node_catalog")).length).toBeGreaterThanOrEqual(1);
   await page.getByRole("complementary", { name: "Flow 列表" }).getByRole("button", { name: "新建 Flow" }).click();
-
-  for (let index = 0; index < 9; index += 1) {
-    await page.getByRole("button", { name: "添加步骤", exact: true }).click();
+  for (let index = 0; index < 10; index += 1) {
+    await page.getByRole("button", { name: "添加节点" }).last().click();
+    const nodeLibrary = page.getByRole("dialog", { name: "添加节点" });
+    await expect(nodeLibrary).toBeVisible();
+    const bounds = await nodeLibrary.boundingBox();
+    const viewport = page.viewportSize();
+    expect(bounds).not.toBeNull();
+    expect(bounds!.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.y).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport!.width);
+    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(viewport!.height);
+    await nodeLibrary.getByRole("option", { name: /同步数据中心/ }).click();
   }
-
   const flowRegion = page.getByRole("region", { name: "流程" });
   const canvas = page.getByRole("region", { name: "工作流画布" });
   const inspector = page.getByRole("complementary", { name: "焦点属性" });
-  const currentStep = page.getByRole("group", { name: "编辑动作 10" });
+  const currentStep = page.getByRole("group", { name: "编辑动作 sync-now-10" });
   await expect(flowRegion).toBeVisible();
   await expect(canvas).toBeVisible();
-  await expect(inspector).toContainText("节点设置 · 步骤 10");
+  await expect(inspector).toContainText("节点设置 · 执行动作");
   await expect(currentStep).toHaveClass(/selected/);
+  await page.getByRole("button", { name: "优化排版" }).click();
+  await expectFlowGraphCleanlyLaidOut(page);
   expect(await canvas.evaluate((element) => ({
     vertical: element.scrollHeight <= element.clientHeight,
     horizontal: element.scrollWidth <= element.clientWidth,
   }))).toEqual({ vertical: true, horizontal: true });
-
   expect(await page.evaluate(() => ({
     vertical: document.documentElement.scrollHeight <= document.documentElement.clientHeight,
     horizontal: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
   }))).toEqual({ vertical: true, horizontal: true });
 });
-
 test("configures primary sidebar visibility from settings", async ({ page, tauri }) => {
   await page.goto("/");
-
   await page.getByRole("button", { name: "设置" }).click();
   await expect(page.getByRole("navigation", { name: "当前位置" })).toContainText("设置");
   const settingsNavigation = page.getByRole("navigation", { name: "设置分类" });

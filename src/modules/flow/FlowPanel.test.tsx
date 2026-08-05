@@ -170,14 +170,15 @@ describe("Flow beginner journey", () => {
     await user.click(screen.getByRole("button", { name: "修改 Flow 名称" }));
     await user.type(screen.getByLabelText("Flow 名称"), "检查仓库");
     expect(within(sidebar).getByText("检查仓库")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "保存" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("请选择执行动作");
+    expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
 
-    await user.click(screen.getByRole("button", { name: "选择执行动作" }));
-    expect(screen.getByRole("listbox", { name: "执行动作" }).parentElement).toBe(document.body);
-    await user.click(screen.getByRole("option", { name: /校验文件存在/ }));
+    await user.click(screen.getByRole("button", { name: "添加节点" }));
+    const nodeLibrary = await screen.findByRole("dialog", { name: "添加节点" });
+    expect(nodeLibrary.parentElement).toBe(document.body);
+    await user.click(within(nodeLibrary).getByRole("option", { name: /校验文件存在/ }));
     await user.click(screen.getByRole("button", { name: "编辑路径" }));
     await user.type(screen.getByLabelText("路径"), "/tmp/notes");
+    await waitFor(() => expect(screen.getByRole("button", { name: "保存" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "保存" }));
 
     await screen.findByRole("heading", { name: "检查仓库" });
@@ -193,6 +194,10 @@ describe("Flow beginner journey", () => {
       enabled: true,
       description: null,
       trigger: { kind: "workflow_dispatch", filters: {} },
+      graph_layout: {
+        version: 1,
+        machines: [{ path: "main", context: null, states: {} }],
+      },
     });
 
     await user.click(screen.getByRole("button", { name: "运行" }));
@@ -304,8 +309,9 @@ describe("Flow beginner journey", () => {
     await waitFor(() => expect(flowApi.nodeCatalog).toHaveBeenCalledTimes(2));
 
     await user.click(within(emptyState.parentElement!).getByRole("button", { name: "新建 Flow" }));
-    await user.click(screen.getByRole("button", { name: "选择执行动作" }));
-    expect(screen.getByRole("option", { name: /执行检查/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "添加节点" }));
+    expect(within(await screen.findByRole("dialog", { name: "添加节点" }))
+      .getByRole("option", { name: /执行检查/ })).toBeInTheDocument();
   });
 
   it("clears a previous enable error after a successful retry", async () => {
@@ -330,7 +336,7 @@ describe("Flow beginner journey", () => {
     expect(flowApi.setEnabled).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps boolean inputs and reordered steps in the build request", async () => {
+  it("keeps boolean inputs and appended node order in the build request", async () => {
     const user = userEvent.setup();
     const saved = record();
     vi.mocked(flowApi.nodeCatalog).mockResolvedValue([definition, booleanDefinition]);
@@ -348,28 +354,28 @@ describe("Flow beginner journey", () => {
     await user.type(screen.getByLabelText("Flow 名称"), "两步检查");
 
     const builder = screen.getByRole("region", { name: "流程" });
-    expect(within(builder).getByText("触发")).toBeVisible();
-    expect(within(builder).getByText("手动运行")).toBeVisible();
-    expect(screen.getByRole("button", { name: "选择执行动作" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "选择执行动作" }));
-    await user.click(screen.getByRole("option", { name: /校验文件存在/ }));
+    expect(within(builder).getAllByText("触发")[0]).toBeVisible();
+    expect(within(builder).getAllByText("手动运行")[0]).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "添加节点" }));
+    await user.click(within(await screen.findByRole("dialog", { name: "添加节点" }))
+      .getByRole("option", { name: /校验文件存在/ }));
     await user.click(screen.getByRole("button", { name: "编辑路径" }));
     await user.type(screen.getByLabelText("路径"), "/tmp/notes");
-    await user.click(screen.getByRole("button", { name: "添加步骤" }));
-    expect(screen.getByRole("group", { name: "编辑动作 1" })).toBeVisible();
-    expect(screen.getByRole("group", { name: "编辑动作 2" })).toHaveClass("selected");
-    expect(screen.queryByLabelText("路径")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "选择执行动作" }));
-    await user.click(screen.getByRole("option", { name: /执行检查/ }));
+    await user.click(screen.getByRole("button", { name: "添加节点" }));
+    await user.click(within(await screen.findByRole("dialog", { name: "添加节点" }))
+      .getByRole("option", { name: /执行检查/ }));
     await user.click(screen.getByRole("switch", { name: "force" }));
     await user.click(within(screen.getByRole("group", { name: "dry_run（可选）" })).getByRole("button", { name: "否" }));
-    await user.click(screen.getByRole("button", { name: "上移步骤 2" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "保存" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "保存" }));
 
     await waitFor(() => expect(flowApi.buildDraft).toHaveBeenCalled());
     const request = vi.mocked(flowApi.buildDraft).mock.calls[0][0];
-    expect(request.steps.map((step) => step.uses)).toEqual([booleanDefinition.uses, definition.uses]);
-    expect(request.steps[0].inputs).toEqual({ force: "true", dry_run: "false" });
+    const first = request.machine.states.find((state) => state.resource === definition.uses)!;
+    const second = request.machine.states.find((state) => state.resource === booleanDefinition.uses)!;
+    expect(request.machine.start_at).toBe(first.id);
+    expect(first.next).toBe(second.id);
+    expect(second.arguments).toEqual({ force: "true", dry_run: "false" });
   });
 
   it("protects dirty forms and deletion with confirmation", async () => {
@@ -425,7 +431,7 @@ describe("Flow beginner journey", () => {
     confirm.mockRestore();
   });
 
-  it("opens unsupported existing flows in the advanced YAML editor", async () => {
+  it("opens every parsed ASL flow in the graph editor", async () => {
     const user = userEvent.setup();
     const unsupported = record(true, "file_watch");
     vi.mocked(flowApi.list).mockResolvedValue([listItem(unsupported)]);
@@ -433,13 +439,11 @@ describe("Flow beginner journey", () => {
 
     render(<FlowPanel />);
     await screen.findByRole("heading", { name: "检查仓库" });
-    expect(screen.getByRole("button", { name: "编辑 YAML" })).not.toBeVisible();
-    await user.click(screen.getByLabelText("更多操作"));
-    expect(screen.getByRole("button", { name: "编辑 YAML" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "编辑 YAML" }));
+    await user.click(screen.getByRole("button", { name: "编辑" }));
 
-    expect(await screen.findByRole("heading", { name: "编辑 YAML" })).toBeVisible();
-    expect(screen.getByRole("textbox", { name: "Flow YAML" })).toHaveValue(unsupported.raw_yaml);
+    expect(await screen.findByText("编辑模式")).toBeVisible();
+    expect(screen.getByRole("group", { name: "编辑动作 check" })).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "Flow YAML" })).not.toBeInTheDocument();
   });
 
   it("preserves hidden metadata when editing a compatible flow", async () => {
@@ -472,7 +476,14 @@ describe("Flow beginner journey", () => {
     expect(vi.mocked(flowApi.buildDraft).mock.calls[0][0]).toEqual(expect.objectContaining({
       description: "保留现有说明",
       trigger: { kind: "workflow_dispatch", filters: { source: ["manual"] } },
-      steps: [expect.objectContaining({ name: "检查说明文件" })],
+      machine: expect.objectContaining({
+        start_at: "check-repository",
+        states: [expect.objectContaining({
+          id: "check-repository",
+          comment: "检查说明文件",
+          resource: definition.uses,
+        })],
+      }),
     }));
   });
 });

@@ -1,12 +1,12 @@
 mod validation;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    parse_workflow, EventDefinition, FlowError, FlowNodeRegistry, FlowNodeSpec, FlowSummary,
-    FlowTriggerSummary, Result,
+    parse_workflow, EventDefinition, FlowError, FlowMachineSummary, FlowNodeRegistry, FlowNodeSpec,
+    FlowStateSummary, FlowStateType, FlowSummary, FlowTriggerSummary, Result,
 };
 
 pub use validation::validate_flow_summary;
@@ -18,18 +18,7 @@ pub struct FlowBuildTriggerRequest {
     pub filters: BTreeMap<String, Vec<String>>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct FlowBuildStepRequest {
-    #[serde(default)]
-    pub id: Option<String>,
-    #[serde(default)]
-    pub name: Option<String>,
-    pub uses: String,
-    #[serde(default)]
-    pub inputs: BTreeMap<String, String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct FlowBuildRequest {
     pub id: String,
     pub name: String,
@@ -38,7 +27,7 @@ pub struct FlowBuildRequest {
     #[serde(default = "default_enabled")]
     pub enabled: bool,
     pub trigger: FlowBuildTriggerRequest,
-    pub steps: Vec<FlowBuildStepRequest>,
+    pub machine: FlowMachineSummary,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -70,7 +59,7 @@ pub fn build_flow_draft(
     event_definitions: &[EventDefinition],
     registry: &FlowNodeRegistry,
 ) -> Result<FlowBuildDraft> {
-    let raw_yaml = render_flow_yaml(&request);
+    let raw_yaml = render_flow_yaml(&request)?;
     let mut summary = parse_workflow(&raw_yaml)?;
     summary.id = request.id.clone();
     summary.enabled = request.enabled;
@@ -107,119 +96,148 @@ pub fn build_flow_draft_from_yaml(
     })
 }
 
-fn render_flow_yaml(request: &FlowBuildRequest) -> String {
-    let mut used_ids = BTreeSet::new();
-    let step_ids = request
-        .steps
-        .iter()
-        .enumerate()
-        .map(|(index, step)| {
-            let candidate = step
-                .id
-                .as_deref()
-                .filter(|item| !item.is_empty())
-                .map(str::to_string)
-                .unwrap_or_else(|| default_step_id(&step.uses, index));
-            let base = normalize_identifier(&candidate, "step");
-            let mut id = base.clone();
-            let mut suffix = 2;
-            while !used_ids.insert(id.clone()) {
-                id = format!("{base}-{suffix}");
-                suffix += 1;
-            }
-            id
-        })
-        .collect::<Vec<_>>();
-    let mut yaml = String::new();
-    push_kv(&mut yaml, 0, "Comment", &request.name);
-    yaml.push_str("QueryLanguage: JSONata\n");
-    if let Some(first) = step_ids.first() {
-        push_kv(&mut yaml, 0, "StartAt", first);
-    } else {
-        yaml.push_str("StartAt: missing-step\n");
-    }
-    yaml.push_str("States:\n");
-    for (index, step) in request.steps.iter().enumerate() {
-        let id = &step_ids[index];
-        yaml.push_str(&format!("  {}:\n", quote_yaml_key(id)));
-        yaml.push_str("    Type: Task\n");
-        if let Some(name) = step.name.as_deref().filter(|item| !item.is_empty()) {
-            push_kv(&mut yaml, 4, "Comment", name);
-        }
-        push_kv(&mut yaml, 4, "Resource", &step.uses);
-        if !step.inputs.is_empty() {
-            yaml.push_str("    Arguments:\n");
-            for (key, value) in &step.inputs {
-                push_kv(&mut yaml, 6, key, value);
-            }
-        }
-        if let Some(next) = step_ids.get(index + 1) {
-            push_kv(&mut yaml, 4, "Next", next);
-        } else {
-            yaml.push_str("    End: true\n");
-        }
-    }
-    yaml
+fn render_flow_yaml(request: &FlowBuildRequest) -> Result<String> {
+    let mut document = serde_yaml::Mapping::new();
+    insert_yaml(&mut document, "Comment", request.name.clone())?;
+    insert_yaml(&mut document, "QueryLanguage", "JSONata")?;
+    insert_yaml(&mut document, "StartAt", request.machine.start_at.clone())?;
+    document.insert(yaml_key("States"), machine_states_value(&request.machine)?);
+    serde_yaml::to_string(&document).map_err(|error| FlowError::Yaml(error.to_string()))
 }
 
-fn push_kv(yaml: &mut String, indent: usize, key: &str, value: &str) {
-    yaml.push_str(&format!(
-        "{}{}: {}\n",
-        " ".repeat(indent),
-        key,
-        quote_yaml_scalar(value)
-    ));
+fn machine_value(machine: &FlowMachineSummary) -> Result<serde_yaml::Value> {
+    let mut value = serde_yaml::Mapping::new();
+    insert_yaml(&mut value, "StartAt", machine.start_at.clone())?;
+    value.insert(yaml_key("States"), machine_states_value(machine)?);
+    Ok(serde_yaml::Value::Mapping(value))
 }
 
-fn quote_yaml_scalar(value: &str) -> String {
-    serde_json::to_string(value).expect("serializing a string cannot fail")
+fn machine_states_value(machine: &FlowMachineSummary) -> Result<serde_yaml::Value> {
+    let mut states = serde_yaml::Mapping::new();
+    for state in &machine.states {
+        states.insert(yaml_key(&state.id), state_value(state)?);
+    }
+    Ok(serde_yaml::Value::Mapping(states))
 }
 
-fn quote_yaml_key(value: &str) -> String {
-    if value
-        .chars()
-        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'))
-    {
-        value.to_string()
-    } else {
-        format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+fn state_value(state: &FlowStateSummary) -> Result<serde_yaml::Value> {
+    let mut value = serde_yaml::Mapping::new();
+    insert_yaml(&mut value, "Type", state_type_name(&state.state_type))?;
+    insert_optional(&mut value, "Comment", state.comment.as_ref())?;
+    insert_optional(&mut value, "Resource", state.resource.as_ref())?;
+    insert_non_empty(&mut value, "Arguments", &state.arguments)?;
+    insert_optional(&mut value, "Output", state.output.as_ref())?;
+    insert_optional(&mut value, "Next", state.next.as_ref())?;
+    if state.end {
+        insert_yaml(&mut value, "End", true)?;
+    }
+    if !state.choices.is_empty() {
+        let choices = state
+            .choices
+            .iter()
+            .map(|choice| {
+                let mut item = serde_yaml::Mapping::new();
+                insert_yaml(&mut item, "Condition", choice.condition.clone())?;
+                insert_yaml(&mut item, "Next", choice.next.clone())?;
+                Ok(serde_yaml::Value::Mapping(item))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        value.insert(yaml_key("Choices"), serde_yaml::Value::Sequence(choices));
+    }
+    insert_optional(&mut value, "Default", state.default.as_ref())?;
+    if !state.branches.is_empty() {
+        let branches = state
+            .branches
+            .iter()
+            .map(machine_value)
+            .collect::<Result<Vec<_>>>()?;
+        value.insert(yaml_key("Branches"), serde_yaml::Value::Sequence(branches));
+    }
+    if let Some(processor) = &state.item_processor {
+        value.insert(yaml_key("ItemProcessor"), machine_value(processor)?);
+    }
+    insert_optional(&mut value, "Items", state.items.as_ref())?;
+    insert_optional(&mut value, "MaxConcurrency", state.max_concurrency.as_ref())?;
+    insert_optional(&mut value, "Seconds", state.seconds.as_ref())?;
+    insert_optional(&mut value, "Timestamp", state.timestamp.as_ref())?;
+    insert_optional(&mut value, "Error", state.error.as_ref())?;
+    insert_optional(&mut value, "Cause", state.cause.as_ref())?;
+    if !state.retry.is_empty() {
+        let retries = state
+            .retry
+            .iter()
+            .map(|retry| {
+                let mut item = serde_yaml::Mapping::new();
+                insert_yaml(&mut item, "ErrorEquals", &retry.error_equals)?;
+                insert_yaml(&mut item, "IntervalSeconds", retry.interval_seconds)?;
+                insert_yaml(&mut item, "MaxAttempts", retry.max_attempts)?;
+                insert_yaml(&mut item, "BackoffRate", retry.backoff_rate)?;
+                Ok(serde_yaml::Value::Mapping(item))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        value.insert(yaml_key("Retry"), serde_yaml::Value::Sequence(retries));
+    }
+    if !state.catch.is_empty() {
+        let catches = state
+            .catch
+            .iter()
+            .map(|handler| {
+                let mut item = serde_yaml::Mapping::new();
+                insert_yaml(&mut item, "ErrorEquals", &handler.error_equals)?;
+                insert_yaml(&mut item, "Next", handler.next.clone())?;
+                Ok(serde_yaml::Value::Mapping(item))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        value.insert(yaml_key("Catch"), serde_yaml::Value::Sequence(catches));
+    }
+    Ok(serde_yaml::Value::Mapping(value))
+}
+
+fn state_type_name(state_type: &FlowStateType) -> &'static str {
+    match state_type {
+        FlowStateType::Task => "Task",
+        FlowStateType::Choice => "Choice",
+        FlowStateType::Parallel => "Parallel",
+        FlowStateType::Map => "Map",
+        FlowStateType::Pass => "Pass",
+        FlowStateType::Wait => "Wait",
+        FlowStateType::Succeed => "Succeed",
+        FlowStateType::Fail => "Fail",
     }
 }
 
-fn default_step_id(uses: &str, index: usize) -> String {
-    uses.split('@')
-        .next()
-        .and_then(|left| left.rsplit('/').next())
-        .map(|item| normalize_identifier(item, "step"))
-        .filter(|item| item != "step")
-        .unwrap_or_else(|| format!("step{}", index + 1))
+fn yaml_key(key: &str) -> serde_yaml::Value {
+    serde_yaml::Value::String(key.to_string())
 }
 
-fn normalize_identifier(value: &str, fallback: &str) -> String {
-    let mut normalized = value
-        .chars()
-        .map(|ch| {
-            if ch.is_alphanumeric() || ch == '_' || ch == '-' {
-                ch
-            } else {
-                '-'
-            }
-        })
-        .collect::<String>()
-        .trim_matches('-')
-        .to_string();
-    if normalized
-        .chars()
-        .next()
-        .is_some_and(|first| !first.is_alphabetic() && first != '_')
-    {
-        normalized.insert(0, '_');
+fn insert_yaml<T: Serialize>(mapping: &mut serde_yaml::Mapping, key: &str, value: T) -> Result<()> {
+    mapping.insert(
+        yaml_key(key),
+        serde_yaml::to_value(value).map_err(|error| FlowError::Yaml(error.to_string()))?,
+    );
+    Ok(())
+}
+
+fn insert_optional<T: Serialize>(
+    mapping: &mut serde_yaml::Mapping,
+    key: &str,
+    value: Option<&T>,
+) -> Result<()> {
+    if let Some(value) = value {
+        insert_yaml(mapping, key, value)?;
     }
-    if normalized.is_empty() {
-        fallback.to_string()
-    } else {
-        normalized
+    Ok(())
+}
+
+fn insert_non_empty<T: Serialize>(
+    mapping: &mut serde_yaml::Mapping,
+    key: &str,
+    value: &BTreeMap<String, T>,
+) -> Result<()> {
+    if !value.is_empty() {
+        insert_yaml(mapping, key, value)?;
     }
+    Ok(())
 }
 
 fn default_enabled() -> bool {

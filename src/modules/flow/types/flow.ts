@@ -70,6 +70,23 @@ export interface FlowRecord {
   created_at: string;
   updated_at: string;
   folder?: string | null;
+  graph_layout?: FlowGraphLayout | null;
+}
+
+export interface FlowGraphPoint {
+  x: number;
+  y: number;
+}
+
+export interface FlowGraphMachineLayout {
+  path: string;
+  context?: FlowGraphPoint | null;
+  states: Record<string, FlowGraphPoint>;
+}
+
+export interface FlowGraphLayout {
+  version: 1;
+  machines: FlowGraphMachineLayout[];
 }
 
 export type FlowDetailViewMode = "graph" | "yaml";
@@ -90,20 +107,13 @@ export interface FlowBuildTriggerRequest {
   filters: Record<string, string[]>;
 }
 
-export interface FlowBuildStepRequest {
-  id?: string | null;
-  name?: string | null;
-  uses: string;
-  inputs: Record<string, string>;
-}
-
 export interface FlowBuildRequest {
   id: string;
   name: string;
   description?: string | null;
   enabled: boolean;
   trigger: FlowBuildTriggerRequest;
-  steps: FlowBuildStepRequest[];
+  machine: FlowMachineSummary;
 }
 
 export interface FlowSaveMetadata {
@@ -111,6 +121,7 @@ export interface FlowSaveMetadata {
   enabled: boolean;
   description?: string | null;
   trigger?: FlowBuildTriggerRequest;
+  graph_layout?: FlowGraphLayout;
 }
 
 export type FlowDiagnosticSeverity = "error" | "warning" | "info";

@@ -1,20 +1,23 @@
-import dagre from "@dagrejs/dagre";
 import { MarkerType, Position, type Edge, type Node } from "@xyflow/react";
 
 import type {
   EventDefinition,
   FlowDiagnostic,
-  FlowMachineSummary,
   FlowNodeDefinition,
   FlowRunReport,
   FlowRunStatus,
-  FlowStateSummary,
   FlowStateType,
-  FlowSummary,
+  FlowGraphDraft,
+  FlowGraphInsertionPoint,
+  FlowGraphPoint,
+  FlowGraphMachineDraft,
+  FlowGraphStateDraft,
 } from "../types";
-import type { FlowFormDraft } from "../components/flowFormTypes";
+import { findGraphMachine } from "../graphState";
+import { runtimeScopeStatus, runtimeStatus } from "./topologyRuntime";
 
-export type FlowTopologyNodeKind = "trigger" | FlowStateType;
+export type FlowTopologyNodeKind = "trigger" | "scope" | "branch" | "fork" | "join"
+  | Exclude<FlowStateType, "parallel">;
 
 export type FlowTopologyNodeData = {
   kind: FlowTopologyNodeKind;
@@ -37,21 +40,51 @@ export type FlowTopologyNodeData = {
   draftKey?: string;
   stepIndex?: number;
   accessibleLabel?: string;
+  graphStateKey?: string;
+  graphMachineKey?: string;
+  nestedMachineKey?: string;
+  nestedRuntimeScopeId?: string;
+  nestedLabel?: string;
+  stateCount?: number;
+  parallelStateKey?: string;
+  editable?: boolean;
+  manualPosition?: FlowGraphPoint | null;
+  connectionSourceKey?: string | null;
+  sourceHandles?: Array<{
+    id: string;
+    label: string;
+    relation: FlowGraphInsertionPoint["relation"];
+    index?: number;
+    tone: "normal" | "branch" | "parallel" | "catch";
+    structural?: boolean;
+    insertionPoint?: FlowGraphInsertionPoint;
+  }>;
+  onInsert?: (point: FlowGraphInsertionPoint, anchor: { x: number; y: number }) => void;
 };
 
 export type FlowTopologyNode = Node<FlowTopologyNodeData, "flow">;
-export type FlowTopologyEdge = Edge;
+export type FlowTopologyEdgeData = {
+  tone?: "normal" | "branch" | "parallel" | "catch" | "nested" | "loop";
+  route?: FlowGraphPoint[];
+  insertionPoint?: FlowGraphInsertionPoint;
+  editable?: boolean;
+  onInsert?: (point: FlowGraphInsertionPoint, anchor: { x: number; y: number }) => void;
+};
+export type FlowTopologyEdge = Edge<FlowTopologyEdgeData, "flow">;
 
 const nodeSize: Record<FlowTopologyNodeKind, { width: number; height: number }> = {
-  trigger: { width: 224, height: 58 },
+  trigger: { width: 188, height: 46 },
+  scope: { width: 168, height: 40 },
+  branch: { width: 164, height: 44 },
+  fork: { width: 128, height: 20 },
+  join: { width: 80, height: 10 },
   task: { width: 240, height: 64 },
-  choice: { width: 208, height: 58 },
-  parallel: { width: 208, height: 58 },
-  map: { width: 208, height: 58 },
-  pass: { width: 208, height: 52 },
-  wait: { width: 208, height: 52 },
-  succeed: { width: 176, height: 44 },
-  fail: { width: 176, height: 44 },
+  choice: { width: 150, height: 34 },
+  map: { width: 176, height: 44 },
+  pass: { width: 176, height: 44 },
+  wait: { width: 160, height: 40 },
+  succeed: { width: 148, height: 38 },
+  fail: { width: 148, height: 38 },
 };
 
 const stateTypeNames: Record<FlowStateType, string> = {
@@ -93,9 +126,11 @@ function flowNode(
     data: { kind, ...data },
     width: size.width,
     height: size.height,
+    className: "nopan",
     style: { ...size },
-    draggable: false,
+    draggable: Boolean(data.editable && (kind === "trigger" || kind === "scope" || data.graphStateKey)),
     selectable: true,
+    deletable: false,
     connectable: false,
     focusable: true,
     ariaLabel: data.accessibleLabel || `${data.eyebrow} ${data.label}`,
@@ -104,50 +139,256 @@ function flowNode(
 
 export const FLOW_DRAFT_TRIGGER_NODE_ID = "draft:trigger";
 
-export function flowDraftStepNodeId(key: string) {
-  return `draft:step:${key}`;
+function graphStateNodeId(key: string) {
+  return `graph:state:${key}`;
 }
 
-export function buildFlowDraftTopology(
-  draft: FlowFormDraft,
+function graphStateDescription(state: FlowGraphStateDraft, definition?: FlowNodeDefinition) {
+  if (state.comment) return state.comment;
+  if (state.state_type === "task") return definition?.summary || "动作不可用";
+  if (state.state_type === "choice") return `${state.choices.length} 个条件分支`;
+  if (state.state_type === "parallel") return `${state.branches.length} 个并行分支`;
+  if (state.state_type === "map") return state.items == null ? "尚未配置迭代数据" : `并发 ${state.max_concurrency || "自动"}`;
+  if (state.state_type === "wait") return state.seconds != null ? `等待 ${state.seconds} 秒` : state.timestamp;
+  if (state.state_type === "pass") return "整理流程数据";
+  return null;
+}
+
+function stateNodeKind(stateType: FlowStateType): FlowTopologyNodeKind {
+  return stateType === "parallel" ? "fork" : stateType;
+}
+
+export function buildFlowGraphTopology(
+  draft: FlowGraphDraft,
   definitions: FlowNodeDefinition[],
   events: EventDefinition[],
+  machineKey = draft.machine.key,
+  editable = false,
+  latestRun: FlowRunReport | null = null,
+  diagnostics: FlowDiagnostic[] = [],
+  runtimeScopeId = "main",
 ) {
+  const machine = findGraphMachine(draft.machine, machineKey) ?? draft.machine;
   const definitionsByUses = new Map(definitions.map((definition) => [definition.uses, definition]));
-  const event = events.find((definition) => definition.type === draft.triggerKind);
-  const nodes: FlowTopologyNode[] = [flowNode(FLOW_DRAFT_TRIGGER_NODE_ID, "trigger", {
-    eyebrow: "触发",
-    label: event?.summary ?? flowTriggerName(draft.triggerKind),
-    description: event?.description
-      ?? (draft.triggerKind === "schedule" ? "按设定时间自动启动" : "需要时由你启动"),
-    status: null,
-    triggerKind: draft.triggerKind,
-    accessibleLabel: "配置触发方式",
-  })];
+  const nodes: FlowTopologyNode[] = [];
   const edges: FlowTopologyEdge[] = [];
-  let previousId = FLOW_DRAFT_TRIGGER_NODE_ID;
-
-  draft.steps.forEach((step, stepIndex) => {
-    const definition = definitionsByUses.get(step.uses);
-    const nodeId = flowDraftStepNodeId(step.key);
-    nodes.push(flowNode(nodeId, "task", {
-      eyebrow: `动作 ${stepIndex + 1}`,
-      label: step.name || definition?.name || step.uses || "选择动作",
-      description: definition?.summary || (step.uses ? "动作当前不可用" : "尚未配置"),
-      status: null,
-      stateType: "task",
-      scopeId: "main",
-      uses: step.uses,
-      inputs: step.inputs,
-      draftKey: step.key,
-      stepIndex,
-      accessibleLabel: `编辑动作 ${stepIndex + 1}`,
+  let edgeIndex = 0;
+  const root = machine.key === draft.machine.key;
+  const contextId = root ? FLOW_DRAFT_TRIGGER_NODE_ID : `graph:scope:${machine.key}`;
+  if (root) {
+    const event = events.find((definition) => definition.type === draft.triggerKind);
+    nodes.push(flowNode(contextId, "trigger", {
+      eyebrow: "触发",
+      label: event?.summary ?? flowTriggerName(draft.triggerKind),
+      description: event?.description
+        ?? (draft.triggerKind === "schedule" ? "按设定时间自动启动" : "需要时由你启动"),
+      status: latestRun?.status ?? null,
+      triggerKind: draft.triggerKind,
+      graphMachineKey: machine.key,
+      editable,
+      manualPosition: draft.trigger_position,
+      connectionSourceKey: null,
+      sourceHandles: [{ id: "start", label: "起始", relation: "start", tone: "normal" }],
+      accessibleLabel: editable
+        ? "配置触发方式"
+        : `触发 ${event?.summary ?? flowTriggerName(draft.triggerKind)}`,
     }));
-    edges.push(flowEdge(previousId, nodeId, stepIndex));
-    previousId = nodeId;
+  } else {
+    nodes.push(flowNode(contextId, "scope", {
+      eyebrow: "子流程",
+      label: "流程起点",
+      description: "当前聚焦的内部流程",
+      status: latestRun?.status ?? null,
+      graphMachineKey: machine.key,
+      editable,
+      manualPosition: machine.context_position,
+      connectionSourceKey: null,
+      sourceHandles: [{ id: "start", label: "起始", relation: "start", tone: "normal" }],
+      accessibleLabel: "当前子流程起点",
+    }));
+  }
+
+  for (const state of machine.states) {
+    const definition = state.resource ? definitionsByUses.get(state.resource) : undefined;
+    nodes.push(flowNode(graphStateNodeId(state.key), stateNodeKind(state.state_type), {
+      eyebrow: stateTypeNames[state.state_type],
+      label: state.state_type === "task" ? definition?.name || state.id : state.comment || state.id,
+      description: graphStateDescription(state, definition),
+      status: runtimeStatus(latestRun, runtimeScopeId, state.id),
+      stateType: state.state_type,
+      uses: state.resource ?? undefined,
+      inputs: state.arguments,
+      choices: state.choices.map((choice) => ({ condition: choice.condition, next: choice.next_key ?? "" })),
+      next: state.next_key,
+      defaultTarget: state.default_key,
+      branchCount: state.state_type === "parallel" ? state.branches.length : undefined,
+      maxConcurrency: state.max_concurrency,
+      graphStateKey: state.key,
+      graphMachineKey: machine.key,
+      editable,
+      manualPosition: state.position,
+      connectionSourceKey: state.key,
+      sourceHandles: stateSourceHandles(state),
+      diagnostics: diagnostics.filter((item) => item.path.includes(state.id)),
+      accessibleLabel: editable
+        ? `编辑${stateTypeNames[state.state_type]} ${state.id}`
+        : `${stateTypeNames[state.state_type]} ${definition?.name || state.comment || state.id}`,
+    }));
+  }
+
+  const addConnection = (
+    source: string,
+    target: string | null,
+    point: FlowGraphInsertionPoint,
+    label?: string,
+    tone: "normal" | "branch" | "parallel" | "catch" = "normal",
+  ) => {
+    const loop = point.sourceKey && point.targetKey
+      ? graphTargetReaches(machine, point.targetKey, point.sourceKey)
+      : false;
+    const edgeTone = loop && tone !== "catch" ? "loop" : tone;
+    if (target) {
+      edges.push(flowEdge(source, target, edgeIndex++, label, edgeTone, point, editable));
+      return;
+    }
+    if (editable) exposeOpenInsertion(nodes, source, point);
+  };
+
+  const startTarget = machine.start_key ? graphStateNodeId(machine.start_key) : null;
+  addConnection(contextId, startTarget, {
+    machineKey: machine.key,
+    sourceKey: null,
+    targetKey: machine.start_key,
+    relation: "start",
   });
 
-  return { nodes: layoutTopology(nodes, edges), edges };
+  for (const state of machine.states) {
+    const source = graphStateNodeId(state.key);
+    if (state.state_type === "choice") {
+      state.choices.forEach((choice, index) => addConnection(
+        source,
+        choice.next_key ? graphStateNodeId(choice.next_key) : null,
+        { machineKey: machine.key, sourceKey: state.key, targetKey: choice.next_key, relation: "choice", index },
+        choice.condition || `条件 ${index + 1}`,
+        "branch",
+      ));
+      addConnection(
+        source,
+        state.default_key ? graphStateNodeId(state.default_key) : null,
+        { machineKey: machine.key, sourceKey: state.key, targetKey: state.default_key, relation: "default" },
+        "默认",
+        "branch",
+      );
+    } else if (state.state_type === "parallel" && state.branches.length > 0) {
+      const joinId = `graph:join:${state.key}`;
+      const fork = nodes.find((node) => node.id === source);
+      if (fork) {
+        fork.data.sourceHandles = state.branches.map((_, index) => ({
+          id: `parallel:${index}`,
+          label: `支路 ${index + 1}`,
+          relation: "next",
+          tone: "parallel",
+          structural: true,
+        }));
+      }
+      nodes.push(flowNode(joinId, "join", {
+        eyebrow: "",
+        label: "汇合",
+        description: `${state.branches.length} 条支路在此汇合`,
+        status: runtimeStatus(latestRun, runtimeScopeId, state.id),
+        graphMachineKey: machine.key,
+        parallelStateKey: state.key,
+        editable,
+        connectionSourceKey: state.key,
+        sourceHandles: [{ id: "next", label: "下一步", relation: "next", tone: "normal" }],
+        accessibleLabel: `${state.comment || state.id}的并行汇合`,
+      }));
+      state.branches.forEach((branch, index) => {
+        const branchId = `graph:branch:${state.key}:${branch.key}`;
+        const nestedRuntimeScopeId = `${runtimeScopeId}/${state.id}:branch:${index}`;
+        nodes.push(flowNode(branchId, "branch", {
+          eyebrow: `并行支路 ${index + 1}`,
+          label: branch.states[0]?.comment || branch.states[0]?.id || "待添加节点",
+          description: `${branch.states.length} 个节点`,
+          status: runtimeScopeStatus(latestRun, nestedRuntimeScopeId),
+          graphMachineKey: machine.key,
+          nestedMachineKey: branch.key,
+          nestedRuntimeScopeId,
+          nestedLabel: `并行分支 ${index + 1}`,
+          stateCount: branch.states.length,
+          parallelStateKey: state.key,
+          accessibleLabel: `进入并行分支 ${index + 1}`,
+        }));
+        const branchEdge = flowEdge(source, branchId, edgeIndex++, `支路 ${index + 1}`, "parallel");
+        branchEdge.sourceHandle = `parallel:${index}`;
+        branchEdge.targetHandle = "target";
+        edges.push(branchEdge);
+        edges.push(flowEdge(branchId, joinId, edgeIndex++, undefined, "parallel"));
+      });
+      addConnection(
+        joinId,
+        state.next_key ? graphStateNodeId(state.next_key) : null,
+        {
+          machineKey: machine.key,
+          sourceKey: state.key,
+          targetKey: state.next_key,
+          relation: state.next_key ? "next" : "end",
+        },
+      );
+    } else if (state.state_type !== "succeed" && state.state_type !== "fail") {
+      addConnection(
+        source,
+        state.next_key ? graphStateNodeId(state.next_key) : null,
+        {
+          machineKey: machine.key,
+          sourceKey: state.key,
+          targetKey: state.next_key,
+          relation: state.next_key ? "next" : "end",
+        },
+      );
+    }
+    state.catch.forEach((handler, index) => addConnection(
+      source,
+      handler.next_key ? graphStateNodeId(handler.next_key) : null,
+      { machineKey: machine.key, sourceKey: state.key, targetKey: handler.next_key, relation: "catch", index },
+      "失败",
+      "catch",
+    ));
+  }
+  return { nodes, edges, machine };
+}
+
+function exposeOpenInsertion(
+  nodes: FlowTopologyNode[],
+  source: string,
+  point: FlowGraphInsertionPoint,
+) {
+  const node = nodes.find((item) => item.id === source);
+  if (!node?.data.sourceHandles) return;
+  const handleId = transitionHandleId(point);
+  node.data.sourceHandles = node.data.sourceHandles.map((handle) => (
+    handle.id === handleId ? { ...handle, insertionPoint: point } : handle
+  ));
+}
+
+function graphTargetReaches(machine: FlowGraphMachineDraft, fromKey: string, targetKey: string) {
+  const seen = new Set<string>();
+  const queue = [fromKey];
+  while (queue.length > 0) {
+    const key = queue.shift()!;
+    if (key === targetKey) return true;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const state = machine.states.find((item) => item.key === key);
+    if (!state) continue;
+    queue.push(...[
+      state.next_key,
+      state.default_key,
+      ...state.choices.map((choice) => choice.next_key),
+      ...state.catch.map((handler) => handler.next_key),
+    ].filter((value): value is string => Boolean(value)));
+  }
+  return false;
 }
 
 function flowEdge(
@@ -155,170 +396,71 @@ function flowEdge(
   target: string,
   index: number,
   label?: string,
-  tone: "normal" | "branch" | "catch" | "nested" = "normal",
+  tone: "normal" | "branch" | "parallel" | "catch" | "nested" | "loop" = "normal",
+  insertionPoint?: FlowGraphInsertionPoint,
+  editable = false,
 ): FlowTopologyEdge {
+  const stroke = tone === "catch"
+    ? "var(--destructive)"
+    : tone === "branch"
+      ? "oklch(0.64 0.09 78)"
+      : tone === "parallel"
+        ? "color-mix(in oklch, var(--primary) 55%, var(--muted-foreground))"
+        : "color-mix(in oklch, var(--muted-foreground) 48%, transparent)";
   return {
     id: `edge:${index}:${source}:${target}:${tone}`,
     source,
     target,
-    type: "smoothstep",
+    type: "flow",
     label,
-    markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
+    sourceHandle: insertionPoint ? transitionHandleId(insertionPoint) : undefined,
+    targetHandle: insertionPoint ? "target" : undefined,
+    markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: stroke },
     style: {
-      stroke: tone === "catch" ? "var(--destructive)" : "var(--border)",
+      stroke,
       strokeWidth: 1.5,
-      strokeDasharray: tone === "catch" || tone === "nested" ? "4 4" : undefined,
+      strokeDasharray: tone === "catch" || tone === "nested" || tone === "loop" ? "4 4" : undefined,
+      opacity: tone === "loop" ? 0.62 : 1,
     },
     labelStyle: { fontSize: 10, fill: "var(--muted-foreground)" },
     labelBgStyle: { fill: "var(--background)", fillOpacity: 0.92 },
-    selectable: false,
-    focusable: false,
+    labelBgPadding: [5, 3],
+    labelBgBorderRadius: 6,
+    selectable: editable && Boolean(insertionPoint),
+    deletable: editable && Boolean(insertionPoint),
+    focusable: editable && Boolean(insertionPoint),
+    data: { tone, insertionPoint, editable },
   };
 }
 
-function layoutTopology(nodes: FlowTopologyNode[], edges: FlowTopologyEdge[]) {
-  const graph = new dagre.graphlib.Graph();
-  graph.setDefaultEdgeLabel(() => ({}));
-  graph.setGraph({ rankdir: "TB", nodesep: 42, ranksep: 48, marginx: 24, marginy: 24 });
-  for (const node of nodes) graph.setNode(node.id, { ...nodeSize[node.data.kind] });
-  for (const edge of edges) graph.setEdge(edge.source, edge.target);
-  dagre.layout(graph);
-  return nodes.map((node) => {
-    const position = graph.node(node.id) as { x: number; y: number };
-    const size = nodeSize[node.data.kind];
-    return { ...node, position: { x: position.x - size.width / 2, y: position.y - size.height / 2 } };
-  });
-}
-
-function stateNodeId(scopeId: string, stateId: string) {
-  return `state:${scopeId}:${stateId}`;
-}
-
-function stateDescription(state: FlowStateSummary, definition?: FlowNodeDefinition) {
-  if (state.comment) return state.comment;
-  if (state.state_type === "task") return definition?.summary || (definition ? null : "动作当前不可用");
-  if (state.state_type === "choice") return `${state.choices?.length ?? 0} 个条件分支`;
-  if (state.state_type === "parallel") return `${state.branches?.length ?? 0} 个并行分支`;
-  if (state.state_type === "map") return `并发 ${state.max_concurrency || "自动"}`;
-  if (state.state_type === "wait") return state.seconds != null ? `等待 ${state.seconds} 秒` : state.timestamp ?? null;
-  return null;
-}
-
-function runtimeStatus(latestRun: FlowRunReport | null, scopeId: string, stateId: string) {
-  if (!latestRun) return null;
-  const statuses = latestRun.jobs
-    .filter((scope) => runtimeScopeMatches(scope.job_id, scopeId))
-    .flatMap((scope) => scope.nodes)
-    .filter((node) => node.node_id === stateId)
-    .map((node) => node.status);
-  if (statuses.includes("running")) return "running";
-  if (statuses.includes("failed")) return "failed";
-  if (statuses.includes("pending")) return "pending";
-  if (statuses.length > 0 && statuses.every((status) => status === "skipped")) return "skipped";
-  return statuses.length > 0 ? "succeeded" : null;
-}
-
-function runtimeScopeMatches(runtimeScopeId: string, topologyScopeId: string) {
-  const runtimeSegments = runtimeScopeId.split("/");
-  const topologySegments = topologyScopeId.split("/");
-  if (runtimeSegments.length !== topologySegments.length) return false;
-  return topologySegments.every((segment, index) => {
-    const runtimeSegment = runtimeSegments[index] ?? "";
-    if (!segment.endsWith(":item")) return runtimeSegment === segment;
-    const itemIndex = runtimeSegment.slice(segment.length + 1);
-    return runtimeSegment.startsWith(`${segment}:`) && /^\d+$/.test(itemIndex);
-  });
-}
-
-function addMachineTopology(
-  machine: FlowMachineSummary,
-  scopeId: string,
-  definitionsByUses: Map<string, FlowNodeDefinition>,
-  latestRun: FlowRunReport | null,
-  diagnostics: FlowDiagnostic[],
-  nodes: FlowTopologyNode[],
-  edges: FlowTopologyEdge[],
-  nextEdgeIndex: () => number,
-) {
-  for (const state of machine.states) {
-    const definition = state.resource ? definitionsByUses.get(state.resource) : undefined;
-    nodes.push(flowNode(stateNodeId(scopeId, state.id), state.state_type, {
-      eyebrow: stateTypeNames[state.state_type],
-      label: state.state_type === "task" ? definition?.name || state.id : state.id,
-      description: stateDescription(state, definition),
-      status: runtimeStatus(latestRun, scopeId, state.id),
-      stateType: state.state_type,
-      scopeId,
-      uses: state.resource ?? undefined,
-      inputs: state.arguments ?? {},
-      choices: state.choices ?? [],
-      next: state.next,
-      defaultTarget: state.default,
-      branchCount: state.state_type === "parallel" ? state.branches?.length : undefined,
-      maxConcurrency: state.max_concurrency,
-      diagnostics: diagnostics.filter((item) => item.path.includes(`.${state.id}`)),
-    }));
+function transitionHandleId(point: FlowGraphInsertionPoint) {
+  if (point.relation === "choice" || point.relation === "catch") {
+    return `${point.relation}:${point.index ?? 0}`;
   }
-
-  for (const state of machine.states) {
-    const source = stateNodeId(scopeId, state.id);
-    if (state.next) edges.push(flowEdge(source, stateNodeId(scopeId, state.next), nextEdgeIndex()));
-    for (const choice of state.choices ?? []) {
-      edges.push(flowEdge(source, stateNodeId(scopeId, choice.next), nextEdgeIndex(), choice.condition, "branch"));
-    }
-    if (state.default) {
-      edges.push(flowEdge(source, stateNodeId(scopeId, state.default), nextEdgeIndex(), "Default", "branch"));
-    }
-    for (const handler of state.catch ?? []) {
-      edges.push(flowEdge(source, stateNodeId(scopeId, handler.next), nextEdgeIndex(), "Catch", "catch"));
-    }
-    for (const [index, branch] of (state.branches ?? []).entries()) {
-      const branchScope = `${scopeId}/${state.id}:branch:${index}`;
-      addMachineTopology(branch, branchScope, definitionsByUses, latestRun, diagnostics, nodes, edges, nextEdgeIndex);
-      edges.push(flowEdge(source, stateNodeId(branchScope, branch.start_at), nextEdgeIndex(), `分支 ${index + 1}`, "nested"));
-    }
-    if (state.item_processor) {
-      const itemScope = `${scopeId}/${state.id}:item`;
-      addMachineTopology(state.item_processor, itemScope, definitionsByUses, latestRun, diagnostics, nodes, edges, nextEdgeIndex);
-      edges.push(flowEdge(source, stateNodeId(itemScope, state.item_processor.start_at), nextEdgeIndex(), "每一项", "nested"));
-    }
-  }
+  return point.relation === "end" ? "next" : point.relation;
 }
 
-export function buildFlowTopology(
-  summary: FlowSummary,
-  definitions: FlowNodeDefinition[],
-  latestRun: FlowRunReport | null = null,
-  diagnostics: FlowDiagnostic[] = [],
-) {
-  const definitionsByUses = new Map(definitions.map((definition) => [definition.uses, definition]));
-  const nodes: FlowTopologyNode[] = [];
-  const edges: FlowTopologyEdge[] = [];
-  let edgeIndex = 0;
-  const nextEdgeIndex = () => edgeIndex++;
-  const triggerIds = summary.triggers.map((trigger, index) => {
-    const id = `trigger:${index}:${trigger.kind}`;
-    nodes.push(flowNode(id, "trigger", {
-      eyebrow: "触发",
-      label: flowTriggerName(trigger.kind),
-      description: trigger.detail ?? null,
-      status: latestRun?.status ?? null,
-      triggerKind: trigger.kind,
-      diagnostics: diagnostics.filter((item) => item.path.startsWith(`trigger.${trigger.kind}`)),
+function stateSourceHandles(state: FlowGraphStateDraft): FlowTopologyNodeData["sourceHandles"] {
+  const handles: NonNullable<FlowTopologyNodeData["sourceHandles"]> = [];
+  if (state.state_type === "choice") {
+    state.choices.forEach((choice, index) => handles.push({
+      id: `choice:${index}`,
+      label: choice.condition || `条件 ${index + 1}`,
+      relation: "choice",
+      index,
+      tone: "branch",
     }));
-    return id;
-  });
-  addMachineTopology(
-    summary.machine,
-    "main",
-    definitionsByUses,
-    latestRun,
-    diagnostics,
-    nodes,
-    edges,
-    nextEdgeIndex,
-  );
-  const start = stateNodeId("main", summary.machine.start_at);
-  for (const triggerId of triggerIds) edges.push(flowEdge(triggerId, start, nextEdgeIndex()));
-  return { nodes: layoutTopology(nodes, edges), edges };
+    handles.push({ id: "default", label: "默认", relation: "default", tone: "branch" });
+  } else if (state.state_type !== "succeed" && state.state_type !== "fail"
+    && !(state.state_type === "parallel" && state.branches.length > 0)) {
+    handles.push({ id: "next", label: "下一步", relation: "next", tone: "normal" });
+  }
+  state.catch.forEach((_, index) => handles.push({
+    id: `catch:${index}`,
+    label: `失败 ${index + 1}`,
+    relation: "catch",
+    index,
+    tone: "catch",
+  }));
+  return handles;
 }

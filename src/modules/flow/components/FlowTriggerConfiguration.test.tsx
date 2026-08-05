@@ -3,10 +3,9 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { buildRequest } from "../formState";
-import type { EventDefinition } from "../types";
+import { graphDraftBuildRequest } from "../graphState";
+import type { EventDefinition, FlowGraphDraft } from "../types";
 import { FlowTriggerConfiguration } from "./FlowTriggerConfiguration";
-import type { FlowFormDraft } from "./flowFormTypes";
 
 const commitEvent: EventDefinition = {
   type: "git.commit.created",
@@ -21,7 +20,7 @@ const commitEvent: EventDefinition = {
 };
 
 function TriggerHarness() {
-  const [draft, setDraft] = useState<FlowFormDraft>({
+  const [draft, setDraft] = useState<FlowGraphDraft>({
     id: "flow.test",
     name: "测试",
     description: null,
@@ -29,12 +28,12 @@ function TriggerHarness() {
     folder: "未分类",
     triggerKind: "workflow_dispatch",
     triggerFilters: {},
-    steps: [{ key: "step-1", id: null, name: null, uses: "example/action@v1", inputs: {} }],
+    machine: { key: "root", start_key: null, states: [] },
   });
   return (
     <>
       <FlowTriggerConfiguration draft={draft} events={[commitEvent]} onChange={setDraft} />
-      <output aria-label="触发请求">{JSON.stringify(buildRequest(draft).trigger)}</output>
+      <output aria-label="触发请求">{JSON.stringify(graphDraftBuildRequest(draft).trigger)}</output>
     </>
   );
 }

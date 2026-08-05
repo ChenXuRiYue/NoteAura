@@ -1,4 +1,9 @@
-use na_flow::{parse_workflow, FlowRecord, FlowStateType};
+use std::collections::BTreeMap;
+
+use na_flow::{
+    parse_workflow, FlowGraphLayout, FlowGraphMachineLayout, FlowGraphPoint, FlowRecord,
+    FlowStateType,
+};
 
 use super::support::VALID_WORKFLOW;
 
@@ -130,9 +135,21 @@ fn flow_record_round_trips_and_enable_is_external_to_yaml() {
         "2026-08-04T00:00:00Z".to_string(),
     );
     record.set_enabled(false, "2026-08-04T01:00:00Z".to_string());
+    record.set_graph_layout(Some(FlowGraphLayout {
+        version: 1,
+        machines: vec![FlowGraphMachineLayout {
+            path: "main".to_string(),
+            context: Some(FlowGraphPoint { x: 24.0, y: 32.0 }),
+            states: BTreeMap::from([
+                ("检查".to_string(), FlowGraphPoint { x: 180.0, y: 120.0 }),
+                ("推送".to_string(), FlowGraphPoint { x: 480.0, y: 120.0 }),
+            ]),
+        }],
+    }));
 
     let restored = na_flow::record_from_value(na_flow::record_to_value(&record).unwrap()).unwrap();
     assert!(!restored.enabled);
     assert!(!restored.summary.enabled);
     assert_eq!(restored.raw_yaml, VALID_WORKFLOW);
+    assert_eq!(restored.graph_layout, record.graph_layout);
 }

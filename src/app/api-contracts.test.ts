@@ -62,7 +62,10 @@ describe("Flow Tauri command contracts", () => {
       name: "发布",
       enabled: true,
       trigger: { kind: "workflow_dispatch", filters: {} },
-      steps: [{ uses: "noteaura/store/sync-now@v1", inputs: {} }],
+      machine: {
+        start_at: "sync",
+        states: [{ id: "sync", state_type: "task" as const, resource: "noteaura/store/sync-now@v1", arguments: {}, end: true }],
+      },
     };
     const workflow = "Comment: test\nQueryLanguage: JSONata\nStartAt: Done\nStates:\n  Done:\n    Type: Succeed\n";
     await flowApi.validate(workflow);
@@ -74,6 +77,7 @@ describe("Flow Tauri command contracts", () => {
       enabled: request.enabled,
       description: "发布笔记",
       trigger: request.trigger,
+      graph_layout: { version: 1, machines: [] },
     });
     await flowApi.run("flow.publish");
 
@@ -89,6 +93,7 @@ describe("Flow Tauri command contracts", () => {
         enabled: true,
         description: "发布笔记",
         trigger: { kind: "workflow_dispatch", filters: {} },
+        graph_layout: { version: 1, machines: [] },
       } }],
       ["flow_run", {
         id: "flow.publish",

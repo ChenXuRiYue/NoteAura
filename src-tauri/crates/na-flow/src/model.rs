@@ -124,12 +124,36 @@ pub struct FlowSummary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FlowGraphPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FlowGraphMachineLayout {
+    pub path: String,
+    #[serde(default)]
+    pub context: Option<FlowGraphPoint>,
+    #[serde(default)]
+    pub states: BTreeMap<String, FlowGraphPoint>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FlowGraphLayout {
+    pub version: u32,
+    #[serde(default)]
+    pub machines: Vec<FlowGraphMachineLayout>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct FlowRecord {
     pub raw_yaml: String,
     pub summary: FlowSummary,
     pub enabled: bool,
     #[serde(default)]
     pub folder: Option<String>,
+    #[serde(default)]
+    pub graph_layout: Option<FlowGraphLayout>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -149,6 +173,7 @@ impl FlowRecord {
             summary,
             enabled,
             folder,
+            graph_layout: None,
             created_at,
             updated_at,
         }
@@ -158,6 +183,10 @@ impl FlowRecord {
         self.enabled = enabled;
         self.summary.enabled = enabled;
         self.updated_at = updated_at;
+    }
+
+    pub fn set_graph_layout(&mut self, graph_layout: Option<FlowGraphLayout>) {
+        self.graph_layout = graph_layout;
     }
 }
 

@@ -1,12 +1,14 @@
-import { useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useMemo, useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Code2, MoreHorizontal, Pencil, Play, Trash2, Workflow } from "lucide-react";
 
 import { Button } from "@/shared/ui/button";
 import { Switch } from "@/shared/ui/switch";
 import { cn } from "@/shared/lib/utils";
-import { FlowTopology } from "../components/FlowTopology";
+import { FlowGraphWorkspace } from "../components/FlowGraphWorkspace";
 import { YamlPreview } from "../components/YamlPreview";
+import { graphDraftFromRecord } from "../graphState";
 import type {
+  EventDefinition,
   FlowDetailViewMode,
   FlowCheckReport,
   FlowNodeDefinition,
@@ -91,10 +93,10 @@ function ViewTabs({
 export function SummaryView({
   record,
   definitions,
+  events,
   viewMode,
   latestRun,
   checkReport,
-  formCompatible,
   isRunning,
   onViewModeChange,
   onEdit,
@@ -105,10 +107,10 @@ export function SummaryView({
 }: {
   record: FlowRecord;
   definitions: FlowNodeDefinition[];
+  events: EventDefinition[];
   viewMode: FlowDetailViewMode;
   latestRun: FlowRunReport | null;
   checkReport: FlowCheckReport | null;
-  formCompatible: boolean;
   isRunning: boolean;
   onViewModeChange: (mode: FlowDetailViewMode) => void;
   onEdit: () => void;
@@ -117,7 +119,8 @@ export function SummaryView({
   onToggle: (enabled: boolean) => void;
   onDelete: () => void;
 }) {
-  const editAsYaml = viewMode === "yaml" || !formCompatible;
+  const editAsYaml = viewMode === "yaml";
+  const graphDraft = useMemo(() => graphDraftFromRecord(record), [record]);
   const blockingCount = checkReport?.diagnostics.filter((item) => item.severity === "error").length ?? 0;
   const canRun = record.enabled && checkReport?.valid === true;
 
@@ -189,13 +192,16 @@ export function SummaryView({
       <div className="min-h-0 flex-1 overflow-hidden">
         {viewMode === "graph" ? (
           <div id="flow-graph-panel" role="tabpanel" aria-labelledby="flow-graph-tab" className="h-full min-h-0">
-            <FlowTopology
-              key={record.summary.id}
-              summary={record.summary}
-              definitions={definitions}
-              latestRun={latestRun}
-              diagnostics={checkReport?.diagnostics ?? []}
-            />
+            <div role="region" aria-label="工作流图" className="h-full min-h-0">
+              <FlowGraphWorkspace
+                key={record.summary.id}
+                draft={graphDraft}
+                definitions={definitions}
+                events={events}
+                latestRun={latestRun}
+                diagnostics={checkReport?.diagnostics ?? []}
+              />
+            </div>
           </div>
         ) : (
           <div id="flow-yaml-panel" role="tabpanel" aria-labelledby="flow-yaml-tab" className="h-full min-h-0">

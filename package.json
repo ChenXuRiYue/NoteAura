@@ -60,7 +60,6 @@
     "perf:ci": "node scripts/perf/run-all.mjs"
   },
   "dependencies": {
-    "@dagrejs/dagre": "^3.0.0",
     "@radix-ui/react-scroll-area": "^1.2.12",
     "@radix-ui/react-separator": "^1.1.10",
     "@radix-ui/react-slot": "^1.3.0",
@@ -72,6 +71,7 @@
     "@xyflow/react": "^12.11.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "elkjs": "^0.12.0",
     "lucide-react": "^1.21.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
