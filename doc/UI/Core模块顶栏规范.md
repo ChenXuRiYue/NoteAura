@@ -2,6 +2,8 @@
 
 > 本文约束 Git、数据、Flow 等 Core 主视图及工作台插件页面的顶栏。
 > 首个参考实现：`plugins/site-publisher/frontend/src/site/SitePanel.tsx` 的 `<header>`。
+>
+> 本文属于专项规范，上位约束依次为 [NoteAura设计语言.md](./NoteAura设计语言.md) 和 [全局UI规范.md](./全局UI规范.md)；发生冲突时以上位规范为准。
 
 ---
 

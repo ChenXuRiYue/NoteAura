@@ -1,7 +1,11 @@
-# NoteAura 全局 UI 规范（macOS 风格）
+# NoteAura 全局 UI 实现规范
 
 > 本文是项目前端的统一视觉与组件规范。Core 模块、插件页面和新组件都应遵循本规范。
-> 目标：做出克制、精致、有 **macOS 原生味道** 的界面，同时保留跨平台（Windows）的演进余地。
+> 目标：做出安静、可靠、紧凑的桌面工作台；借鉴 macOS 原生质感，但不以平台风格代替 NoteAura 的产品身份。
+>
+> 本文属于实现层规范。产品气质、Tauri 窗口行为、页面模型、Flow 画布和验收门槛以 [NoteAura设计语言.md](./NoteAura设计语言.md) 为准；发生冲突时，设计语言优先。
+>
+> 文中的尺寸和角色是目标状态。新增页面必须遵循；旧代码与目标不一致时，按设计语言中的迁移优先级逐步收敛，不应继续复制旧值。
 
 ---
 
@@ -18,9 +22,11 @@
 
 ---
 
-## 二、设计 token（落地于 `src/index.css`）
+## 二、设计 token（统一落地于 `src/index.css`）
 
 token 用 CSS 变量定义，并通过 `@theme inline` 暴露给 Tailwind 工具类（`bg-background`、`text-muted-foreground` 等）。颜色采用 **oklch**，明度过渡更线性。
+
+下表包含 1.0 的目标 token。`growth`、8px 圆角基准和 12px 辅助文字仍属于迁移项；在 `src/index.css` 正式提供前，不得在模块中用硬编码颜色或局部字号模拟替代。
 
 ### 配色（语义化，禁止在组件里写死十六进制色值）
 
@@ -29,7 +35,8 @@ token 用 CSS 变量定义，并通过 `@theme inline` 暴露给 Tailwind 工具
 | `background` / `foreground` | 页面底色 / 主文字 |
 | `card` / `card-foreground` | 卡片、面板区块 |
 | `popover` / `popover-foreground` | 浮层、下拉 |
-| `primary` / `primary-foreground` | 主操作色（**macOS 系统蓝**） |
+| `primary` / `primary-foreground` | NoteAura Brand 水蓝：主操作、导航选中、焦点 |
+| `growth` / `growth-foreground` | 生长强调：新增、变化轨迹，不替代状态色 |
 | `secondary` / `muted` / `accent` | 次要、弱化、强调底色 |
 | `muted-foreground` | 次要文字、说明文案 |
 | `destructive` | 危险/删除操作（红） |
@@ -38,10 +45,12 @@ token 用 CSS 变量定义，并通过 `@theme inline` 暴露给 Tailwind 工具
 
 > 用法：`className="bg-card text-card-foreground border"`，永远走语义 token，不写 `bg-[#xxxxxx]`。
 
-### 圆角（偏大，macOS 观感）
-- 基准 `--radius: 0.625rem`（10px）
-- 工具类：`rounded-sm / rounded-md / rounded-lg / rounded-xl`（基于基准换算）
-- 卡片/面板用 `rounded-xl`，按钮/输入用 `rounded-md` 或 `rounded-lg`。
+### 圆角（4/6/8px 角色）
+- 小控件、紧凑工具：4px。
+- 按钮、输入、菜单项：6px。
+- 独立卡片、popover、dialog：8px。
+- `src/index.css` 的目标基准为 `--radius: 0.5rem`（8px）；`rounded-sm / rounded-md / rounded-lg` 分别对应 4/6/8px。
+- `rounded-xl` 只允许用于确需更强边界的特殊浮层，不用于普通卡片或页面区块。
 
 ### 字体（SF 字体栈）
 ```
@@ -59,7 +68,7 @@ NoteAura 是桌面操作型 App，不采用网页营销页的大字号体系。�
 - **Apple Human Interface Guidelines / SF 字体语义**：桌面工具应优先使用紧凑、清晰、稳定的文本层级；指标和标题突出，列表正文保持扫描效率。
 - **Tailwind 默认字号刻度**：实现上仍落在 Tailwind 可理解的 11/12/13/15/18/22 等近似刻度，AI 后续生成页面时理解成本低。
 
-本项目落地为 `src/index.css` 中的 `na-*` 角色类：
+所有字体角色最终落地为 `src/index.css` 中的 `na-*` 类：
 
 | 角色类 | 尺寸 | 用途 |
 | --- | --- | --- |
@@ -68,16 +77,17 @@ NoteAura 是桌面操作型 App，不采用网页营销页的大字号体系。�
 | `na-title-section` | 13 / 18, 600 | 区块标题、表格/列表组标题 |
 | `na-body` | 13 / 18, 400 | 默认正文、列表正文、说明主文本 |
 | `na-body-strong` | 13 / 18, 500 | 表格关键值、路径节点、可点击行主文本 |
-| `na-caption` | 11 / 14, 400 | 次要说明、路径、时间、辅助信息 |
-| `na-label` | 11 / 14, 500 | 指标标签、字段名、短状态说明 |
+| `na-caption` | 12 / 16, 400 | 次要说明、路径、时间、辅助信息 |
+| `na-label` | 12 / 16, 500 | 指标标签、字段名、短状态说明 |
 | `na-tree` | 13 / 16, 400 | 文件树/对象树主行 |
-| `na-tree-meta` | 11 / 14, 400 | 文件树副标题、扩展名、计数 |
+| `na-tree-meta` | 12 / 16, 400 | 文件树副标题、扩展名、计数 |
 | `na-metric` | 18 / 24, 600 | 仪表盘核心数字/状态值，保持克制，不做大屏看板感 |
 | `na-metric-compact` | 15 / 20, 600 | 侧栏、窄卡片内的小指标 |
 | `na-code` | 12 / 18, mono | YAML、路径、命令、事件名 |
 
 强制规则：
 - 新页面默认只使用这些角色类；`text-xs/text-sm/text-lg` 仅允许在 shadcn 基础组件或局部兼容旧代码时出现。
+- 用户完成任务所必需的信息不得小于 12px；10-11px 仅允许非必要、可放大的短元数据，8-9px 用户文本禁止使用。
 - 阅读模式中，正文与树保持 13px；指标必须使用 `na-metric` 或 `na-metric-compact`，不能被做成普通正文。
 - 操作模式中，按钮仍遵循组件库默认 14px，但面板内容、运行记录、调试路径继续使用 `na-*`。
 - 文件树、侧栏、表格行必须统一紧凑，默认行高 28～32px；不要为了“显得高级”把列表撑大。
@@ -230,13 +240,13 @@ NoteAura 是桌面操作型 App，不采用网页营销页的大字号体系。�
 
 **Do**
 - 用语义 token（`bg-card`、`text-muted-foreground`、`border`）。
-- 圆角偏大、阴影柔和、留白充足。
+- 圆角遵循 4/6/8px 角色、阴影柔和，留白服从信息层级。
 - 侧边栏/浮层用 `glass` 体现 macOS 质感。
 - 亮暗双模式同时验证。
 
 **Don't**
 - ❌ 硬编码颜色（`bg-[#1e222b]`、`color: #fff`）。
-- ❌ 重黑硬阴影、过小圆角（< 6px）。
+- ❌ 重黑硬阴影、无语义地混用圆角或普通卡片超过 8px。
 - ❌ 混入第二套 UI 库。
 - ❌ 在组件里写死字体族，应继承 `--font-sans`。
 
