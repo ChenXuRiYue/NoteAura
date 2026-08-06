@@ -108,6 +108,29 @@ describe("Flow graph draft", () => {
     expect(states.get(second.stateKey)?.seconds).toBe(1);
   });
 
+  it("reflows manually positioned nodes after inserting on an existing line", () => {
+    const value = draft();
+    const first = state("first-key", "first", "pass");
+    const last = state("last-key", "last", "wait");
+    first.next_key = last.key;
+    first.position = { x: 80, y: 120 };
+    last.position = { x: 80, y: 184 };
+    value.trigger_position = { x: 80, y: 56 };
+    value.machine = machine("root-key", first.key, [first, last]);
+    value.machine.context_position = { x: 24, y: 24 };
+
+    const inserted = insert(value, first.key, last.key, "next", { kind: "task", uses: definition.uses });
+
+    expect(inserted.draft.trigger_position).toBeNull();
+    expect(inserted.draft.machine.context_position).toBeNull();
+    expect(inserted.draft.machine.states.map((item) => item.position)).toEqual([null, null, null]);
+    expect(value.trigger_position).toEqual({ x: 80, y: 56 });
+    expect(value.machine.states.map((item) => item.position)).toEqual([
+      { x: 80, y: 120 },
+      { x: 80, y: 184 },
+    ]);
+  });
+
   it("resolves Choice targets and loop backs from stable keys", () => {
     const value = draft();
     const choose = state("choose-key", "choose", "choice");

@@ -190,13 +190,17 @@ export function setGraphNodePosition(
   return next;
 }
 
+function clearGraphMachineLayout(draft: FlowGraphDraft, machine: FlowGraphMachineDraft) {
+  if (machine.key === draft.machine.key) draft.trigger_position = null;
+  machine.context_position = null;
+  machine.states.forEach((state) => { state.position = null; });
+}
+
 export function resetGraphMachineLayout(draft: FlowGraphDraft, machineKey: string) {
   const next = cloneGraphDraft(draft);
   const machine = findGraphMachine(next.machine, machineKey);
   if (!machine) return null;
-  if (machine.key === next.machine.key) next.trigger_position = null;
-  machine.context_position = null;
-  machine.states.forEach((state) => { state.position = null; });
+  clearGraphMachineLayout(next, machine);
   return next;
 }
 
@@ -404,6 +408,7 @@ export function insertGraphState(
   const state = createGraphState(machine, selection, point.targetKey, definitions);
   machine.states.push(state);
   setInsertionTarget(machine, point, state.key);
+  clearGraphMachineLayout(next, machine);
   return { draft: next, stateKey: state.key };
 }
 
