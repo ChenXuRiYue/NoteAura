@@ -24,6 +24,7 @@ import { buildFlowGraphTopology } from "../utils/topology";
 import type { FlowTopologyEdge } from "../utils/topology";
 import { useFlowTopologyLayout } from "../hooks/useFlowTopologyLayout";
 import { FlowGraphInspector } from "./FlowGraphInspector";
+import { FlowNodeDeleteDialog } from "./FlowNodeDeleteDialog";
 import { FlowNodeLibrary } from "./FlowNodeLibrary";
 import { FlowCanvas } from "./FlowTopology";
 
@@ -49,6 +50,7 @@ export function FlowGraphWorkspace({
     { machineKey: draft.machine.key, label: "主流程", runtimeScopeId: "main" },
   ]);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [deleteStateKey, setDeleteStateKey] = useState<string | null>(null);
   const [layoutRevision, setLayoutRevision] = useState(0);
   const [pendingStateKey, setPendingStateKey] = useState<string | null>(null);
   const [nodeLibrary, setNodeLibrary] = useState<{
@@ -72,10 +74,14 @@ export function FlowGraphWorkspace({
     ? topology.machine.states.find((state) => state.key === selectedNode.data.graphStateKey) ?? null
     : null;
   const selectedTrigger = selectedNodeId === "draft:trigger";
+  const deleteState = deleteStateKey
+    ? topology.machine.states.find((state) => state.key === deleteStateKey) ?? null
+    : null;
 
   useEffect(() => {
     setScopeStack([{ machineKey: draft.machine.key, label: "主流程", runtimeScopeId: "main" }]);
     setSelectedNodeId(null);
+    setDeleteStateKey(null);
   }, [draft.id]);
 
   useEffect(() => {
@@ -117,12 +123,20 @@ export function FlowGraphWorkspace({
     );
   };
 
-  const deleteSelected = (replacementKey?: string | null) => {
-    if (!selectedState || !onChange) return "节点不存在。";
-    const result = removeGraphState(draft, topology.machine.key, selectedState.key, replacementKey);
+  const requestDeleteNode = (nodeId: string) => {
+    const stateKey = topology.nodes.find((node) => node.id === nodeId)?.data.graphStateKey;
+    if (!stateKey) return;
+    setSelectedNodeId(nodeId);
+    setDeleteStateKey(stateKey);
+  };
+
+  const confirmDeleteNode = () => {
+    if (!deleteState || !onChange) return "节点不存在。";
+    const result = removeGraphState(draft, topology.machine.key, deleteState.key);
     if (result.error || !result.draft) return result.error ?? "删除失败。";
     onChange(result.draft);
     setSelectedNodeId(null);
+    setDeleteStateKey(null);
     return null;
   };
 
@@ -220,6 +234,7 @@ export function FlowGraphWorkspace({
           onSelectedNodeIdChange={selectTopologyNode}
           onEnterNested={enterNestedNode}
           onAddAt={editable ? (point, anchor) => setNodeLibrary({ point, anchor }) : undefined}
+          onRequestDeleteNode={editable ? requestDeleteNode : undefined}
           editable={editable}
           layoutRevision={layoutRevision}
           onOptimizeLayout={editable ? optimizeLayout : undefined}
@@ -241,7 +256,6 @@ export function FlowGraphWorkspace({
           selectedStatus={selectedNode?.data.status ?? null}
           runtimeScopeId={currentScope.runtimeScopeId}
           onChange={onChange}
-          onDelete={deleteSelected}
           onEnterMachine={enterMachine}
           onClear={() => setSelectedNodeId(null)}
         />
@@ -260,6 +274,15 @@ export function FlowGraphWorkspace({
             }
             setNodeLibrary(null);
           }}
+        />
+      )}
+      {deleteState && onChange && (
+        <FlowNodeDeleteDialog
+          key={`${topology.machine.key}:${deleteState.key}`}
+          machine={topology.machine as FlowGraphMachineDraft}
+          state={deleteState}
+          onCancel={() => setDeleteStateKey(null)}
+          onConfirm={confirmDeleteNode}
         />
       )}
     </div>

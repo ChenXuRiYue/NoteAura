@@ -305,7 +305,7 @@ describe("Flow graph draft", () => {
     expect(result.draft?.machine.states.find((item) => item.key === first.key)?.next_key).toBe(last.key);
   });
 
-  it("blocks deleting StartAt and referenced branch targets without a replacement", () => {
+  it("allows deleting StartAt and referenced branch targets without a replacement", () => {
     const value = draft();
     const choose = state("choose-key", "choose", "choice");
     const target = state("target-key", "target", "succeed");
@@ -313,9 +313,26 @@ describe("Flow graph draft", () => {
     choose.default_key = target.key;
     value.machine = machine("root-key", choose.key, [choose, target]);
 
-    expect(removeGraphState(value, value.machine.key, choose.key, null).error).toContain("流程起点");
-    expect(removeGraphState(value, value.machine.key, target.key, null).error).toContain("分支引用");
+    const startRemoved = removeGraphState(value, value.machine.key, choose.key, null);
+    expect(startRemoved.error).toBeNull();
+    expect(startRemoved.draft?.machine.start_key).toBeNull();
+
+    const targetRemoved = removeGraphState(value, value.machine.key, target.key, null);
+    expect(targetRemoved.error).toBeNull();
+    expect(targetRemoved.draft?.machine.states[0].choices[0].next_key).toBeNull();
+    expect(targetRemoved.draft?.machine.states[0].default_key).toBeNull();
     expect(removeGraphState(value, value.machine.key, target.key, "missing").error).toBe("替代目标不存在。");
+  });
+
+  it("returns an empty draft when deleting its only node", () => {
+    const value = draft();
+    const only = state("only-key", "only", "pass");
+    value.machine = machine("root-key", only.key, [only]);
+
+    const result = removeGraphState(value, value.machine.key, only.key);
+    expect(result.error).toBeNull();
+    expect(result.draft?.machine.start_key).toBeNull();
+    expect(result.draft?.machine.states).toEqual([]);
   });
 
   it("reports incomplete control states and action parameters before backend preflight", () => {

@@ -435,13 +435,6 @@ export function removeGraphState(
   if (fallback && (fallback === stateKey || !machine.states.some((item) => item.key === fallback))) {
     return { draft: null, error: "替代目标不存在。" };
   }
-  const hasReferencedInbound = machine.states.some((item) =>
-    item.choices.some((choice) => choice.next_key === stateKey)
-    || item.catch.some((handler) => handler.next_key === stateKey)
-    || item.default_key === stateKey);
-  if ((hasReferencedInbound || machine.start_key === stateKey) && !fallback) {
-    return { draft: null, error: "该节点是流程起点或被分支引用，请先选择替代目标。" };
-  }
   if (machine.start_key === stateKey) machine.start_key = fallback;
   for (const item of machine.states) {
     if (item.next_key === stateKey) {

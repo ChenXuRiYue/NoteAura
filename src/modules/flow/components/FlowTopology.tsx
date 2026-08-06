@@ -41,6 +41,7 @@ import type { FlowTopologyEdge, FlowTopologyNode } from "../utils/topology";
 import { FlowCanvasControl } from "./FlowCanvasControl";
 import { FlowConnectionEdge } from "./FlowConnectionEdge";
 import { FlowInsertControl } from "./FlowInsertControl";
+import { FlowNodeToolbar } from "./FlowNodeToolbar";
 
 function statusDotClass(status: FlowRunStatus | null) {
   return cn("size-2 shrink-0 rounded-full ring-2 ring-background", {
@@ -288,7 +289,16 @@ function FlowNodeCard({ data, selected }: NodeProps<FlowTopologyNode>) {
   );
 }
 
-const nodeTypes: NodeTypes = { flow: FlowNodeCard };
+function FlowNodeRenderer(props: NodeProps<FlowTopologyNode>) {
+  return (
+    <>
+      <FlowNodeToolbar data={props.data} selected={props.selected} />
+      <FlowNodeCard {...props} />
+    </>
+  );
+}
+
+const nodeTypes: NodeTypes = { flow: FlowNodeRenderer };
 
 const edgeTypes: EdgeTypes = { flow: FlowConnectionEdge };
 
@@ -299,6 +309,7 @@ export function FlowCanvas({
   onSelectedNodeIdChange,
   onEnterNested,
   onAddAt,
+  onRequestDeleteNode,
   editable = false,
   layoutRevision = 0,
   onOptimizeLayout,
@@ -313,6 +324,7 @@ export function FlowCanvas({
   onSelectedNodeIdChange: (nodeId: string | null) => void;
   onEnterNested?: (nodeId: string) => void;
   onAddAt?: (point: FlowGraphInsertionPoint, anchor: { x: number; y: number }) => void;
+  onRequestDeleteNode?: (nodeId: string) => void;
   editable?: boolean;
   layoutRevision?: number;
   onOptimizeLayout?: () => void;
@@ -326,16 +338,32 @@ export function FlowCanvas({
   const topologyNodesRef = useRef(topologyNodes);
   topologyNodesRef.current = topologyNodes;
   const projectedNodes = useMemo(
-    () => topologyNodes.map((node) => ({
-      ...node,
-      selected: node.id === selectedNodeId,
-      data: {
-        ...node.data,
-        onInsert: node.data.editable && onAddAt ? onAddAt : undefined,
-        onEnterNested: node.data.nestedMachineKey && onEnterNested ? () => onEnterNested(node.id) : undefined,
-      },
-    })),
-    [onAddAt, onEnterNested, selectedNodeId, topologyNodes],
+    () => topologyNodes.map((node) => {
+      const directPoint = node.data.sourceHandles?.find((handle) =>
+        (handle.relation === "start" || handle.relation === "next") && handle.insertionPoint)?.insertionPoint;
+      const parallelPoint = node.data.kind === "fork" && node.data.graphStateKey
+        ? topologyNodes.find((candidate) =>
+          candidate.data.kind === "join" && candidate.data.parallelStateKey === node.data.graphStateKey)
+          ?.data.sourceHandles?.find((handle) => handle.insertionPoint)?.insertionPoint
+        : undefined;
+      const insertionPoint = directPoint ?? parallelPoint;
+      return {
+        ...node,
+        selected: node.id === selectedNodeId,
+        data: {
+          ...node.data,
+          onInsert: node.data.editable && onAddAt ? onAddAt : undefined,
+          onInsertAfter: node.data.editable && insertionPoint && onAddAt
+            ? (anchor: { x: number; y: number }) => onAddAt(insertionPoint, anchor)
+            : undefined,
+          onRequestDelete: node.data.editable && node.data.graphStateKey && onRequestDeleteNode
+            ? () => onRequestDeleteNode(node.id)
+            : undefined,
+          onEnterNested: node.data.nestedMachineKey && onEnterNested ? () => onEnterNested(node.id) : undefined,
+        },
+      };
+    }),
+    [onAddAt, onEnterNested, onRequestDeleteNode, selectedNodeId, topologyNodes],
   );
   const structureKey = [
     topologyNodes.map((node) => node.id).join("|"),
@@ -381,8 +409,10 @@ export function FlowCanvas({
     const currentNodes = layoutNodes ?? instance?.getNodes() ?? [];
     if (!container || !instance || currentNodes.length === 0) return;
     const bounds = getNodesBounds(currentNodes);
-    const [paddingX, paddingTop, paddingBottom] = [28, 36, 72];
-    const width = Math.max(container.clientWidth - paddingX * 2, 1);
+    const [paddingLeft, paddingRight, paddingTop, paddingBottom] = editable
+      ? [12, 56, 36, 72]
+      : [28, 28, 36, 72];
+    const width = Math.max(container.clientWidth - paddingLeft - paddingRight, 1);
     const height = Math.max(container.clientHeight - paddingTop - paddingBottom, 1);
     const zoom = Math.min(1, Math.max(0.35, Math.min(
       width / Math.max(bounds.width, 1),
@@ -390,14 +420,14 @@ export function FlowCanvas({
     )));
     const scaledWidth = bounds.width * zoom;
     const scaledHeight = bounds.height * zoom;
-    const left = paddingX + Math.max(0, width - scaledWidth) * 0.44;
+    const left = paddingLeft + Math.max(0, width - scaledWidth) * 0.44;
     const top = paddingTop + Math.max(0, height - scaledHeight) * 0.32;
     void instance.setViewport({
       x: left - bounds.x * zoom,
       y: top - bounds.y * zoom,
       zoom,
     }, { duration });
-  }, []);
+  }, [editable]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => placeOptically(0, topologyNodesRef.current));

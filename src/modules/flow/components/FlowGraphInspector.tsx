@@ -18,7 +18,6 @@ import {
   createEmptyGraphMachine,
   flowInputLabel,
   initialGraphInputs,
-  nestedStateCount,
 } from "../graphState";
 import type {
   EventDefinition,
@@ -183,7 +182,6 @@ function EditableStateInspector({
   definitions,
   diagnostics,
   onChange,
-  onDelete,
   onEnterMachine,
   runtimeScopeId,
 }: {
@@ -193,13 +191,9 @@ function EditableStateInspector({
   definitions: FlowNodeDefinition[];
   diagnostics: FlowDiagnostic[];
   onChange: (draft: FlowGraphDraft) => void;
-  onDelete: (replacementKey?: string | null) => string | null;
   onEnterMachine: (machineKey: string, label: string, runtimeScopeId: string) => void;
   runtimeScopeId: string;
 }) {
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [replacementKey, setReplacementKey] = useState(state.next_key ?? state.default_key ?? "");
-  const [deleteError, setDeleteError] = useState<string | null>(null);
   const definition = definitions.find((item) => item.uses === state.resource);
   const stateDiagnostics = diagnostics.filter((item) => item.path.includes(state.id) || item.path.includes(state.key));
   const missingInputCount = stateDiagnostics.filter((item) => item.code === "missing_input").length;
@@ -235,14 +229,11 @@ function EditableStateInspector({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex min-h-14 shrink-0 items-start justify-between gap-3 border-b px-4 py-3">
+      <header className="min-h-14 shrink-0 border-b px-4 py-3">
         <div className="min-w-0">
           <p className="na-label text-muted-foreground">{structuralParallel ? "并行设置" : `节点设置 · ${stateTypeNames[state.state_type]}`}</p>
           <h3 className="na-title-section mt-0.5 truncate">{definition?.name || state.comment || state.id}</h3>
         </div>
-        <Button type="button" variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-red-600" aria-label={structuralParallel ? "删除并行结构" : "删除节点"} onClick={() => setConfirmDelete(true)}>
-          <Trash2 className="size-3.5" />
-        </Button>
       </header>
       <div className="na-thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
         <FlowDiagnosticNotice diagnostics={actionDiagnostics} className="mb-4" />
@@ -356,16 +347,6 @@ function EditableStateInspector({
             )}
           </div>
         </details>
-
-        {confirmDelete && (
-          <section className="mt-4 border-y border-red-200 bg-red-50/40 py-3">
-            <p className="na-body-strong text-red-700">删除这个{structuralParallel ? "并行结构" : "节点"}？</p>
-            {nestedStateCount(state) > 0 && <p className="na-caption mt-1 text-red-700">同时删除内部 {nestedStateCount(state)} 个节点。</p>}
-            <label className="mt-2 grid gap-1"><span className="na-caption text-muted-foreground">替代目标</span><TargetSelect label="删除后的替代目标" machine={machine} currentStateKey={state.key} value={replacementKey || null} allowEmpty onChange={(next) => setReplacementKey(next ?? "")} /></label>
-            {deleteError && <p className="na-caption mt-2 text-red-700">{deleteError}</p>}
-            <div className="mt-2 flex justify-end gap-2"><Button type="button" variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>取消</Button><Button type="button" variant="outline" size="sm" className="text-red-600" onClick={() => { const error = onDelete(replacementKey || undefined); setDeleteError(error); if (!error) setConfirmDelete(false); }}>删除</Button></div>
-          </section>
-        )}
       </div>
     </div>
   );
@@ -412,7 +393,6 @@ export function FlowGraphInspector({
   selectedStatus,
   runtimeScopeId,
   onChange,
-  onDelete,
   onEnterMachine,
   onClear,
 }: {
@@ -428,7 +408,6 @@ export function FlowGraphInspector({
   selectedStatus: FlowRunStatus | null;
   runtimeScopeId: string;
   onChange?: (draft: FlowGraphDraft) => void;
-  onDelete?: (replacementKey?: string | null) => string | null;
   onEnterMachine: (machineKey: string, label: string, runtimeScopeId: string) => void;
   onClear: () => void;
 }) {
@@ -437,8 +416,8 @@ export function FlowGraphInspector({
     ? diagnostics.filter((item) => item.path.includes(selectedState.id) || item.path.includes(selectedState.key))
     : diagnostics, [diagnostics, selectedState]);
 
-  if (editable && selectedState && onChange && onDelete) {
-    return <aside aria-label="焦点属性" className="h-full w-56 shrink-0 border-l bg-muted/10 md:w-72 xl:w-80"><EditableStateInspector key={selectedState.key} draft={draft} machine={machine} state={selectedState} definitions={definitions} diagnostics={diagnostics} onChange={onChange} onDelete={onDelete} onEnterMachine={onEnterMachine} runtimeScopeId={runtimeScopeId} /></aside>;
+  if (editable && selectedState && onChange) {
+    return <aside aria-label="焦点属性" className="h-full w-56 shrink-0 border-l bg-muted/10 md:w-72 xl:w-80"><EditableStateInspector key={selectedState.key} draft={draft} machine={machine} state={selectedState} definitions={definitions} diagnostics={diagnostics} onChange={onChange} onEnterMachine={onEnterMachine} runtimeScopeId={runtimeScopeId} /></aside>;
   }
   if (editable && selectedTrigger && onChange) {
     return <aside aria-label="焦点属性" className="flex h-full w-56 shrink-0 flex-col border-l bg-muted/10 md:w-72 xl:w-80"><header className="shrink-0 border-b px-4 py-3"><p className="na-label text-muted-foreground">流程起点</p><h3 className="na-title-section mt-0.5">{triggerName(draft.triggerKind, events)}</h3></header><FlowTriggerConfiguration draft={draft} events={events} onChange={onChange} /></aside>;

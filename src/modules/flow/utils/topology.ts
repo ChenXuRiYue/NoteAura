@@ -60,6 +60,8 @@ export type FlowTopologyNodeData = {
     insertionPoint?: FlowGraphInsertionPoint;
   }>;
   onInsert?: (point: FlowGraphInsertionPoint, anchor: { x: number; y: number }) => void;
+  onInsertAfter?: (anchor: { x: number; y: number }) => void;
+  onRequestDelete?: () => void;
   onEnterNested?: () => void;
 };
 
