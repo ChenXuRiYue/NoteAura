@@ -6,6 +6,7 @@ import { Button } from "@/shared/ui/button";
 import {
   connectGraphTransition,
   disconnectGraphTransition,
+  findGraphMachine,
   insertGraphState,
   removeGraphState,
   resetGraphMachineLayout,
@@ -70,8 +71,11 @@ export function FlowGraphWorkspace({
   ), [currentScope.machineKey, currentScope.runtimeScopeId, definitions, diagnostics, draft, editable, events, latestRun]);
   const topology = useFlowTopologyLayout(semanticTopology, layoutRevision);
   const selectedNode = topology.nodes.find((node) => node.id === selectedNodeId) ?? null;
+  const selectedMachine = selectedNode?.data.graphMachineKey
+    ? findGraphMachine(draft.machine, selectedNode.data.graphMachineKey) ?? topology.machine
+    : topology.machine;
   const selectedState = selectedNode?.data.graphStateKey
-    ? topology.machine.states.find((state) => state.key === selectedNode.data.graphStateKey) ?? null
+    ? selectedMachine.states.find((state) => state.key === selectedNode.data.graphStateKey) ?? null
     : null;
   const selectedTrigger = selectedNodeId === "draft:trigger";
   const deleteState = deleteStateKey
@@ -245,16 +249,16 @@ export function FlowGraphWorkspace({
         />
         <FlowGraphInspector
           draft={draft}
-          machine={topology.machine as FlowGraphMachineDraft}
+          machine={(selectedState ? selectedMachine : topology.machine) as FlowGraphMachineDraft}
           selectedState={selectedState}
           selectedTrigger={selectedTrigger}
-          editable={editable}
+          editable={selectedState ? Boolean(selectedNode?.data.editable) : editable}
           definitions={definitions}
           events={events}
           diagnostics={diagnostics}
           latestRun={latestRun}
           selectedStatus={selectedNode?.data.status ?? null}
-          runtimeScopeId={currentScope.runtimeScopeId}
+          runtimeScopeId={selectedNode?.data.graphRuntimeScopeId ?? currentScope.runtimeScopeId}
           onChange={onChange}
           onEnterMachine={enterMachine}
           onClear={() => setSelectedNodeId(null)}

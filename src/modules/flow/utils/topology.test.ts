@@ -12,6 +12,8 @@ import type {
 } from "../types";
 import { buildFlowGraphTopology, flowTriggerName } from "./topology";
 import { layoutFlowTopology } from "./topologyLayout";
+import { reachableMachineExits } from "./topologyProjection";
+import { graphTargetReaches, transitionHandleId } from "./topologyState";
 
 const definition: FlowNodeDefinition = {
   uses: "noteaura/files/assert-exists@v1",
@@ -67,6 +69,40 @@ async function previewLaidOutTopology(value: FlowSummary) {
 }
 
 describe("Flow topology", () => {
+  it("derives reachable machine exits and transition handle ids", () => {
+    const value = summary();
+    value.machine = {
+      start_at: "判断",
+      states: [
+        {
+          id: "判断",
+          state_type: "choice",
+          choices: [{ condition: "true", next: "完成" }],
+          default: "备用",
+        },
+        { id: "完成", state_type: "succeed" },
+        { id: "备用", state_type: "fail" },
+      ],
+    };
+    const topology = previewTopology(value);
+    const exits = reachableMachineExits(topology.machine);
+    expect(exits.map((exit) => exit.kind)).toEqual(["state", "state"]);
+    expect(graphTargetReaches(topology.machine, "missing", "anything")).toBe(false);
+    expect(transitionHandleId({ machineKey: topology.machine.key, sourceKey: "a", targetKey: "b", relation: "choice", index: 2 })).toBe("choice:2");
+    expect(transitionHandleId({ machineKey: topology.machine.key, sourceKey: "a", targetKey: "b", relation: "catch" })).toBe("catch:0");
+    expect(transitionHandleId({ machineKey: topology.machine.key, sourceKey: "a", targetKey: "b", relation: "end" })).toBe("next");
+
+    const emptyChoice = previewTopology({
+      ...value,
+      machine: { start_at: "空判断", states: [{ id: "空判断", state_type: "choice", choices: [] }] },
+    });
+    expect(reachableMachineExits(emptyChoice.machine)).toEqual([{
+      kind: "state",
+      stateKey: emptyChoice.machine.start_key,
+    }]);
+    expect(reachableMachineExits({ ...emptyChoice.machine, start_key: null })).toEqual([]);
+  });
+
   it("uses the same topology model for editable drafts", () => {
     const draft: FlowGraphDraft = {
       id: "flow.draft",
@@ -206,8 +242,14 @@ describe("Flow topology", () => {
       states: [{
         id: "并行", state_type: "parallel", next: "遍历",
         branches: [
-          { start_at: "A", states: [{ id: "A", state_type: "pass", end: true }] },
-          { start_at: "B", states: [{ id: "B", state_type: "pass", end: true }] },
+          { start_at: "A", states: [
+            { id: "A", state_type: "pass", next: "A-完成" },
+            { id: "A-完成", state_type: "wait", seconds: 1, end: true },
+          ] },
+          { start_at: "B", states: [
+            { id: "B", state_type: "pass", next: "B-完成" },
+            { id: "B-完成", state_type: "succeed" },
+          ] },
         ],
       }, {
         id: "遍历", state_type: "map", items: "{% $states.input.items %}", max_concurrency: 4, end: true,
@@ -235,11 +277,30 @@ describe("Flow topology", () => {
       "main/并行:branch:0",
       "main/并行:branch:1",
     ]);
+    const branchMachines = root.machine.states[0].branches;
+    const firstProjection = root.nodes.filter((node) => node.data.graphMachineKey === branchMachines[0].key);
+    const secondProjection = root.nodes.filter((node) => node.data.graphMachineKey === branchMachines[1].key);
+    expect(firstProjection.map((node) => node.data.label)).toEqual(["A", "A-完成"]);
+    expect(secondProjection.map((node) => node.data.label)).toEqual(["B", "B-完成"]);
+    expect(firstProjection.every((node) => node.data.editable === false && node.data.manualPosition === null)).toBe(true);
+    expect(secondProjection.every((node) => node.data.editable === false && node.data.manualPosition === null)).toBe(true);
     expect(projectedBranches[0].position.x).toBeLessThan(projectedBranches[1].position.x);
+    expect(firstProjection[0].position.y).toBeGreaterThan(projectedBranches[0].position.y);
+    expect(firstProjection[1].position.y).toBeGreaterThan(firstProjection[0].position.y);
+    expect(secondProjection[0].position.y).toBeGreaterThan(projectedBranches[1].position.y);
+    expect(secondProjection[1].position.y).toBeGreaterThan(secondProjection[0].position.y);
     expect(root.edges.filter((edge) => edge.target === join?.id)).toHaveLength(2);
     expect(root.edges.filter((edge) => projectedBranches.some((node) => node.id === edge.target))).toHaveLength(2);
+    expect(root.edges).toEqual(expect.arrayContaining([
+      expect.objectContaining({ source: projectedBranches[0].id, target: firstProjection[0].id }),
+      expect.objectContaining({ source: firstProjection[0].id, target: firstProjection[1].id }),
+      expect.objectContaining({ source: firstProjection[1].id, target: join?.id }),
+      expect.objectContaining({ source: projectedBranches[1].id, target: secondProjection[0].id }),
+      expect.objectContaining({ source: secondProjection[0].id, target: secondProjection[1].id }),
+      expect.objectContaining({ source: secondProjection[1].id, target: join?.id }),
+    ]));
     expect(root.nodes.filter((node) => node.data.kind === "map")).toHaveLength(1);
-    expect(branch.nodes.some((node) => node.data.label === "A")).toBe(true);
+    expect(branch.nodes.map((node) => node.data.label)).toEqual(["流程起点", "A", "A-完成"]);
     expect(item.nodes.some((node) => node.data.label === definition.name)).toBe(true);
   });
 

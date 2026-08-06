@@ -112,6 +112,12 @@ describe("Flow graph editor", () => {
     };
     render(<div className="h-[640px]"><FlowGraphWorkspace draft={graphDraftFromSummary(summary, "未分类")} definitions={[definition]} events={[]} diagnostics={[]} /></div>);
 
+    await user.click(await screen.findByRole("group", { name: "数据转换 inside" }));
+    expect(screen.queryByRole("navigation", { name: "子流程位置" })).not.toBeInTheDocument();
+    const projectedInspector = screen.getByRole("complementary", { name: "焦点属性" });
+    expect(within(projectedInspector).getByText("节点属性")).toBeVisible();
+    expect(within(projectedInspector).getAllByText("inside")).toHaveLength(2);
+
     await user.click(await screen.findByRole("group", { name: "进入并行分支 1" }));
     expect(screen.queryByRole("navigation", { name: "子流程位置" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "展开并行分支 1" }));
@@ -159,7 +165,12 @@ describe("Flow graph editor", () => {
     expect(await screen.findByRole("group", { name: "编辑并行 parallel" })).toBeVisible();
     expect(screen.getByRole("group", { name: "进入并行分支 1" })).toBeVisible();
     expect(screen.getByRole("group", { name: "进入并行分支 2" })).toBeVisible();
+    expect(screen.getByRole("group", { name: "等待 wait" })).toBeVisible();
     expect(screen.queryByRole("group", { name: "编辑等待 wait" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("group", { name: "等待 wait" }));
+    expect(screen.queryByRole("navigation", { name: "子流程位置" })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("complementary", { name: "焦点属性" })).getByText("节点属性")).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "展开并行分支 1" }));
     expect(await screen.findByRole("group", { name: "编辑等待 wait" })).toBeVisible();

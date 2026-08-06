@@ -184,6 +184,39 @@ describe("ELK Flow topology layout", () => {
     }
   });
 
+  it("lays out complete Parallel branch paths without overlap", async () => {
+    const result = await layoutSummary({
+      start_at: "parallel",
+      states: [{
+        id: "parallel",
+        state_type: "parallel",
+        branches: [
+          { start_at: "left-1", states: [
+            { id: "left-1", state_type: "pass", next: "left-2" },
+            { id: "left-2", state_type: "wait", seconds: 1, end: true },
+          ] },
+          { start_at: "right-1", states: [
+            { id: "right-1", state_type: "pass", next: "right-2" },
+            { id: "right-2", state_type: "succeed" },
+          ] },
+        ],
+        end: true,
+      }],
+    });
+    const projected = result.nodes.filter((item) =>
+      ["left-1", "left-2", "right-1", "right-2"].includes(item.data.label));
+    const join = result.nodes.find((item) => item.data.kind === "join")!;
+
+    expect(projected).toHaveLength(4);
+    expect(projected.every((item) => item.position.y < join.position.y)).toBe(true);
+    for (let left = 0; left < result.nodes.length; left += 1) {
+      for (let right = left + 1; right < result.nodes.length; right += 1) {
+        expect(overlaps(result.nodes[left], result.nodes[right])).toBe(false);
+      }
+    }
+    expect(result.edges.every((item) => route(item).length >= 2)).toBe(true);
+  });
+
   it("routes a loop back outside the node bounding box", async () => {
     const result = await layoutSummary({
       start_at: "choose",
