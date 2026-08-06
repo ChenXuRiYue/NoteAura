@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { createEmptyGraphDraft, graphDraftFromSummary, validateGraphDraft } from "../graphState";
+import { createEmptyGraphDraft, graphDraftFromSummary, insertGraphState, validateGraphDraft } from "../graphState";
 import type { FlowGraphDraft, FlowNodeDefinition, FlowSummary } from "../types";
 import { FlowGraphEditor } from "./FlowGraphEditor";
 import { FlowGraphWorkspace } from "./FlowGraphWorkspace";
@@ -128,6 +128,43 @@ describe("Flow graph editor", () => {
     const inspector = screen.getByRole("complementary", { name: "焦点属性" });
     expect(within(inspector).getByText("节点属性")).toBeVisible();
     expect(within(inspector).getByText("并行")).toBeVisible();
+  });
+
+  it("moves the existing downstream flow into the first branch when inserting Parallel", async () => {
+    const user = userEvent.setup();
+    const source = graphDraftFromSummary({
+      id: "flow.parallel-insert",
+      name: "并行插入",
+      enabled: true,
+      triggers: [{ kind: "workflow_dispatch", label: "手动运行", filters: {} }],
+      machine: {
+        start_at: "prepare",
+        states: [
+          { id: "prepare", state_type: "pass", next: "wait" },
+          { id: "wait", state_type: "wait", seconds: 1, end: true },
+        ],
+      },
+      state_count: 2,
+      task_count: 0,
+    }, "未分类");
+    const [prepare, wait] = source.machine.states;
+    const inserted = insertGraphState(source, {
+      machineKey: source.machine.key,
+      sourceKey: prepare.key,
+      targetKey: wait.key,
+      relation: "next",
+    }, { kind: "parallel" }, [definition])!;
+    render(<div className="h-[640px]"><EditorHarness initial={inserted.draft} /></div>);
+
+    expect(await screen.findByRole("group", { name: "编辑并行 parallel" })).toBeVisible();
+    expect(screen.getByRole("group", { name: "进入并行分支 1" })).toBeVisible();
+    expect(screen.getByRole("group", { name: "进入并行分支 2" })).toBeVisible();
+    expect(screen.queryByRole("group", { name: "编辑等待 wait" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "展开并行分支 1" }));
+    expect(await screen.findByRole("group", { name: "编辑等待 wait" })).toBeVisible();
+    expect(within(screen.getByRole("navigation", { name: "子流程位置" }))
+      .getByRole("button", { name: "并行分支 1" })).toBeDisabled();
   });
 
   it("optimizes the current graph layer from the canvas controls", async () => {

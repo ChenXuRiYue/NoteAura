@@ -108,6 +108,66 @@ describe("Flow graph draft", () => {
     expect(states.get(second.stateKey)?.seconds).toBe(1);
   });
 
+  it("moves the downstream flow into the first branch when inserting Parallel", () => {
+    const value = draft();
+    const prepare = state("prepare-key", "prepare", "pass");
+    const work = state("work-key", "work", "wait");
+    const done = state("done-key", "done", "succeed");
+    prepare.next_key = work.key;
+    work.next_key = done.key;
+    work.position = { x: 80, y: 184 };
+    value.machine = machine("root-key", prepare.key, [prepare, work, done]);
+
+    const inserted = insert(value, prepare.key, work.key, "next", { kind: "parallel" });
+    const parallel = inserted.draft.machine.states.find((item) => item.key === inserted.stateKey)!;
+
+    expect(inserted.draft.machine.states.map((item) => item.id)).toEqual(["prepare", "parallel"]);
+    expect(inserted.draft.machine.states[0].next_key).toBe(parallel.key);
+    expect(parallel.next_key).toBeNull();
+    expect(parallel.end).toBe(true);
+    expect(parallel.branches).toHaveLength(2);
+    expect(parallel.branches[0].start_key).toBe(work.key);
+    expect(parallel.branches[0].states.map((item) => item.id)).toEqual(["work", "done"]);
+    expect(parallel.branches[0].states[0].next_key).toBe(done.key);
+    expect(parallel.branches[0].states.map((item) => item.position)).toEqual([null, null]);
+    expect(parallel.branches[1]).toMatchObject({ start_key: null, states: [] });
+    expect(value.machine.states.map((item) => item.id)).toEqual(["prepare", "work", "done"]);
+  });
+
+  it("creates two empty branches when adding Parallel at the end of a flow", () => {
+    const first = insert(draft(), null, null, "start", { kind: "pass" });
+    const inserted = insert(first.draft, first.stateKey, null, "end", { kind: "parallel" });
+    const parallel = inserted.draft.machine.states.find((item) => item.key === inserted.stateKey)!;
+
+    expect(parallel.branches).toHaveLength(2);
+    expect(parallel.branches.every((branch) => branch.start_key === null && branch.states.length === 0)).toBe(true);
+  });
+
+  it("keeps shared downstream states in the parent machine when they cannot be moved safely", () => {
+    const value = draft();
+    const choose = state("choose-key", "choose", "choice");
+    const shared = state("shared-key", "shared", "succeed");
+    choose.choices = [{ condition: "{% true %}", next_key: shared.key }];
+    choose.default_key = shared.key;
+    value.machine = machine("root-key", choose.key, [choose, shared]);
+
+    const inserted = insertGraphState(value, {
+      machineKey: value.machine.key,
+      sourceKey: choose.key,
+      targetKey: shared.key,
+      relation: "choice",
+      index: 0,
+    }, { kind: "parallel" }, [definition])!;
+    const parallel = inserted.draft.machine.states.find((item) => item.key === inserted.stateKey)!;
+
+    expect(inserted.draft.machine.states.map((item) => item.id)).toEqual(["choose", "shared", "parallel"]);
+    expect(choose.choices[0].next_key).toBe(shared.key);
+    expect(inserted.draft.machine.states[0].choices[0].next_key).toBe(parallel.key);
+    expect(inserted.draft.machine.states[0].default_key).toBe(shared.key);
+    expect(parallel.next_key).toBe(shared.key);
+    expect(parallel.branches).toHaveLength(2);
+  });
+
   it("reflows manually positioned nodes after inserting on an existing line", () => {
     const value = draft();
     const first = state("first-key", "first", "pass");

@@ -11,6 +11,7 @@ import type {
   FlowStateType,
   FlowSummary,
 } from "./types";
+import { parallelContinuation } from "./graphInsertion";
 import { normalizeFolder } from "./utils";
 
 let localGraphSequence = 0;
@@ -288,7 +289,9 @@ export function createGraphState(
     end: terminal || stateType === "choice" ? false : targetKey === null,
     choices: [],
     default_key: stateType === "choice" ? targetKey : null,
-    branches: stateType === "parallel" ? [createEmptyGraphMachine("branch")] : [],
+    branches: stateType === "parallel"
+      ? [createEmptyGraphMachine("branch"), createEmptyGraphMachine("branch")]
+      : [],
     item_processor: stateType === "map" ? createEmptyGraphMachine("item") : null,
     ...(stateType === "map" ? { items: undefined } : {}),
     max_concurrency: stateType === "map" ? 0 : null,
@@ -405,7 +408,22 @@ export function insertGraphState(
   const machine = findGraphMachine(next.machine, point.machineKey);
   if (!machine) return null;
   if ((selection.kind === "succeed" || selection.kind === "fail") && point.targetKey) return null;
-  const state = createGraphState(machine, selection, point.targetKey, definitions);
+  const continuation = selection.kind === "parallel" ? parallelContinuation(machine, point) : null;
+  const state = createGraphState(machine, selection, continuation ? null : point.targetKey, definitions);
+  if (continuation) {
+    continuation.forEach((item) => { item.position = null; });
+    const movedKeys = new Set(continuation.map((item) => item.key));
+    state.branches = [
+      {
+        key: nextGraphKey("branch"),
+        start_key: point.targetKey,
+        states: continuation,
+        context_position: null,
+      },
+      createEmptyGraphMachine("branch"),
+    ];
+    machine.states = machine.states.filter((item) => !movedKeys.has(item.key));
+  }
   machine.states.push(state);
   setInsertionTarget(machine, point, state.key);
   clearGraphMachineLayout(next, machine);
