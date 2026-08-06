@@ -45,6 +45,7 @@ export type FlowTopologyNodeData = {
   nestedMachineKey?: string;
   nestedRuntimeScopeId?: string;
   nestedLabel?: string;
+  nestedInsertionPoint?: FlowGraphInsertionPoint;
   stateCount?: number;
   parallelStateKey?: string;
   editable?: boolean;
@@ -61,6 +62,7 @@ export type FlowTopologyNodeData = {
   }>;
   onInsert?: (point: FlowGraphInsertionPoint, anchor: { x: number; y: number }) => void;
   onInsertAfter?: (anchor: { x: number; y: number }) => void;
+  onInsertNested?: (anchor: { x: number; y: number }) => void;
   onRequestDelete?: () => void;
   onEnterNested?: () => void;
 };
@@ -318,8 +320,15 @@ export function buildFlowGraphTopology(
           nestedMachineKey: branch.key,
           nestedRuntimeScopeId,
           nestedLabel: `并行分支 ${index + 1}`,
+          nestedInsertionPoint: branch.states.length === 0 ? {
+            machineKey: branch.key,
+            sourceKey: null,
+            targetKey: null,
+            relation: "start",
+          } : undefined,
           stateCount: branch.states.length,
           parallelStateKey: state.key,
+          editable,
           accessibleLabel: `进入并行分支 ${index + 1}`,
         }));
         const branchEdge = flowEdge(source, branchId, edgeIndex++, `支路 ${index + 1}`, "parallel");

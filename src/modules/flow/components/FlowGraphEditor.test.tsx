@@ -167,6 +167,27 @@ describe("Flow graph editor", () => {
       .getByRole("button", { name: "并行分支 1" })).toBeDisabled();
   });
 
+  it("adds the first node directly from an empty Parallel branch", async () => {
+    const user = userEvent.setup();
+    const initial = createEmptyGraphDraft("flow.parallel-empty", "未分类");
+    const first = insertGraphState(initial, {
+      machineKey: initial.machine.key,
+      sourceKey: null,
+      targetKey: null,
+      relation: "start",
+    }, { kind: "parallel" }, [definition]);
+    expect(first).not.toBeNull();
+    render(<div className="h-[640px]"><EditorHarness initial={first!.draft} /></div>);
+
+    await user.click(await screen.findByRole("button", { name: "在并行分支 2 添加节点" }));
+    await user.click(within(await screen.findByRole("dialog", { name: "添加节点" }))
+      .getByRole("option", { name: /数据转换/ }));
+
+    expect(screen.queryByRole("button", { name: "在并行分支 2 添加节点" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "展开并行分支 2" }));
+    expect(await screen.findByRole("group", { name: "编辑数据转换 pass" })).toBeVisible();
+  });
+
   it("optimizes the current graph layer from the canvas controls", async () => {
     const user = userEvent.setup();
     const initial = graphDraftFromSummary({

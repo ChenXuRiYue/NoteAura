@@ -18,7 +18,6 @@ import {
 import "@xyflow/react/dist/style.css";
 import {
   AlertCircle,
-  ChevronRight,
   CircleCheck,
   CircleX,
   GitBranch,
@@ -39,6 +38,7 @@ import type { FlowGraphInsertionPoint, FlowRunStatus } from "../types";
 import { runStatusText } from "../utils";
 import type { FlowTopologyEdge, FlowTopologyNode } from "../utils/topology";
 import { FlowCanvasControl } from "./FlowCanvasControl";
+import { FlowBranchActions } from "./FlowBranchActions";
 import { FlowConnectionEdge } from "./FlowConnectionEdge";
 import { FlowInsertControl } from "./FlowInsertControl";
 import { FlowNodeToolbar } from "./FlowNodeToolbar";
@@ -192,20 +192,11 @@ function FlowNodeCard({ data, selected }: NodeProps<FlowTopologyNode>) {
         </span>
         {text(false)}
         {status}
-        {data.nestedMachineKey && data.onEnterNested && (
-          <button
-            type="button"
-            className="nodrag nopan flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-            aria-label={`展开${data.nestedLabel || data.label}`}
-            title="展开并行分支"
-            onClick={(event) => {
-              event.stopPropagation();
-              data.onEnterNested?.();
-            }}
-          >
-            <ChevronRight className="size-4" />
-          </button>
-        )}
+        <FlowBranchActions
+          label={data.nestedLabel || data.label}
+          onInsert={data.onInsertNested}
+          onEnter={data.nestedMachineKey ? data.onEnterNested : undefined}
+        />
         <NodeHandles data={data} selected={selected} />
       </div>
     );
@@ -355,6 +346,9 @@ export function FlowCanvas({
           onInsert: node.data.editable && onAddAt ? onAddAt : undefined,
           onInsertAfter: node.data.editable && insertionPoint && onAddAt
             ? (anchor: { x: number; y: number }) => onAddAt(insertionPoint, anchor)
+            : undefined,
+          onInsertNested: node.data.editable && node.data.nestedInsertionPoint && onAddAt
+            ? (anchor: { x: number; y: number }) => onAddAt(node.data.nestedInsertionPoint!, anchor)
             : undefined,
           onRequestDelete: node.data.editable && node.data.graphStateKey && onRequestDeleteNode
             ? () => onRequestDeleteNode(node.id)
