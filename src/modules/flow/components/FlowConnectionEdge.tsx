@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   BaseEdge,
   EdgeLabelRenderer,
@@ -57,6 +58,7 @@ function routeMidpoint(points: FlowGraphPoint[]) {
 }
 
 export function FlowConnectionEdge(props: EdgeProps<FlowTopologyEdge>) {
+  const [labelExpanded, setLabelExpanded] = useState(false);
   const route = props.data?.route ?? [];
   const routeStart = route[0];
   const routeEnd = route[route.length - 1];
@@ -83,7 +85,23 @@ export function FlowConnectionEdge(props: EdgeProps<FlowTopologyEdge>) {
           className="pointer-events-none absolute flex items-center gap-1.5"
           style={{ transform: `translate(-50%, -50%) translate(${midpoint.x}px, ${midpoint.y}px)` }}
         >
-          {props.label && <span className="rounded-full bg-background/90 px-1.5 py-0.5 na-caption text-muted-foreground shadow-sm">{String(props.label)}</span>}
+          {props.label && (
+            <button
+              type="button"
+              aria-expanded={labelExpanded}
+              className={cn(
+                "nodrag nopan pointer-events-auto bg-background/90 px-1.5 py-0.5 text-left na-caption text-muted-foreground shadow-sm",
+                labelExpanded ? "max-w-64 break-all" : "max-w-28 truncate",
+              )}
+              title={labelExpanded ? "收起线路说明" : String(props.label)}
+              onClick={(event) => {
+                event.stopPropagation();
+                setLabelExpanded((expanded) => !expanded);
+              }}
+            >
+              {String(props.label)}
+            </button>
+          )}
           {props.data?.editable && props.data.insertionPoint && props.data.onInsert && (
             <button
               type="button"

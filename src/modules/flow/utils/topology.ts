@@ -60,6 +60,7 @@ export type FlowTopologyNodeData = {
     insertionPoint?: FlowGraphInsertionPoint;
   }>;
   onInsert?: (point: FlowGraphInsertionPoint, anchor: { x: number; y: number }) => void;
+  onEnterNested?: () => void;
 };
 
 export type FlowTopologyNode = Node<FlowTopologyNodeData, "flow">;

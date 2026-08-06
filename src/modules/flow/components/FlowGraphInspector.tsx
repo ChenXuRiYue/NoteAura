@@ -438,13 +438,13 @@ export function FlowGraphInspector({
     : diagnostics, [diagnostics, selectedState]);
 
   if (editable && selectedState && onChange && onDelete) {
-    return <aside aria-label="焦点属性" className="h-full w-72 shrink-0 border-l bg-muted/10 xl:w-80"><EditableStateInspector key={selectedState.key} draft={draft} machine={machine} state={selectedState} definitions={definitions} diagnostics={diagnostics} onChange={onChange} onDelete={onDelete} onEnterMachine={onEnterMachine} runtimeScopeId={runtimeScopeId} /></aside>;
+    return <aside aria-label="焦点属性" className="h-full w-56 shrink-0 border-l bg-muted/10 md:w-72 xl:w-80"><EditableStateInspector key={selectedState.key} draft={draft} machine={machine} state={selectedState} definitions={definitions} diagnostics={diagnostics} onChange={onChange} onDelete={onDelete} onEnterMachine={onEnterMachine} runtimeScopeId={runtimeScopeId} /></aside>;
   }
   if (editable && selectedTrigger && onChange) {
-    return <aside aria-label="焦点属性" className="flex h-full w-72 shrink-0 flex-col border-l bg-muted/10 xl:w-80"><header className="shrink-0 border-b px-4 py-3"><p className="na-label text-muted-foreground">流程起点</p><h3 className="na-title-section mt-0.5">{triggerName(draft.triggerKind, events)}</h3></header><FlowTriggerConfiguration draft={draft} events={events} onChange={onChange} /></aside>;
+    return <aside aria-label="焦点属性" className="flex h-full w-56 shrink-0 flex-col border-l bg-muted/10 md:w-72 xl:w-80"><header className="shrink-0 border-b px-4 py-3"><p className="na-label text-muted-foreground">流程起点</p><h3 className="na-title-section mt-0.5">{triggerName(draft.triggerKind, events)}</h3></header><FlowTriggerConfiguration draft={draft} events={events} onChange={onChange} /></aside>;
   }
   return (
-    <aside aria-label="焦点属性" className="na-thin-scroll h-full w-72 shrink-0 overflow-y-auto border-l bg-muted/10 xl:w-80">
+    <aside aria-label="焦点属性" className="na-thin-scroll h-full w-56 shrink-0 overflow-y-auto border-l bg-muted/10 md:w-72 xl:w-80">
       <header className="flex min-h-14 items-start gap-2 border-b px-4 py-3">
         <div className="min-w-0 flex-1"><p className="na-label text-muted-foreground">{selectedState ? "节点属性" : selectedTrigger ? "流程起点" : "流程概览"}</p><p className="na-title-section mt-0.5 break-words">{selectedState ? definition?.name || selectedState.comment || selectedState.id : selectedTrigger ? flowTriggerName(draft.triggerKind) : draft.name || "未命名 Flow"}</p></div>
         {(selectedState || selectedTrigger) && <Button type="button" variant="ghost" size="icon" className="size-6" aria-label="返回流程概览" onClick={onClear}><X className="size-3.5" /></Button>}

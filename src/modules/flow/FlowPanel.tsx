@@ -31,6 +31,9 @@ export function FlowPanel() {
     dictionaryKind,
     dictionarySelection,
     editorMode,
+    drafts,
+    activeDraftId,
+    draftSaveStatus,
     graphDraft,
     graphDiagnostics,
     editorYaml,
@@ -47,26 +50,24 @@ export function FlowPanel() {
     setDictionarySelection,
     selectSection,
     selectFlow,
+    selectDraft,
     startCreate,
     startCreateYaml,
     startEdit,
     startEditYaml,
     updateGraphDraft,
     setEditorYaml,
+    saveDraft,
     saveGraph,
     saveYaml,
     cancelEdit,
     toggleEnabled,
     runSelectedFlow,
+    deleteDraft,
     deleteSelected,
   } = useFlowPanel();
 
-  const sidebarDraft = editorMode ? {
-    id: selectedRecord?.summary.id ?? null,
-    name: graphDraft?.name.trim()
-      || selectedRecord?.summary.name
-      || (editorMode === "yaml" ? "YAML 草稿" : "未命名 Flow"),
-  } : null;
+  const activeDraft = drafts.find((draft) => draft.id === activeDraftId) ?? null;
   const activeSectionName = flowSections.find((section) => section.id === activeSection)?.name ?? "任务流库";
   const latestSelectedRun = selectedRecord
     ? runHistory.find((run) => run.flow_id === selectedRecord.summary.id) ?? null
@@ -98,8 +99,11 @@ export function FlowPanel() {
             <FlowList
               flows={flows}
               selectedId={selectedId}
-              draft={sidebarDraft}
+              drafts={drafts}
+              activeDraftId={activeDraftId}
               onSelect={selectFlow}
+              onSelectDraft={selectDraft}
+              onDeleteDraft={deleteDraft}
               onCreate={() => startCreate()}
               onCreateYaml={startCreateYaml}
             />
@@ -112,10 +116,12 @@ export function FlowPanel() {
                   diagnostics={graphDiagnostics}
                   error={editorError}
                   isSaving={isSaving}
-                  isExisting={Boolean(selectedRecord)}
+                  isExisting={Boolean(activeDraft?.publishedFlowId)}
+                  draftSaveStatus={draftSaveStatus}
                   onChange={updateGraphDraft}
-                  onSave={() => void saveGraph()}
-                  onCancel={cancelEdit}
+                  onSaveDraft={() => void saveDraft()}
+                  onPublish={() => void saveGraph()}
+                  onLeave={cancelEdit}
                 />
               ) : editorMode === "yaml" ? (
                 <YamlEditor
@@ -123,10 +129,13 @@ export function FlowPanel() {
                   status={editorStatus}
                   error={editorError}
                   isSaving={isSaving}
-                  isExisting={Boolean(selectedRecord)}
+                  isExisting={Boolean(activeDraft?.publishedFlowId)}
+                  name={activeDraft?.name ?? "YAML 草稿"}
+                  draftSaveStatus={draftSaveStatus}
                   onChange={setEditorYaml}
-                  onSave={() => void saveYaml()}
-                  onCancel={cancelEdit}
+                  onSaveDraft={() => void saveDraft()}
+                  onPublish={() => void saveYaml()}
+                  onLeave={cancelEdit}
                 />
               ) : isLoading ? (
                 <div className="flex h-full items-center justify-center text-sm text-muted-foreground">加载 Flow...</div>

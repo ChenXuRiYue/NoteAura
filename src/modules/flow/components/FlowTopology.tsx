@@ -18,6 +18,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import {
   AlertCircle,
+  ChevronRight,
   CircleCheck,
   CircleX,
   GitBranch,
@@ -133,10 +134,10 @@ function FlowNodeCard({ data, selected }: NodeProps<FlowTopologyNode>) {
   const error = hasError && <AlertCircle className="size-3.5 shrink-0 text-destructive" aria-label="节点需要修复" />;
   const text = (showDescription = true) => (
     <span className="min-w-0 flex-1">
-      <span className="na-caption block text-muted-foreground">{data.eyebrow}</span>
-      <span className="na-body-strong block truncate text-foreground">{data.label}</span>
+      <span className="na-caption block truncate text-muted-foreground" title={data.eyebrow}>{data.eyebrow}</span>
+      <span className="na-body-strong block truncate text-foreground" title={data.label}>{data.label}</span>
       {showDescription && data.description && (
-        <span className="na-caption mt-0.5 block truncate text-muted-foreground">{data.description}</span>
+        <span className="na-caption mt-0.5 block truncate text-muted-foreground" title={data.description}>{data.description}</span>
       )}
     </span>
   );
@@ -190,6 +191,20 @@ function FlowNodeCard({ data, selected }: NodeProps<FlowTopologyNode>) {
         </span>
         {text(false)}
         {status}
+        {data.nestedMachineKey && data.onEnterNested && (
+          <button
+            type="button"
+            className="nodrag nopan flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            aria-label={`展开${data.nestedLabel || data.label}`}
+            title="展开并行分支"
+            onClick={(event) => {
+              event.stopPropagation();
+              data.onEnterNested?.();
+            }}
+          >
+            <ChevronRight className="size-4" />
+          </button>
+        )}
         <NodeHandles data={data} selected={selected} />
       </div>
     );
@@ -282,6 +297,7 @@ export function FlowCanvas({
   edges,
   selectedNodeId,
   onSelectedNodeIdChange,
+  onEnterNested,
   onAddAt,
   editable = false,
   layoutRevision = 0,
@@ -295,6 +311,7 @@ export function FlowCanvas({
   edges: FlowTopologyEdge[];
   selectedNodeId: string | null;
   onSelectedNodeIdChange: (nodeId: string | null) => void;
+  onEnterNested?: (nodeId: string) => void;
   onAddAt?: (point: FlowGraphInsertionPoint, anchor: { x: number; y: number }) => void;
   editable?: boolean;
   layoutRevision?: number;
@@ -312,9 +329,13 @@ export function FlowCanvas({
     () => topologyNodes.map((node) => ({
       ...node,
       selected: node.id === selectedNodeId,
-      data: { ...node.data, onInsert: node.data.editable && onAddAt ? onAddAt : undefined },
+      data: {
+        ...node.data,
+        onInsert: node.data.editable && onAddAt ? onAddAt : undefined,
+        onEnterNested: node.data.nestedMachineKey && onEnterNested ? () => onEnterNested(node.id) : undefined,
+      },
     })),
-    [onAddAt, selectedNodeId, topologyNodes],
+    [onAddAt, onEnterNested, selectedNodeId, topologyNodes],
   );
   const structureKey = [
     topologyNodes.map((node) => node.id).join("|"),

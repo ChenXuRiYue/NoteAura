@@ -37,9 +37,11 @@ function EditorHarness({
       error={null}
       isSaving={false}
       isExisting={false}
+      draftSaveStatus="saved"
       onChange={setDraft}
-      onSave={vi.fn()}
-      onCancel={vi.fn()}
+      onSaveDraft={vi.fn()}
+      onPublish={vi.fn()}
+      onLeave={vi.fn()}
     />
   );
 }
@@ -89,7 +91,7 @@ describe("Flow graph editor", () => {
     expect(screen.queryByLabelText("节点需要修复")).not.toBeInTheDocument();
   });
 
-  it("enters a projected Parallel branch directly and returns through the breadcrumb", async () => {
+  it("selects a Parallel branch before entering it through the explicit control", async () => {
     const user = userEvent.setup();
     const summary: FlowSummary = {
       id: "flow.parallel",
@@ -111,6 +113,8 @@ describe("Flow graph editor", () => {
     render(<div className="h-[640px]"><FlowGraphWorkspace draft={graphDraftFromSummary(summary, "未分类")} definitions={[definition]} events={[]} diagnostics={[]} /></div>);
 
     await user.click(await screen.findByRole("group", { name: "进入并行分支 1" }));
+    expect(screen.queryByRole("navigation", { name: "子流程位置" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "展开并行分支 1" }));
     const breadcrumb = screen.getByRole("navigation", { name: "子流程位置" });
     expect(within(breadcrumb).getByRole("button", { name: "并行分支 1" })).toBeDisabled();
     expect(await screen.findByRole("group", { name: "数据转换 inside" })).toBeVisible();

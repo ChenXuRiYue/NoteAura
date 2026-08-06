@@ -17,7 +17,7 @@ export async function createSavedTwoNodeFlow(page: Page) {
   await nodeLibrary.getByRole("option", { name: /同步数据中心/ }).click();
   await page.getByRole("button", { name: "添加节点", exact: true }).click();
   await page.getByRole("dialog", { name: "添加节点" }).getByRole("option", { name: /同步数据中心/ }).click();
-  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await page.getByRole("button", { name: "发布", exact: true }).click();
 }
 
 export async function expectFlowGraphOpticallyPlaced(page: Page) {
@@ -88,7 +88,8 @@ export async function editSavedFlowGraph(page: Page, tauri: TauriCalls) {
   const editableEdges = page.locator(".react-flow__edge.selectable");
   await expect(editableEdges).toHaveCount(2);
   const connectionEdge = editableEdges.nth(1);
-  const connectionBounds = await connectionEdge.boundingBox();
+  const connectionHitArea = connectionEdge.locator(".react-flow__edge-interaction");
+  const connectionBounds = await connectionHitArea.boundingBox();
   expect(connectionBounds).not.toBeNull();
   await page.mouse.click(
     connectionBounds!.x + connectionBounds!.width / 2,
@@ -130,7 +131,7 @@ export async function editSavedFlowGraph(page: Page, tauri: TauriCalls) {
   expect(afterMove!.x - beforeMove!.x).toBeGreaterThan(40);
   expect(afterGraphPosition.x - beforeGraphPosition.x).toBeGreaterThan(80);
   expect(afterGraphPosition.y - beforeGraphPosition.y).toBeGreaterThan(24);
-  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await page.getByRole("button", { name: "发布", exact: true }).click();
   await expect(page.getByText("预览模式")).toBeVisible();
 
   const saveCalls = await tauri.callsFor("flow_save");

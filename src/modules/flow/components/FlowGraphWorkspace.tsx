@@ -99,20 +99,22 @@ export function FlowGraphWorkspace({
 
   const selectTopologyNode = (nodeId: string | null) => {
     const node = topology.nodes.find((item) => item.id === nodeId);
-    if (node?.data.nestedMachineKey && node.data.nestedRuntimeScopeId) {
-      enterMachine(
-        node.data.nestedMachineKey,
-        node.data.nestedLabel || "子流程",
-        node.data.nestedRuntimeScopeId,
-      );
-      return;
-    }
     if (node?.data.kind === "join" && node.data.parallelStateKey) {
       const fork = topology.nodes.find((item) => item.data.graphStateKey === node.data.parallelStateKey);
       setSelectedNodeId(fork?.id ?? nodeId);
       return;
     }
     setSelectedNodeId(nodeId);
+  };
+
+  const enterNestedNode = (nodeId: string) => {
+    const node = topology.nodes.find((item) => item.id === nodeId);
+    if (!node?.data.nestedMachineKey || !node.data.nestedRuntimeScopeId) return;
+    enterMachine(
+      node.data.nestedMachineKey,
+      node.data.nestedLabel || "子流程",
+      node.data.nestedRuntimeScopeId,
+    );
   };
 
   const deleteSelected = (replacementKey?: string | null) => {
@@ -216,6 +218,7 @@ export function FlowGraphWorkspace({
           edges={topology.edges}
           selectedNodeId={selectedNodeId}
           onSelectedNodeIdChange={selectTopologyNode}
+          onEnterNested={enterNestedNode}
           onAddAt={editable ? (point, anchor) => setNodeLibrary({ point, anchor }) : undefined}
           editable={editable}
           layoutRevision={layoutRevision}

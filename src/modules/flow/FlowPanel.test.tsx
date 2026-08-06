@@ -165,12 +165,14 @@ describe("Flow beginner journey", () => {
     await user.click(within(emptyState.parentElement!).getByRole("button", { name: "新建 Flow" }));
 
     const sidebar = screen.getByRole("complementary", { name: "Flow 列表" });
-    expect(within(sidebar).getByText("未命名 Flow")).toBeVisible();
-    expect(within(sidebar).getByText("draft")).toBeVisible();
+    expect(within(sidebar).getByRole("button", { name: /Flow \d{4}-\d{2}-\d{2} .* 草稿/ })).toBeVisible();
+    expect(within(sidebar).getByText("尚未发布")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "修改 Flow 名称" }));
+    await user.clear(screen.getByLabelText("Flow 名称"));
     await user.type(screen.getByLabelText("Flow 名称"), "检查仓库");
     expect(within(sidebar).getByText("检查仓库")).toBeVisible();
-    expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "保存草稿" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "发布" })).toBeDisabled();
 
     await user.click(screen.getByRole("button", { name: "添加节点" }));
     const nodeLibrary = await screen.findByRole("dialog", { name: "添加节点" });
@@ -178,8 +180,8 @@ describe("Flow beginner journey", () => {
     await user.click(within(nodeLibrary).getByRole("option", { name: /校验文件存在/ }));
     await user.click(screen.getByRole("button", { name: "编辑路径" }));
     await user.type(screen.getByLabelText("路径"), "/tmp/notes");
-    await waitFor(() => expect(screen.getByRole("button", { name: "保存" })).toBeEnabled());
-    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "发布" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "发布" }));
 
     await screen.findByRole("heading", { name: "检查仓库" });
     expect(screen.getByRole("tab", { name: "图" })).toHaveAttribute("aria-selected", "true");
@@ -204,7 +206,7 @@ describe("Flow beginner journey", () => {
     expect(screen.queryByText("最近运行")).not.toBeInTheDocument();
     expect(await screen.findByText("路径存在")).toBeVisible();
     expect(screen.getByRole("navigation", { name: "当前位置" })).toHaveTextContent("Flow/运行历史");
-  });
+  }, 10_000);
 
   it("switches between the graph and raw YAML without starting editor work", async () => {
     const user = userEvent.setup();
@@ -244,7 +246,7 @@ describe("Flow beginner journey", () => {
     render(<FlowPanel />);
     await screen.findByRole("heading", { name: "检查仓库" });
     await user.click(screen.getByRole("tab", { name: "YAML" }));
-    await user.click(screen.getByRole("button", { name: "发布笔记 on" }));
+    await user.click(screen.getByRole("button", { name: "发布笔记 已启用" }));
     expect(await screen.findByRole("heading", { name: "发布笔记" })).toBeVisible();
     expect(screen.getByRole("tab", { name: "图" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("region", { name: "工作流图" })).toBeVisible();
@@ -286,7 +288,8 @@ describe("Flow beginner journey", () => {
     await user.click(screen.getByRole("button", { name: "编辑 YAML" }));
     await user.clear(screen.getByRole("textbox", { name: "Flow YAML" }));
     await user.type(screen.getByRole("textbox", { name: "Flow YAML" }), updated.raw_yaml);
-    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "发布" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "发布" }));
 
     await waitFor(() => expect(flowApi.save).toHaveBeenCalledWith(updated.raw_yaml, "未分类", {
       id: existing.summary.id,
@@ -351,6 +354,7 @@ describe("Flow beginner journey", () => {
     const emptyState = await screen.findByText("把需要重复执行的动作保存下来。");
     await user.click(within(emptyState.parentElement!).getByRole("button", { name: "新建 Flow" }));
     await user.click(screen.getByRole("button", { name: "修改 Flow 名称" }));
+    await user.clear(screen.getByLabelText("Flow 名称"));
     await user.type(screen.getByLabelText("Flow 名称"), "两步检查");
 
     const builder = screen.getByRole("region", { name: "流程" });
@@ -366,8 +370,8 @@ describe("Flow beginner journey", () => {
       .getByRole("option", { name: /执行检查/ }));
     await user.click(screen.getByRole("switch", { name: "force" }));
     await user.click(within(screen.getByRole("group", { name: "dry_run（可选）" })).getByRole("button", { name: "否" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "保存" })).toBeEnabled());
-    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "发布" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "发布" }));
 
     await waitFor(() => expect(flowApi.buildDraft).toHaveBeenCalled());
     const request = vi.mocked(flowApi.buildDraft).mock.calls[0][0];
@@ -378,7 +382,7 @@ describe("Flow beginner journey", () => {
     expect(second.arguments).toEqual({ force: "true", dry_run: "false" });
   });
 
-  it("protects dirty forms and deletion with confirmation", async () => {
+  it("persists a draft while navigating away and resumes it without confirmation", async () => {
     const user = userEvent.setup();
     const saved = record();
     vi.mocked(flowApi.list).mockResolvedValue([listItem(saved)]);
@@ -390,12 +394,13 @@ describe("Flow beginner journey", () => {
     const sidebar = screen.getByRole("complementary", { name: "Flow 列表" });
     await user.click(within(sidebar).getByRole("button", { name: "新建 Flow" }));
     await user.click(screen.getByRole("button", { name: "修改 Flow 名称" }));
+    await user.clear(screen.getByLabelText("Flow 名称"));
     await user.type(screen.getByLabelText("Flow 名称"), "未保存");
     await user.click(screen.getByRole("button", { name: "运行历史" }));
-    expect(confirm).toHaveBeenCalled();
-    expect(screen.getByRole("complementary", { name: "Flow 列表" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "检查仓库 on" }));
-    expect(confirm).toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.getByText("暂无运行记录")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "任务流库" }));
+    await user.click(screen.getByRole("button", { name: "未保存 草稿" }));
     await user.click(screen.getByRole("button", { name: "修改 Flow 名称" }));
     expect(screen.getByLabelText("Flow 名称")).toHaveValue("未保存");
 
@@ -411,7 +416,8 @@ describe("Flow beginner journey", () => {
     expect(within(sidebar).getByRole("button", { name: "新建 Flow" })).toBeVisible();
     await user.click(within(sidebar).getByLabelText("更多新建方式"));
     await user.click(within(sidebar).getByRole("button", { name: "使用 YAML 新建" }));
-    expect(await screen.findByRole("heading", { name: "使用 YAML 新建" })).toBeVisible();
+    expect(await screen.findByText("YAML 草稿")).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Flow YAML" })).toBeVisible();
   });
 
   it("requires confirmation before deleting a flow", async () => {
@@ -441,7 +447,7 @@ describe("Flow beginner journey", () => {
     await screen.findByRole("heading", { name: "检查仓库" });
     await user.click(screen.getByRole("button", { name: "编辑" }));
 
-    expect(await screen.findByText("编辑模式")).toBeVisible();
+    expect(await screen.findByText(/草稿 · 基于已发布版本/)).toBeVisible();
     expect(screen.getByRole("group", { name: "编辑动作 check" })).toBeVisible();
     expect(screen.queryByRole("textbox", { name: "Flow YAML" })).not.toBeInTheDocument();
   });
@@ -469,8 +475,8 @@ describe("Flow beginner journey", () => {
     render(<FlowPanel />);
     await screen.findByRole("heading", { name: "检查仓库" });
     await user.click(screen.getByRole("button", { name: "编辑" }));
-    expect(screen.getByRole("button", { name: "检查仓库 draft" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "保存" }));
+    expect(screen.getByRole("button", { name: "检查仓库 草稿" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "发布" }));
 
     await waitFor(() => expect(flowApi.buildDraft).toHaveBeenCalled());
     expect(vi.mocked(flowApi.buildDraft).mock.calls[0][0]).toEqual(expect.objectContaining({

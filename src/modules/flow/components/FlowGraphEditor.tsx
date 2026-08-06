@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pencil, Redo2, Save, Undo2 } from "lucide-react";
+import { CloudUpload, Eye, Pencil, Redo2, Save, Undo2, X } from "lucide-react";
 
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
@@ -36,9 +36,11 @@ export function FlowGraphEditor({
   error,
   isSaving,
   isExisting,
+  draftSaveStatus,
   onChange,
-  onSave,
-  onCancel,
+  onSaveDraft,
+  onPublish,
+  onLeave,
 }: {
   draft: FlowGraphDraft;
   definitions: FlowNodeDefinition[];
@@ -47,9 +49,11 @@ export function FlowGraphEditor({
   error: string | null;
   isSaving: boolean;
   isExisting: boolean;
+  draftSaveStatus: "saved" | "saving" | "error";
   onChange: (draft: FlowGraphDraft) => void;
-  onSave: () => void;
-  onCancel: () => void;
+  onSaveDraft: () => void;
+  onPublish: () => void;
+  onLeave: () => void;
 }) {
   const [isEditingName, setIsEditingName] = useState(false);
   const [, forceHistoryRender] = useState(0);
@@ -101,9 +105,14 @@ export function FlowGraphEditor({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-3 py-2.5 sm:px-5">
-        <div className="min-w-0 flex-1">
-          <p className="na-caption font-medium text-muted-foreground">{isExisting ? "编辑模式" : "新建 Flow · 编辑模式"}</p>
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b px-3 py-2.5 sm:px-5">
+        <div className="min-w-0 flex-1 basis-full xl:basis-0">
+          <p className="na-caption font-medium text-muted-foreground">
+            {isExisting ? "草稿 · 基于已发布版本" : "新建草稿"}
+            <span className={draftSaveStatus === "error" ? "ml-2 text-destructive" : "ml-2 font-normal"}>
+              {draftSaveStatus === "saving" ? "保存中" : draftSaveStatus === "error" ? "保存失败" : "已保存"}
+            </span>
+          </p>
           {isEditingName ? (
             <Input
               aria-label="Flow 名称"
@@ -125,13 +134,19 @@ export function FlowGraphEditor({
             </div>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <label className="mr-1 flex items-center gap-1.5"><span className="na-caption text-muted-foreground">启用</span><Switch aria-label="启用 Flow" checked={draft.enabled} onCheckedChange={(enabled) => commit({ ...draft, enabled })} /></label>
+        <div className="flex w-full shrink-0 items-center justify-end gap-1 xl:w-auto">
+          <label className="mr-1 flex items-center gap-1.5"><span className="hidden na-caption text-muted-foreground md:inline">启用</span><Switch aria-label="启用 Flow" checked={draft.enabled} onCheckedChange={(enabled) => commit({ ...draft, enabled })} /></label>
           <HistoryButton label="撤销" disabled={pastRef.current.length === 0} onClick={undo}><Undo2 className="size-3.5" /></HistoryButton>
           <HistoryButton label="重做" disabled={futureRef.current.length === 0} onClick={redo}><Redo2 className="size-3.5" /></HistoryButton>
-          <Button type="button" variant="outline" size="sm" onClick={onCancel}>取消</Button>
-          <Button type="button" size="sm" onClick={onSave} disabled={isSaving || blockingCount > 0}>
-            <Save className="size-3.5" />{isSaving ? "保存中" : "保存"}
+          <Button type="button" variant="outline" size="sm" aria-label={isExisting ? "查看已发布" : "退出编辑"} title={isExisting ? "查看已发布" : "退出编辑"} onClick={onLeave}>
+            {isExisting ? <Eye className="size-3.5 md:hidden" /> : <X className="size-3.5 md:hidden" />}
+            <span className="hidden md:inline">{isExisting ? "查看已发布" : "退出编辑"}</span>
+          </Button>
+          <Button type="button" variant="outline" size="sm" aria-label="保存草稿" title="保存草稿" onClick={onSaveDraft}>
+            <Save className="size-3.5" /><span className="hidden md:inline">保存草稿</span>
+          </Button>
+          <Button type="button" size="sm" aria-label={isSaving ? "发布中" : "发布"} title={isSaving ? "发布中" : "发布"} onClick={onPublish} disabled={isSaving || blockingCount > 0}>
+            <CloudUpload className="size-3.5" /><span className="hidden md:inline">{isSaving ? "发布中" : "发布"}</span>
           </Button>
         </div>
       </header>

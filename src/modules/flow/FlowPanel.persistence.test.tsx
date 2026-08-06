@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { flowApi } from "./api";
+import { FLOW_DRAFTS_STATE_KEY, type FlowDraftCollection } from "./draftState";
 import { FlowPanel } from "./FlowPanel";
+import { graphDraftFromRecord } from "./graphState";
 import type { FlowListItem, FlowNodeDefinition, FlowRecord } from "./types";
 import { FLOW_UI_STATE_KEY, flowUiStore, type FlowUiState } from "./uiState";
 
@@ -123,6 +125,61 @@ describe("Flow workspace persistence", () => {
     await user.click(screen.getByRole("button", { name: "字典" }));
     expect(screen.getByRole("navigation", { name: "当前位置" })).toHaveTextContent("Flow/字典");
     expect(screen.getByRole("complementary", { name: "字典索引" })).toBeVisible();
+  });
+
+  it("persists an incomplete Flow as a draft without publishing it", async () => {
+    const user = userEvent.setup();
+    render(<FlowPanel />);
+    const emptyState = await screen.findByText("把需要重复执行的动作保存下来。");
+
+    await user.click(emptyState.parentElement!.querySelector("button")!);
+    expect(screen.getByRole("button", { name: "发布" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "保存草稿" }));
+
+    await waitFor(() => expect(flowUiStore.set).toHaveBeenCalledWith(
+      FLOW_DRAFTS_STATE_KEY,
+      expect.objectContaining({
+        activeDraftId: expect.stringMatching(/^flow\./),
+        drafts: [expect.objectContaining({ mode: "graph", publishedFlowId: null })],
+      }),
+    ));
+    expect(flowApi.save).not.toHaveBeenCalled();
+  });
+
+  it("restores a persisted draft beside its published Flow", async () => {
+    const user = userEvent.setup();
+    const published = record();
+    const graph = graphDraftFromRecord(published);
+    graph.name = "检查仓库的后续修改";
+    const draftState: FlowDraftCollection = {
+      version: 1,
+      activeDraftId: published.summary.id,
+      drafts: [{
+        id: published.summary.id,
+        flowId: published.summary.id,
+        publishedFlowId: published.summary.id,
+        mode: "graph",
+        name: graph.name,
+        graph,
+        yaml: null,
+        createdAt: "2026-08-06T00:00:00Z",
+        updatedAt: "2026-08-06T00:01:00Z",
+      }],
+    };
+    vi.mocked(flowApi.list).mockResolvedValue([listItem(published)]);
+    vi.mocked(flowApi.get).mockResolvedValue(published);
+    vi.mocked(flowUiStore.get).mockImplementation(async (key) => (
+      key === FLOW_DRAFTS_STATE_KEY ? draftState : persistedUiState({ selectedFlowId: published.summary.id })
+    ));
+
+    render(<FlowPanel />);
+    expect(await screen.findByText(/草稿 · 基于已发布版本/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "检查仓库的后续修改 草稿" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "检查仓库 已启用" })).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "检查仓库 已启用" }));
+    expect(await screen.findByRole("heading", { name: "检查仓库" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "检查仓库的后续修改 草稿" })).toBeVisible();
   });
 
   it("keeps navigation available when view-state persistence fails", async () => {

@@ -1,31 +1,31 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { EXTENSIONS_CHANGED_EVENT } from "@/platform/extensions/events";
-
 import { flowApi } from "../api";
 import { DEFAULT_FLOW_FOLDER, SAMPLE_WORKFLOW } from "../constants";
 import {
-  createEmptyGraphDraft,
+  createGraphEditorDraft,
+  createPublishedEditorDraft,
+  createYamlEditorDraft,
+  FLOW_DRAFTS_STATE_KEY,
+  type FlowEditorDraft,
+} from "../draftState";
+import {
   graphDraftBuildRequest,
-  graphDraftFromRecord,
   graphLayoutFromDraft,
   nextFlowId,
-  serializeGraphDraft,
   validateGraphDraft,
 } from "../graphState";
 import type {
-  EventDefinition,
-  FlowCheckReport,
   FlowListItem,
-  FlowNodeDefinition,
-  FlowRecord,
   FlowRunReport,
-  FlowDiagnostic,
   FlowGraphDraft,
 } from "../types";
 import { FLOW_UI_STATE_KEY, flowUiStore, type FlowPanelSection } from "../uiState";
 import { normalizeFolder } from "../utils";
 import { restorePersistedRun } from "../utils/history";
+import { useFlowDraftPersistence } from "./useFlowDraftPersistence";
+import { useFlowEditorValidation } from "./useFlowEditorValidation";
+import { useFlowRemoteState } from "./useFlowRemoteState";
 import { useFlowWorkspaceState } from "./useFlowWorkspaceState";
 
 export type FlowEditorMode = "graph" | "yaml" | null;
@@ -49,33 +49,34 @@ async function loadPersistedRuns(flows: FlowListItem[]) {
 }
 
 export function useFlowPanel() {
-  const [flows, setFlows] = useState<FlowListItem[]>([]);
-  const [eventDefinitions, setEventDefinitions] = useState<EventDefinition[]>([]);
-  const [nodeDefinitions, setNodeDefinitions] = useState<FlowNodeDefinition[]>([]);
-  const [selectedRecord, setSelectedRecord] = useState<FlowRecord | null>(null);
-  const [selectedCheck, setSelectedCheck] = useState<FlowCheckReport | null>(null);
   const workspace = useFlowWorkspaceState();
   const {
     selectedId, setSelectedId, activeSection, setActiveSection, detailViewMode, setDetailViewMode,
     selectedRunId, setSelectedRunId, dictionaryKind, setDictionaryKind,
     dictionarySelection, setDictionarySelection,
   } = workspace;
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const {
+    flows, setFlows, eventDefinitions, setEventDefinitions, nodeDefinitions, setNodeDefinitions,
+    selectedRecord, setSelectedRecord, selectedCheck, setSelectedCheck,
+  } = useFlowRemoteState({ selectedId, setLoadError, errorMessage });
   const [editorMode, setEditorMode] = useState<FlowEditorMode>(null);
+  const {
+    drafts, activeDraftId, draftSaveStatus, getDrafts, getActiveDraftId,
+    persistDraftsNow, replaceDrafts, restoreDrafts, removeActiveDraft,
+  } = useFlowDraftPersistence();
   const [graphDraft, setGraphDraft] = useState<FlowGraphDraft | null>(null);
-  const [graphBaseline, setGraphBaseline] = useState("");
-  const [graphDiagnostics, setGraphDiagnostics] = useState<FlowDiagnostic[]>([]);
   const [editorYaml, setEditorYamlState] = useState(SAMPLE_WORKFLOW);
-  const [yamlBaseline, setYamlBaseline] = useState(SAMPLE_WORKFLOW);
-  const [editorStatus, setEditorStatus] = useState<"idle" | "valid" | "invalid">("idle");
-  const [editorError, setEditorError] = useState<string | null>(null);
+  const {
+    graphDiagnostics, setGraphDiagnostics, editorStatus, setEditorStatus,
+    editorError, setEditorError,
+  } = useFlowEditorValidation({
+    editorMode, editorYaml, graphDraft, nodeDefinitions, eventDefinitions, errorMessage,
+  });
   const [runHistory, setRunHistory] = useState<FlowRunReport[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isRunningFlow, setIsRunningFlow] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const graphDirty = editorMode === "graph" && serializeGraphDraft(graphDraft) !== graphBaseline;
-  const yamlDirty = editorMode === "yaml" && editorYaml !== yamlBaseline;
-  const hasUnsavedChanges = graphDirty || yamlDirty;
   const loadFlows = useCallback(async (preferredId?: string | null) => {
     const list = await flowApi.list();
     setFlows(list);
@@ -96,12 +97,27 @@ export function useFlowPanel() {
       flowApi.eventCatalog(),
       flowApi.nodeCatalog(),
       flowUiStore.get<unknown>(FLOW_UI_STATE_KEY).catch(() => null),
-    ]).then(([flowList, events, definitions, rawUiState]) => {
+      flowUiStore.get<unknown>(FLOW_DRAFTS_STATE_KEY).catch(() => null),
+    ]).then(([flowList, events, definitions, rawUiState, rawDraftState]) => {
       if (cancelled) return;
       setFlows(flowList);
       setEventDefinitions(events);
       setNodeDefinitions(definitions);
       workspace.restore(flowList, rawUiState);
+      const persistedDrafts = restoreDrafts(rawDraftState);
+      const activeDraft = persistedDrafts.drafts.find((draft) => draft.id === persistedDrafts.activeDraftId);
+      if (activeDraft) {
+        setActiveSection("library");
+        setSelectedId(activeDraft.publishedFlowId);
+        setEditorMode(activeDraft.mode);
+        if (activeDraft.mode === "graph" && activeDraft.graph) {
+          setGraphDraft(activeDraft.graph);
+          setGraphDiagnostics(validateGraphDraft(activeDraft.graph, definitions, events));
+        } else if (activeDraft.mode === "yaml" && activeDraft.yaml !== null) {
+          setEditorYamlState(activeDraft.yaml);
+          setEditorStatus("idle");
+        }
+      }
       void loadPersistedRuns(flowList).then((reports) => {
         if (!cancelled) {
           setRunHistory(reports);
@@ -119,114 +135,38 @@ export function useFlowPanel() {
     });
     return () => { cancelled = true; };
   }, []);
-  useEffect(() => {
-    let cancelled = false;
-    const refreshNodeDefinitions = () => {
-      void Promise.all([flowApi.eventCatalog(), flowApi.nodeCatalog(), flowApi.list()]).then(([events, definitions, flowList]) => {
-        if (cancelled) return;
-        setEventDefinitions(events);
-        setNodeDefinitions(definitions);
-        setFlows(flowList);
-        setLoadError(null);
-      }).catch((error) => {
-        if (!cancelled) setLoadError(errorMessage(error));
-      });
-    };
-    window.addEventListener(EXTENSIONS_CHANGED_EVENT, refreshNodeDefinitions);
-    return () => {
-      cancelled = true;
-      window.removeEventListener(EXTENSIONS_CHANGED_EVENT, refreshNodeDefinitions);
-    };
-  }, []);
-  useEffect(() => {
-    if (!selectedId) {
-      setSelectedRecord(null);
-      setSelectedCheck(null);
+
+  const activateDraft = (draft: FlowEditorDraft) => {
+    setLoadError(null);
+    setActiveSection("library");
+    setSelectedId(draft.publishedFlowId);
+    setEditorError(null);
+    setEditorMode(draft.mode);
+    if (draft.mode === "graph" && draft.graph) {
+      setGraphDraft(draft.graph);
+      setGraphDiagnostics(validateGraphDraft(draft.graph, nodeDefinitions, eventDefinitions));
       return;
     }
-    let cancelled = false;
-    void Promise.all([flowApi.get(selectedId), flowApi.checkSaved(selectedId)]).then(([record, report]) => {
-      if (!cancelled) {
-        setSelectedRecord(record);
-        setSelectedCheck(report);
-      }
-    }).catch((error) => {
-      if (!cancelled) {
-        setSelectedRecord(null);
-        setSelectedCheck(null);
-        setLoadError(errorMessage(error));
-      }
-    });
-    return () => { cancelled = true; };
-  }, [nodeDefinitions, selectedId]);
+    setGraphDraft(null);
+    setGraphDiagnostics([]);
+    setEditorYamlState(draft.yaml ?? "");
+    setEditorStatus("idle");
+  };
 
-  useEffect(() => {
-    if (editorMode !== "yaml") return;
-    if (!editorYaml.trim()) {
-      setEditorStatus("idle");
-      setEditorError(null);
-      return;
-    }
-    let cancelled = false;
-    const handle = window.setTimeout(() => {
-      void flowApi.check(editorYaml).then((report) => {
-        if (!cancelled) {
-          const blocking = report.diagnostics.filter((diagnostic) => diagnostic.severity === "error");
-          setEditorStatus(report.valid ? "valid" : "invalid");
-          setEditorError(report.valid ? null : blocking.map((diagnostic) => diagnostic.message).join("；"));
-        }
-      }).catch((error) => {
-        if (!cancelled) {
-          setEditorStatus("invalid");
-          setEditorError(errorMessage(error));
-        }
-      });
-    }, 250);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(handle);
-    };
-  }, [editorMode, editorYaml]);
-
-  useEffect(() => {
-    if (editorMode !== "graph" || !graphDraft) return;
-    const localDiagnostics = validateGraphDraft(graphDraft, nodeDefinitions, eventDefinitions);
-    if (localDiagnostics.length > 0) {
-      setGraphDiagnostics(localDiagnostics);
-      setEditorError(null);
-      return;
-    }
-    let cancelled = false;
-    const handle = window.setTimeout(() => {
-      void flowApi.buildDraft(graphDraftBuildRequest(graphDraft)).then((draft) => {
-        if (!cancelled) {
-          setGraphDiagnostics(draft.diagnostics);
-          setEditorError(null);
-        }
-      }).catch((error) => {
-        if (!cancelled) {
-          setGraphDiagnostics([]);
-          setEditorError(errorMessage(error));
-        }
-      });
-    }, 250);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(handle);
-    };
-  }, [editorMode, eventDefinitions, graphDraft, nodeDefinitions]);
-
-  const confirmDiscard = useCallback(() => {
-    return !hasUnsavedChanges || window.confirm("当前 Flow 还有未保存的修改，确定要放弃吗？");
-  }, [hasUnsavedChanges]);
+  const selectDraft = (id: string) => {
+    const draft = getDrafts().find((item) => item.id === id);
+    if (!draft) return;
+    replaceDrafts(getDrafts(), id, true);
+    activateDraft(draft);
+  };
 
   const selectFlow = (id: string) => {
-    if (id === selectedId && editorMode === null) {
+    if (id === selectedId && editorMode === null && activeDraftId === null) {
       setActiveSection("library");
       setDetailViewMode("graph");
       return;
     }
-    if (!confirmDiscard()) return;
+    replaceDrafts(getDrafts(), null, true);
     setEditorMode(null);
     setEditorError(null);
     setLoadError(null);
@@ -238,7 +178,7 @@ export function useFlowPanel() {
 
   const selectSection = (section: FlowPanelSection) => {
     if (section === activeSection) return;
-    if (!confirmDiscard()) return;
+    replaceDrafts(getDrafts(), null, true);
     setEditorMode(null);
     setEditorError(null);
     setGraphDraft(null);
@@ -249,65 +189,73 @@ export function useFlowPanel() {
   };
 
   const startCreate = (triggerKind = "workflow_dispatch") => {
-    if (!confirmDiscard()) return;
-    setLoadError(null);
-    setActiveSection("library");
-    const draft = createEmptyGraphDraft(nextFlowId(), DEFAULT_FLOW_FOLDER, triggerKind);
-    setSelectedId(null);
+    const draft = createGraphEditorDraft(triggerKind);
+    replaceDrafts([draft, ...getDrafts()], draft.id, true);
     setSelectedRecord(null);
-    setGraphDraft(draft);
-    setGraphBaseline(serializeGraphDraft(draft));
-    setGraphDiagnostics(validateGraphDraft(draft, nodeDefinitions, eventDefinitions));
-    setEditorError(null);
-    setEditorMode("graph");
+    activateDraft(draft);
   };
 
   const startCreateYaml = () => {
-    if (!confirmDiscard()) return;
-    setLoadError(null);
-    setActiveSection("library");
-    setSelectedId(null);
+    const draft = createYamlEditorDraft();
+    replaceDrafts([draft, ...getDrafts()], draft.id, true);
     setSelectedRecord(null);
-    setEditorYamlState(SAMPLE_WORKFLOW);
-    setYamlBaseline(SAMPLE_WORKFLOW);
-    setEditorStatus("idle");
-    setEditorError(null);
-    setEditorMode("yaml");
+    activateDraft(draft);
   };
 
   const startEdit = () => {
     if (!selectedRecord) return;
     setLoadError(null);
+    const existingDraft = getDrafts().find((draft) => draft.publishedFlowId === selectedRecord.summary.id);
+    if (existingDraft) {
+      selectDraft(existingDraft.id);
+      return;
+    }
     if (selectedCheck?.diagnostics.some((item) => item.code === "invalid_workflow")) {
       startEditYaml();
       return;
     }
-    const draft = graphDraftFromRecord(selectedRecord);
-    setGraphDraft(draft);
-    setGraphBaseline(serializeGraphDraft(draft));
-    setGraphDiagnostics(validateGraphDraft(draft, nodeDefinitions, eventDefinitions));
-    setEditorError(null);
-    setEditorMode("graph");
+    const draft = createPublishedEditorDraft(selectedRecord, "graph");
+    replaceDrafts([draft, ...getDrafts()], draft.id, true);
+    activateDraft(draft);
   };
 
   const startEditYaml = () => {
-    if (!selectedRecord || !confirmDiscard()) return;
+    if (!selectedRecord) return;
     setLoadError(null);
-    setEditorYamlState(selectedRecord.raw_yaml);
-    setYamlBaseline(selectedRecord.raw_yaml);
-    setEditorStatus("idle");
-    setEditorError(null);
-    setEditorMode("yaml");
+    const existingDraft = getDrafts().find((draft) => draft.publishedFlowId === selectedRecord.summary.id);
+    if (existingDraft) {
+      selectDraft(existingDraft.id);
+      return;
+    }
+    const draft = createPublishedEditorDraft(selectedRecord, "yaml");
+    replaceDrafts([draft, ...getDrafts()], draft.id, true);
+    activateDraft(draft);
   };
 
   const updateGraphDraft = (draft: FlowGraphDraft) => {
     setGraphDraft(draft);
     setEditorError(null);
+    const now = new Date().toISOString();
+    replaceDrafts(getDrafts().map((item) => item.id === getActiveDraftId()
+      ? { ...item, name: draft.name.trim() || item.name, graph: draft, updatedAt: now }
+      : item));
   };
 
   const setEditorYaml = (yaml: string) => {
     setEditorYamlState(yaml);
     setEditorError(null);
+    const now = new Date().toISOString();
+    replaceDrafts(getDrafts().map((item) => item.id === getActiveDraftId()
+      ? { ...item, yaml, updatedAt: now }
+      : item));
+  };
+
+  const saveDraft = async () => {
+    try {
+      await persistDraftsNow();
+    } catch (error) {
+      setEditorError(`草稿保存失败：${errorMessage(error)}`);
+    }
   };
 
   const saveGraph = async () => {
@@ -342,6 +290,7 @@ export function useFlowPanel() {
       setEditorMode(null);
       setGraphDraft(null);
       setGraphDiagnostics([]);
+      await removeActiveDraft();
       await loadFlows(record.summary.id);
     } catch (error) {
       setEditorError(errorMessage(error));
@@ -358,9 +307,10 @@ export function useFlowPanel() {
     }
     setIsSaving(true);
     try {
+      const activeDraft = getDrafts().find((draft) => draft.id === getActiveDraftId());
       const folder = selectedRecord ? normalizeFolder(selectedRecord.folder, selectedRecord.summary) : DEFAULT_FLOW_FOLDER;
       const record = await flowApi.save(editorYaml, folder, {
-        id: selectedRecord?.summary.id ?? nextFlowId(),
+        id: activeDraft?.flowId ?? selectedRecord?.summary.id ?? nextFlowId(),
         enabled: selectedRecord?.enabled ?? true,
         description: selectedRecord?.summary.description,
       });
@@ -369,6 +319,7 @@ export function useFlowPanel() {
       setSelectedId(record.summary.id);
       setDetailViewMode("yaml");
       setEditorMode(null);
+      await removeActiveDraft();
       await loadFlows(record.summary.id);
     } catch (error) {
       setEditorStatus("invalid");
@@ -379,12 +330,28 @@ export function useFlowPanel() {
   };
 
   const cancelEdit = () => {
-    if (!confirmDiscard()) return;
+    replaceDrafts(getDrafts(), null, true);
     setEditorMode(null);
     setEditorError(null);
     setGraphDraft(null);
     setGraphDiagnostics([]);
     if (!selectedId && flows.length > 0) setSelectedId(flows[0].id);
+  };
+
+  const deleteDraft = (id: string) => {
+    const currentDrafts = getDrafts();
+    const draft = currentDrafts.find((item) => item.id === id);
+    if (!draft || !window.confirm(`确定删除草稿“${draft.name}”吗？`)) return;
+    const nextDrafts = currentDrafts.filter((item) => item.id !== id);
+    const wasActive = getActiveDraftId() === id;
+    replaceDrafts(nextDrafts, wasActive ? null : getActiveDraftId(), true);
+    if (wasActive) {
+      setEditorMode(null);
+      setEditorError(null);
+      setGraphDraft(null);
+      setGraphDiagnostics([]);
+      setSelectedId(draft.publishedFlowId ?? flows[0]?.id ?? null);
+    }
   };
 
   const toggleEnabled = async (enabled: boolean) => {
@@ -428,6 +395,9 @@ export function useFlowPanel() {
       setEditorMode(null);
       setDetailViewMode("graph");
       setSelectedRecord(null);
+      const currentDrafts = getDrafts();
+      const nextDrafts = currentDrafts.filter((draft) => draft.publishedFlowId !== id);
+      if (nextDrafts.length !== currentDrafts.length) replaceDrafts(nextDrafts, null, true);
       await loadFlows(null);
     } catch (error) {
       setLoadError(errorMessage(error));
@@ -447,6 +417,9 @@ export function useFlowPanel() {
     dictionaryKind,
     dictionarySelection,
     editorMode,
+    drafts,
+    activeDraftId,
+    draftSaveStatus,
     graphDraft,
     graphDiagnostics,
     editorYaml,
@@ -463,17 +436,20 @@ export function useFlowPanel() {
     setDictionarySelection,
     selectSection,
     selectFlow,
+    selectDraft,
     startCreate,
     startCreateYaml,
     startEdit,
     startEditYaml,
     updateGraphDraft,
     setEditorYaml,
+    saveDraft,
     saveGraph,
     saveYaml,
     cancelEdit,
     toggleEnabled,
     runSelectedFlow,
+    deleteDraft,
     deleteSelected,
   };
 }

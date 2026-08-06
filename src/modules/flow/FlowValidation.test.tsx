@@ -90,12 +90,12 @@ describe("Flow validation", () => {
     vi.mocked(flowApi.setEnabled).mockResolvedValue(enabled);
 
     render(<FlowPanel />);
-    expect(await screen.findByRole("button", { name: "检查仓库 off" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "检查仓库 已停用" })).toBeVisible();
     expect(await screen.findByRole("button", { name: "运行" })).toBeDisabled();
 
     await user.click(screen.getByRole("switch", { name: "启用 Flow" }));
     await waitFor(() => expect(flowApi.setEnabled).toHaveBeenCalledWith("flow.check", true));
-    expect(screen.getByRole("button", { name: "检查仓库 on" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "检查仓库 已启用" })).toBeVisible();
     expect(screen.getByRole("button", { name: "运行" })).toBeEnabled();
   });
 
@@ -124,7 +124,7 @@ describe("Flow validation", () => {
     expect(screen.getByRole("button", { name: "运行" })).toBeDisabled();
 
     await user.click(screen.getByRole("button", { name: "编辑" }));
-    expect(screen.getByText("编辑模式")).toBeVisible();
+    expect(screen.getByText(/草稿 · 基于已发布版本/)).toBeVisible();
     expect(screen.getByRole("region", { name: "工作流画布" })).toBeVisible();
     expect(screen.getAllByText("动作不可用").length).toBeGreaterThan(0);
   });
