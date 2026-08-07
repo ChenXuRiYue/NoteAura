@@ -373,8 +373,8 @@ describe("Flow beginner journey", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "发布" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "发布" }));
 
-    await waitFor(() => expect(flowApi.buildDraft).toHaveBeenCalled());
-    const request = vi.mocked(flowApi.buildDraft).mock.calls[0][0];
+    await waitFor(() => expect(flowApi.save).toHaveBeenCalled());
+    const request = vi.mocked(flowApi.buildDraft).mock.lastCall![0];
     const first = request.machine.states.find((state) => state.resource === definition.uses)!;
     const second = request.machine.states.find((state) => state.resource === booleanDefinition.uses)!;
     expect(request.machine.start_at).toBe(first.id);

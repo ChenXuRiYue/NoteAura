@@ -98,12 +98,19 @@ function persistedUiState(overrides: Partial<FlowUiState> = {}): FlowUiState {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  const saved = record();
   vi.mocked(flowApi.list).mockResolvedValue([]);
   vi.mocked(flowApi.eventCatalog).mockResolvedValue([]);
   vi.mocked(flowApi.nodeCatalog).mockResolvedValue([definition]);
   vi.mocked(flowApi.get).mockResolvedValue(null);
   vi.mocked(flowApi.check).mockResolvedValue({ valid: true, diagnostics: [] });
   vi.mocked(flowApi.checkSaved).mockResolvedValue({ valid: true, diagnostics: [] });
+  vi.mocked(flowApi.buildDraft).mockResolvedValue({
+    raw_yaml: saved.raw_yaml,
+    summary: saved.summary,
+    nodes: [],
+    diagnostics: [],
+  });
   vi.mocked(flowApi.listRuns).mockResolvedValue([]);
   vi.mocked(flowApi.runResult).mockResolvedValue(null);
   vi.mocked(flowUiStore.get).mockResolvedValue(null);
