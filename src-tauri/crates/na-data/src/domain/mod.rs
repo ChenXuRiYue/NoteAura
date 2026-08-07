@@ -4,6 +4,7 @@ mod credentials;
 mod credentials_store;
 mod dynamic;
 mod flow;
+mod flow_intent;
 mod hub;
 mod plugin_containers;
 mod plugin_data;
@@ -19,6 +20,9 @@ pub use credentials::{CredentialsRepository, CredentialsRepositoryMut};
 pub use credentials_store::{DataCenterConfigCredentialStatus, GitCredentials};
 pub use dynamic::{DynamicDataRepository, DynamicDataRepositoryMut, DynamicNamespaceInfo};
 pub use flow::{FlowDefinitionRepository, FlowDefinitionRepositoryMut};
+pub use flow_intent::{
+    FlowIntentRepository, FlowIntentRepositoryMut, FlowIntentStatus, PersistedFlowRunIntent,
+};
 pub use hub::DataHub;
 pub use plugin_containers::{
     PluginContainerRecord, PluginContainerRepository, PluginContainerRepositoryMut,

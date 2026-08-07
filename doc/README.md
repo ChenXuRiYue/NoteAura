@@ -34,8 +34,10 @@ doc/
 │   ├── 静态HTML构建器设计.md
 │   ├── Pages发布目标设计.md
 │   └── Pages发布落地计划.md
-├── UI/                          ← 前端视觉与组件规范
-│   └── 全局UI规范.md
+├── UI/                          ← 产品设计语言、前端视觉与组件规范
+│   ├── NoteAura设计语言.md      ← 产品级设计原则、Tauri 窗口与验收门槛
+│   ├── 全局UI规范.md            ← token、Tailwind、shadcn 与通用组件规范
+│   └── Core模块顶栏规范.md      ← Core 顶栏与 DomainTrail 专项规范
 ├── 开发日志/                    ← 按时间顺序的开发过程记录
 │   ├── 开发记录-01-UI基建与插件Shell.md
 │   └── 重构记录.md              ← src-tauri/src/lib.rs 命令层拆分重构
@@ -71,12 +73,14 @@ doc/
 | `站点/静态HTML构建器设计.md` | `na-site` Markdown → 静态站点构建设计 |
 | `站点/Pages发布目标设计.md` | Pages 发布目标配置与发布流程设计 |
 | `站点/Pages发布落地计划.md` | Pages 发布功能落地实现计划 |
-| `工作流/流体系设计规范.md` | `na-flow` GitHub Actions 子集 + CloudEvents 规范 |
+| `工作流/流体系设计规范.md` | `na-flow` ASL 状态机 + JSONata 子集 + CloudEvents 规范 |
 | `工作流/流节点设计.md` | Flow 节点概念与拆分原则 |
 | `工作流/流构造与执行技术实现.md` | Flow 构造草稿、Runner、Tauri 命令实现 |
 | `工作流/工作流操作说明手册.md` | 工作流模块操作说明 |
 | `工作流/流节点能力边界手册.md` | 内置 Flow 节点输入输出与能力边界 |
 | `工作流/Flow节点使用速查与片段.md` | 节点用法与 YAML 片段 |
 | `工作流/事件池.md` | 事件池设计 |
-| `UI/全局UI规范.md` | 前端视觉与组件规范 |
+| `UI/NoteAura设计语言.md` | 产品气质、Tauri 窗口、页面模型、Flow 画布、插件契约与设计验收门槛 |
+| `UI/全局UI规范.md` | token、Tailwind、shadcn 与通用组件实现规范 |
+| `UI/Core模块顶栏规范.md` | Core 顶栏与 DomainTrail 专项规范 |
 | `开发日志/重构记录.md` | `src-tauri/src/lib.rs` 命令层拆分重构过程记录 |

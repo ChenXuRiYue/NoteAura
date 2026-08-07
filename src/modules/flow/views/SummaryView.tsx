@@ -1,187 +1,214 @@
-import { CheckCircle2, Code2, Eye, FilePenLine, ListPlus, Play, Radio, Workflow } from "lucide-react";
+import { useMemo, useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { Code2, MoreHorizontal, Pencil, Play, Trash2, Workflow } from "lucide-react";
 
-import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Switch } from "@/shared/ui/switch";
 import { cn } from "@/shared/lib/utils";
-import { Metric, SectionHeader } from "../components/shared";
-import type { FlowRecord, FlowRunReport } from "../types";
-import { flowFileName, formatTime, normalizeFolder, runStatusText, runStatusTone, shortJson, statusTone, triggerText } from "../utils";
+import { FlowGraphWorkspace } from "../components/FlowGraphWorkspace";
+import { YamlPreview } from "../components/YamlPreview";
+import { graphDraftFromRecord } from "../graphState";
+import type {
+  EventDefinition,
+  FlowDetailViewMode,
+  FlowCheckReport,
+  FlowNodeDefinition,
+  FlowRecord,
+  FlowRunReport,
+} from "../types";
+
+function ViewTab({
+  mode,
+  activeMode,
+  id,
+  controls,
+  buttonRef,
+  onChange,
+  onKeyDown,
+  children,
+}: {
+  mode: FlowDetailViewMode;
+  activeMode: FlowDetailViewMode;
+  id: string;
+  controls: string;
+  buttonRef: RefObject<HTMLButtonElement | null>;
+  onChange: (mode: FlowDetailViewMode) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  children: ReactNode;
+}) {
+  const active = mode === activeMode;
+  return (
+    <button
+      ref={buttonRef}
+      id={id}
+      type="button"
+      role="tab"
+      aria-selected={active}
+      aria-controls={controls}
+      tabIndex={active ? 0 : -1}
+      className={cn(
+        "flex h-7 items-center gap-1.5 rounded px-2.5 na-caption transition-colors",
+        active ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+      )}
+      onClick={() => onChange(mode)}
+      onKeyDown={onKeyDown}
+    >
+      {children}
+    </button>
+  );
+}
+
+function ViewTabs({
+  mode,
+  onChange,
+}: {
+  mode: FlowDetailViewMode;
+  onChange: (mode: FlowDetailViewMode) => void;
+}) {
+  const graphRef = useRef<HTMLButtonElement>(null);
+  const yamlRef = useRef<HTMLButtonElement>(null);
+  const selectAndFocus = (nextMode: FlowDetailViewMode) => {
+    onChange(nextMode);
+    window.requestAnimationFrame(() => (nextMode === "graph" ? graphRef : yamlRef).current?.focus());
+  };
+  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    selectAndFocus(mode === "graph" ? "yaml" : "graph");
+  };
+
+  return (
+    <div role="tablist" aria-label="Flow 查看方式" className="inline-flex rounded-md bg-muted p-0.5">
+      <ViewTab mode="graph" activeMode={mode} id="flow-graph-tab" controls="flow-graph-panel" buttonRef={graphRef} onChange={onChange} onKeyDown={handleKeyDown}>
+        <Workflow className="size-3.5" />
+        图
+      </ViewTab>
+      <ViewTab mode="yaml" activeMode={mode} id="flow-yaml-tab" controls="flow-yaml-panel" buttonRef={yamlRef} onChange={onChange} onKeyDown={handleKeyDown}>
+        <Code2 className="size-3.5" />
+        YAML
+      </ViewTab>
+    </div>
+  );
+}
 
 export function SummaryView({
   record,
-  canOperate,
+  definitions,
+  events,
+  viewMode,
+  latestRun,
+  checkReport,
   isRunning,
-  lastRun,
+  onViewModeChange,
   onEdit,
+  onEditYaml,
   onRun,
   onToggle,
+  onDelete,
 }: {
   record: FlowRecord;
-  canOperate: boolean;
+  definitions: FlowNodeDefinition[];
+  events: EventDefinition[];
+  viewMode: FlowDetailViewMode;
+  latestRun: FlowRunReport | null;
+  checkReport: FlowCheckReport | null;
   isRunning: boolean;
-  lastRun: FlowRunReport | null;
+  onViewModeChange: (mode: FlowDetailViewMode) => void;
   onEdit: () => void;
+  onEditYaml: () => void;
   onRun: () => void;
   onToggle: (enabled: boolean) => void;
+  onDelete: () => void;
 }) {
-  const { summary } = record;
+  const editAsYaml = viewMode === "yaml";
+  const graphDraft = useMemo(() => graphDraftFromRecord(record), [record]);
+  const blockingCount = checkReport?.diagnostics.filter((item) => item.severity === "error").length ?? 0;
+  const canRun = record.enabled && checkReport?.valid === true;
 
   return (
-    <div className="flex min-w-0 flex-col gap-4 p-4">
-      <section className="rounded-md border">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b px-4 py-3">
-          <div className="min-w-0">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h3 className="na-title-panel truncate">{summary.name}</h3>
-              <Badge variant="outline" className={cn("h-5 border", statusTone(record.enabled))}>
-                {record.enabled ? "已启用" : "已暂停"}
-              </Badge>
-            </div>
-            {summary.description && (
-              <p className="na-body mt-1 text-muted-foreground">{summary.description}</p>
-            )}
-            <p className="na-code mt-1 truncate text-muted-foreground">{summary.id}</p>
+    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+      <section className="shrink-0 border-b px-4 py-3 sm:px-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="na-caption font-medium text-muted-foreground">预览模式</p>
+            <h2 className="na-title-panel truncate">{record.summary.name}</h2>
+            {record.summary.description && <p className="na-caption mt-1 truncate text-muted-foreground">{record.summary.description}</p>}
+            {blockingCount > 0 && <p className="na-caption mt-1 text-red-600">需修复 {blockingCount} 个问题</p>}
           </div>
-          {canOperate && (
-            <div className="flex shrink-0 items-center gap-2">
-              <Switch checked={record.enabled} onCheckedChange={onToggle} />
-              <Button variant="outline" size="sm" onClick={onRun} disabled={isRunning}>
-                <Play className="size-3.5" />
-                {isRunning ? "运行中" : "运行一次"}
+
+          <div className="flex shrink-0 items-center gap-0.5">
+            <Button type="button" variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" onClick={onRun} disabled={isRunning || !canRun} title={blockingCount > 0 ? "请先修复 Flow" : "运行 Flow"}>
+              <Play className="size-3.5" />
+              {isRunning ? "运行中" : "运行"}
+            </Button>
+            {!editAsYaml && (
+              <Button type="button" variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" onClick={onEdit}>
+                <Pencil className="size-3.5" />
+                编辑
               </Button>
-              <Button variant="outline" size="sm" onClick={onEdit}>
-                <Code2 className="size-3.5" />
-                编辑 YAML
-              </Button>
-            </div>
-          )}
+            )}
+            <details className="relative">
+              <summary className="flex size-8 cursor-pointer list-none items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&::-webkit-details-marker]:hidden" aria-label="更多操作" title="更多操作">
+                <MoreHorizontal className="size-4" />
+              </summary>
+              <div className="absolute right-0 top-10 z-20 w-36 rounded-md border bg-popover p-1 text-popover-foreground shadow-lg">
+                {editAsYaml && (
+                  <button
+                    type="button"
+                    className="flex h-8 w-full items-center gap-2 rounded px-2 text-left text-sm hover:bg-accent"
+                    onClick={(event) => {
+                      event.currentTarget.closest("details")?.removeAttribute("open");
+                      onEditYaml();
+                    }}
+                  >
+                    <Code2 className="size-3.5" />
+                    编辑 YAML
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="flex h-8 w-full items-center gap-2 rounded px-2 text-left text-sm text-red-600 hover:bg-red-50"
+                  onClick={(event) => {
+                    event.currentTarget.closest("details")?.removeAttribute("open");
+                    onDelete();
+                  }}
+                >
+                  <Trash2 className="size-3.5" />
+                  删除 Flow
+                </button>
+              </div>
+            </details>
+          </div>
         </div>
 
-        <div className="grid md:grid-cols-3">
-          <Metric label="来源" value={`flows/${normalizeFolder(record.folder, summary)}/${flowFileName(summary.id)}`} icon={FilePenLine} />
-          <Metric label="触发器" value={`${summary.triggers.length}`} icon={Radio} />
-          <Metric label="步骤" value={`${summary.step_count}`} icon={ListPlus} />
+        <div className="mt-2 flex items-center justify-between gap-3">
+          <ViewTabs mode={viewMode} onChange={onViewModeChange} />
+          <label className="flex shrink-0 items-center gap-2">
+            <span className="na-caption text-muted-foreground">启用</span>
+            <Switch aria-label="启用 Flow" checked={record.enabled} onCheckedChange={onToggle} />
+          </label>
         </div>
       </section>
 
-      <section className="rounded-md border">
-        <SectionHeader icon={Radio} title="触发入口" />
-        {summary.triggers.length === 0 ? (
-          <p className="na-body px-4 py-3 text-muted-foreground">未声明触发器。</p>
-        ) : summary.triggers.map((trigger) => (
-          <div key={trigger.kind} className="border-b px-4 py-3 last:border-b-0">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <p className="na-body-strong">{trigger.label}</p>
-              <Badge variant="outline" className="h-5 border-slate-200 bg-slate-50 text-slate-600">
-                {triggerText(trigger)}
-              </Badge>
+      <div className="min-h-0 flex-1 overflow-hidden">
+        {viewMode === "graph" ? (
+          <div id="flow-graph-panel" role="tabpanel" aria-labelledby="flow-graph-tab" className="h-full min-h-0">
+            <div role="region" aria-label="工作流图" className="h-full min-h-0">
+              <FlowGraphWorkspace
+                key={record.summary.id}
+                draft={graphDraft}
+                definitions={definitions}
+                events={events}
+                latestRun={latestRun}
+                diagnostics={checkReport?.diagnostics ?? []}
+              />
             </div>
-            {trigger.detail && <p className="na-caption mt-0.5 text-muted-foreground">{trigger.detail}</p>}
-            {trigger.filters && Object.keys(trigger.filters).length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {Object.entries(trigger.filters).map(([key, values]) => (
-                  <Badge key={key} variant="outline" className="h-5 border-border bg-background text-muted-foreground">
-                    {key}: {values.join(", ")}
-                  </Badge>
-                ))}
-              </div>
-            )}
           </div>
-        ))}
-      </section>
-
-      <section className="rounded-md border">
-        <SectionHeader icon={Workflow} title="步骤摘要" aside={`${summary.jobs.length} jobs`} />
-        {summary.jobs.map((job) => (
-          <div key={job.id} className="border-b last:border-b-0">
-            <div className="border-b bg-muted/25 px-4 py-2">
-              <p className="na-body-strong">{job.name || job.id}</p>
-            </div>
-            {job.steps.map((step, index) => (
-              <div key={`${job.id}-${step.id ?? step.uses}-${index}`} className="grid grid-cols-[2rem_1fr] gap-3 border-b px-4 py-2.5 last:border-b-0">
-                <span className="na-caption text-muted-foreground">{index + 1}</span>
-                <div className="min-w-0">
-                  <p className="na-code truncate">{step.uses}</p>
-                  {(step.id || step.name) && (
-                    <p className="na-caption mt-0.5 text-muted-foreground">{step.name || step.id}</p>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        ))}
-      </section>
-
-      <section className="rounded-md border">
-        <SectionHeader
-          icon={Play}
-          title="最近执行"
-          aside={lastRun ? formatTime(lastRun.finished_at || lastRun.started_at) : "尚未运行"}
-        />
-        {!lastRun ? (
-          <p className="na-body px-4 py-3 text-muted-foreground">
-            操作模式下点击“运行一次”后,这里会展示本次 run 的触发来源、节点状态和错误信息。
-          </p>
         ) : (
-          <div>
-            <div className="grid gap-0 border-b md:grid-cols-4">
-              <Metric label="状态" value={runStatusText(lastRun.status)} icon={CheckCircle2} />
-              <Metric label="触发" value={lastRun.trigger} icon={Radio} />
-              <Metric label="Run ID" value={lastRun.run_id} icon={Workflow} />
-              <Metric label="原因" value={lastRun.reason} icon={Eye} />
-            </div>
-            {lastRun.error && (
-              <div className="border-b bg-red-50 px-4 py-2 text-sm text-red-700">
-                {lastRun.error}
-              </div>
-            )}
-            {lastRun.jobs.map((job) => (
-              <div key={job.job_id} className="border-b last:border-b-0">
-                <div className="flex items-center justify-between gap-3 border-b bg-muted/25 px-4 py-2">
-                  <p className="na-body-strong">{job.job_id}</p>
-                  <Badge variant="outline" className={cn("h-5 border", runStatusTone(job.status))}>
-                    {runStatusText(job.status)}
-                  </Badge>
-                </div>
-                {job.nodes.map((node, index) => (
-                  <div key={`${node.job_id}-${node.node_id}-${index}`} className="grid grid-cols-[2rem_1fr_auto] gap-3 border-b px-4 py-2.5 last:border-b-0">
-                    <span className="na-caption text-muted-foreground">{index + 1}</span>
-                    <div className="min-w-0">
-                      <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        <p className="na-code truncate">{node.node_id}</p>
-                        <span className="na-caption truncate text-muted-foreground">{node.uses}</span>
-                      </div>
-                      {node.message && <p className="na-caption mt-0.5 text-muted-foreground">{node.message}</p>}
-                      {node.error && <p className="na-caption mt-0.5 text-red-700">{node.error}</p>}
-                      {node.outputs !== undefined && (
-                        <p className="na-caption mt-0.5 truncate text-muted-foreground">outputs: {shortJson(node.outputs)}</p>
-                      )}
-                    </div>
-                    <Badge variant="outline" className={cn("h-5 border", runStatusTone(node.status))}>
-                      {runStatusText(node.status)}
-                    </Badge>
-                  </div>
-                ))}
-              </div>
-            ))}
+          <div id="flow-yaml-panel" role="tabpanel" aria-labelledby="flow-yaml-tab" className="h-full min-h-0">
+            <YamlPreview yaml={record.raw_yaml} />
           </div>
         )}
-      </section>
-
-      <section className="rounded-md border">
-        <SectionHeader icon={FilePenLine} title="存储信息" />
-        <div className="grid md:grid-cols-2">
-          <div className="border-b px-4 py-3 md:border-b-0 md:border-r">
-            <p className="na-label text-muted-foreground">创建时间</p>
-            <p className="na-body mt-1">{formatTime(record.created_at)}</p>
-          </div>
-          <div className="px-4 py-3">
-            <p className="na-label text-muted-foreground">更新时间</p>
-            <p className="na-body mt-1">{formatTime(record.updated_at)}</p>
-          </div>
-        </div>
-      </section>
+      </div>
     </div>
   );
 }

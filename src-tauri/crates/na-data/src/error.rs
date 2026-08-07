@@ -20,6 +20,9 @@ pub enum DataError {
     #[error("运行结果错误: {0}")]
     RunResult(String),
 
+    #[error("Flow 运行意图错误: {0}")]
+    FlowIntent(String),
+
     #[error("插件数据错误: {0}")]
     PluginData(String),
 

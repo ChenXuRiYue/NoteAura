@@ -12,6 +12,7 @@ fn app_state(data: na_data::DataHub) -> AppState {
         event_pool: std::sync::Mutex::new(na_flow::EventPool::new()),
         node_registry: std::sync::Mutex::new(na_flow::FlowNodeRegistry::new()),
         flow_execution: std::sync::Mutex::new(()),
+        flow_dispatch_wakeup: None,
         extensions: super::ExtensionRegistry::default(),
         plugin_host: std::sync::Arc::new(
             crate::application::plugins::host::PluginHostSupervisor::default(),

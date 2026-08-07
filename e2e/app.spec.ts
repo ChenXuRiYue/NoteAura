@@ -1,4 +1,10 @@
 import { expect, test as base, type Page } from "@playwright/test";
+import {
+  createSavedTwoNodeFlow,
+  editSavedFlowGraph,
+  expectFlowGraphCleanlyLaidOut,
+  expectFlowGraphOpticallyPlaced,
+} from "./flowGraphJourney";
 
 interface InvokeCall {
   cmd: string;
@@ -74,8 +80,28 @@ async function installTauriHarness(page: Page) {
       },
       flow_list: [],
       flow_list_folders: [],
-      flow_event_catalog: [],
-      flow_node_catalog: [],
+      flow_run_list: [],
+      flow_event_catalog: [{
+        type: "git.commit.created",
+        source: "noteaura://na-git",
+        domain: "git",
+        summary: "提交已创建",
+        description: "Git 仓库创建了新的提交。",
+        trigger_description: "通过 Note Aura 创建 commit 成功后触发。",
+        stability: "stable",
+        filters: ["repositories", "branches"],
+        data_schema: { repo: "string", branch: "string", commit: "string" },
+      }],
+      flow_node_catalog: [{
+        uses: "noteaura/store/sync-now@v1",
+        name: "同步数据中心",
+        node_type: "sync",
+        summary: "立即同步数据中心配置仓库",
+        description: "执行一次完整同步。",
+        inputs_schema: {},
+        outputs_schema: { message: "string" },
+        source: { kind: "core", id: null, name: "Core", version: null },
+      }],
       store_namespaces: [{ name: "settings", count: 2, visibility: "public" }],
       store_list_environments: ["default"],
       store_active_environment: "default",
@@ -126,6 +152,9 @@ async function installTauriHarness(page: Page) {
       get_log: [],
     };
 
+    let savedFlow: Record<string, any> | null = null;
+    let builtDraft: Record<string, any> | null = null;
+
     target.__TAURI_INTERNALS__ = {
       invoke: async (command, args = {}) => {
         target.__NA_TAURI_CALLS__.push({ cmd: command, args });
@@ -141,17 +170,101 @@ async function installTauriHarness(page: Page) {
         if (command === "commit_all") {
           return { ...(responses.commit_all as object), message: String(args.message ?? "") };
         }
+        if (command === "flow_list") {
+          if (!savedFlow) return [];
+          return [{
+            id: savedFlow.summary.id,
+            key: `workflow.${savedFlow.summary.id}`,
+            summary: savedFlow.summary,
+            enabled: savedFlow.enabled,
+            valid: true,
+            folder: savedFlow.folder,
+            created_at: savedFlow.created_at,
+            updated_at: savedFlow.updated_at,
+          }];
+        }
+        if (command === "flow_get") return savedFlow;
+        if (command === "flow_check_saved") {
+          if (!savedFlow) throw new Error("missing flow");
+          return { valid: true, diagnostics: [] };
+        }
+        if (command === "flow_build_draft") {
+          const request = args.request as Record<string, any>;
+          const machine = request.machine as Record<string, any>;
+          const states = machine.states as Record<string, any>[];
+          const firstState = states.find((state) => state.id === machine.start_at)!;
+          const stateId = firstState.id || "sync-now";
+          const stateYaml = states.map((state) => {
+            const type = String(state.state_type || "task");
+            const stateType = type.charAt(0).toUpperCase() + type.slice(1);
+            const lines = [`  ${state.id}:`, `    Type: ${stateType}`];
+            if (state.resource) lines.push(`    Resource: ${state.resource}`);
+            if (state.next) lines.push(`    Next: ${state.next}`);
+            else if (state.end) lines.push("    End: true");
+            return lines.join("\n");
+          }).join("\n");
+          const summary = {
+            id: request.id, name: request.name,
+            description: request.description ?? null, enabled: request.enabled,
+            triggers: [{ kind: request.trigger.kind, label: "手动运行", filters: request.trigger.filters }],
+            machine,
+            state_count: states.length,
+            task_count: states.filter((state) => state.state_type === "task").length,
+          };
+          builtDraft = { raw_yaml: `Comment: ${request.name}\nQueryLanguage: JSONata\nStartAt: ${stateId}\nStates:\n${stateYaml}\n`,
+            summary, nodes: [], diagnostics: [] };
+          return builtDraft;
+        }
+        if (command === "flow_save") {
+          if (!builtDraft) throw new Error("missing draft");
+          savedFlow = {
+            raw_yaml: builtDraft.raw_yaml,
+            summary: builtDraft.summary,
+            enabled: builtDraft.summary.enabled,
+            folder: (args.request as Record<string, any>).folder,
+            graph_layout: (args.request as Record<string, any>).graph_layout ?? null,
+            created_at: "2026-07-28T00:00:00Z",
+            updated_at: "2026-07-28T00:00:00Z",
+          };
+          return savedFlow;
+        }
+        if (command === "flow_run") {
+          if (!savedFlow) throw new Error("missing flow");
+          return {
+            run_id: "run-e2e",
+            flow_id: savedFlow.summary.id,
+            flow_name: savedFlow.summary.name,
+            status: "succeeded",
+            trigger: "workflow_dispatch",
+            reason: "manual_run",
+            started_at: "2026-07-28T00:00:00Z",
+            finished_at: "2026-07-28T00:00:01Z",
+            jobs: [{
+              run_id: "run-e2e",
+              flow_id: savedFlow.summary.id,
+              job_id: "main",
+              status: "succeeded",
+              nodes: [{
+                run_id: "run-e2e",
+                flow_id: savedFlow.summary.id,
+                job_id: "main",
+                node_id: "sync-now",
+                uses: "noteaura/store/sync-now@v1",
+                status: "succeeded",
+                message: "同步完成",
+              }],
+            }],
+          };
+        }
         return responses[command] ?? null;
       },
     };
   });
 }
-
 test("boots into Git changes without duplicate shell requests", async ({ page, tauri }) => {
   const runtimeErrors: string[] = [];
   page.on("pageerror", (error) => runtimeErrors.push(error.message));
   await page.goto("/");
-
   await expect(page.getByText("main", { exact: true })).toBeVisible();
   await expect(page.getByText("2 变更")).toBeVisible();
   await expect(page.getByText("README.md", { exact: true })).toBeVisible();
@@ -160,12 +273,10 @@ test("boots into Git changes without duplicate shell requests", async ({ page, t
   expect(await tauri.callsFor("get_status")).toHaveLength(1);
   expect(runtimeErrors).toEqual([]);
 });
-
 test("loads a diff only after file selection", async ({ page, tauri }) => {
   await page.goto("/");
   await expect(page.getByText("README.md", { exact: true })).toBeVisible();
   expect(await tauri.callsFor("get_file_diff")).toHaveLength(0);
-
   await page.getByText("README.md", { exact: true }).click();
   await expect(page.getByText("old title", { exact: true })).toBeVisible();
   await expect(page.getByText("new title", { exact: true })).toBeVisible();
@@ -174,14 +285,12 @@ test("loads a diff only after file selection", async ({ page, tauri }) => {
     args: { path: "README.md" },
   }]);
 });
-
 test("commits the selected working tree and refreshes repository context", async ({ page, tauri }) => {
   await page.goto("/");
   const message = page.getByPlaceholder("提交信息…");
   await expect(message).toBeVisible();
   await message.fill("test: browser journey");
   await page.getByRole("button", { name: /全部/ }).click();
-
   await expect.poll(async () => (await tauri.callsFor("commit_all")).length).toBe(1);
   expect(await tauri.callsFor("commit_all")).toEqual([{
     cmd: "commit_all",
@@ -189,7 +298,6 @@ test("commits the selected working tree and refreshes repository context", async
   }]);
   expect((await tauri.callsFor("get_overview")).length).toBeGreaterThanOrEqual(1);
 });
-
 test("loads Git history and branches only when their views become active", async ({ page, tauri }) => {
   await page.goto("/");
   await expect(page.getByText("2 变更")).toBeVisible();
@@ -213,9 +321,20 @@ test("navigates across Flow, software data, opened repositories, and plugin mana
   await page.goto("/");
 
   await page.getByRole("button", { name: "Flow" }).click();
-  await expect(page.getByText("Flow:0", { exact: false })).toBeVisible();
-  await expect(page.getByText(/还没有 Flow/)).toBeVisible();
-
+  await expect(page.getByRole("button", { name: "任务流库" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "运行历史" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "字典" })).toBeVisible();
+  await expect(page.getByText("任务流", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "还没有 Flow" })).toBeVisible();
+  await page.getByRole("button", { name: "字典" }).click();
+  const dictionaryIndex = page.getByRole("complementary", { name: "字典索引" });
+  await expect(dictionaryIndex).toBeVisible();
+  await expect(page.getByRole("region", { name: "字典关系总览" })).toContainText("1 个事件 · 1 个节点");
+  await dictionaryIndex.getByRole("button", { name: "事件" }).click();
+  await dictionaryIndex.getByRole("button", { name: "筛选字典" }).click();
+  await dictionaryIndex.getByRole("combobox", { name: "领域" }).selectOption("git");
+  await page.getByRole("button", { name: "提交已创建 git.commit.created" }).click();
+  await expect(page.getByRole("article", { name: "提交已创建 词条" })).toContainText("repositories");
   await page.getByRole("button", { name: "设置" }).click();
   const settingsNavigation = page.getByRole("navigation", { name: "设置分类" });
   await expect(settingsNavigation.getByRole("group", { name: "数据空间" })).toBeVisible();
@@ -233,19 +352,100 @@ test("navigates across Flow, software data, opened repositories, and plugin mana
     args: { spaceId: "staging" },
   }]);
   expect(await tauri.callsFor("store_namespaces")).toHaveLength(0);
-
   await settingsNavigation.getByRole("button", { name: "已打开仓库" }).click();
   await expect(page.getByRole("heading", { name: "已打开仓库" })).toBeVisible();
   await expect(page.getByRole("button", { name: "查看 notes origin" })).toBeVisible();
-
   await page.getByRole("button", { name: "插件" }).click();
   await expect(page.getByPlaceholder("搜索插件")).toBeVisible();
   await expect(page.getByText("没有符合条件的插件。", { exact: true })).toBeVisible();
 });
+test("creates and runs a beginner Flow", async ({ page, tauri }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Flow" }).click();
+  await createSavedTwoNodeFlow(page);
+  await expect(page.getByRole("heading", { name: "同步笔记数据" })).toBeVisible();
+  await expect(page.getByRole("tabpanel", { name: "图" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "工作流图" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "动作 同步数据中心" }).first()).toBeVisible();
+  await expectFlowGraphCleanlyLaidOut(page);
+  await expectFlowGraphOpticallyPlaced(page);
+  await expect(page.getByRole("complementary", { name: "焦点属性" })).toContainText("流程概览");
+  await expect(page.getByRole("button", { name: "缩小" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "放大" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "适应视图" })).toBeVisible();
 
+  await editSavedFlowGraph(page, tauri);
+
+  await page.getByRole("tab", { name: "YAML" }).click();
+  await expect(page.getByRole("tabpanel", { name: "YAML" })).toContainText("Comment: 同步笔记数据");
+  await expect(page.getByRole("tabpanel", { name: "YAML" })).toContainText("noteaura/store/sync-now@v1");
+  await page.getByRole("tab", { name: "图" }).click();
+  await page.getByRole("button", { name: "运行", exact: true }).click();
+  await expect(page.getByText("最近运行")).toHaveCount(0);
+  await expect(page.getByRole("complementary", { name: "运行历史" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "同步笔记数据 运行详情" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "运行详情" })).toContainText("同步完成");
+  await page.getByRole("button", { name: "打开任务流" }).click();
+  const focusPanel = page.getByRole("complementary", { name: "焦点属性" });
+  await expect(focusPanel).toContainText("成功");
+  await page.getByRole("group", { name: "动作 同步数据中心" }).first().click();
+  await expect(focusPanel).toContainText("节点属性");
+  await expect(focusPanel).toContainText("noteaura/store/sync-now@v1");
+  await expect(focusPanel).toContainText("最近状态成功");
+  expect(await page.evaluate(() => ({
+    vertical: document.documentElement.scrollHeight <= document.documentElement.clientHeight,
+    horizontal: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+  }))).toEqual({ vertical: true, horizontal: true });
+  expect((await tauri.callsFor("flow_build_draft")).length).toBeGreaterThanOrEqual(1);
+  const [saveCall] = await tauri.callsFor("flow_save");
+  const saveRequest = saveCall.args.request as Record<string, unknown>;
+  expect(saveRequest.workflow).toContain("QueryLanguage: JSONata");
+  expect(saveRequest.workflow).toContain("Resource: noteaura/store/sync-now@v1");
+  for (const field of ["\non:", "\njobs:", "runs-on:", "timezone:"]) expect(saveRequest.workflow).not.toContain(field);
+  expect(saveRequest).toEqual(expect.objectContaining({ enabled: true, description: null,
+    trigger: { kind: "workflow_dispatch", filters: {} },
+  }));
+  expect(await tauri.callsFor("flow_run")).toHaveLength(1);
+});
+test("keeps the editable Flow canvas and inspector within stable page bounds", async ({ page, tauri }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Flow" }).click();
+  await expect.poll(async () => (await tauri.callsFor("flow_node_catalog")).length).toBeGreaterThanOrEqual(1);
+  await page.getByRole("complementary", { name: "Flow 列表" }).getByRole("button", { name: "新建 Flow" }).click();
+  for (let index = 0; index < 10; index += 1) {
+    await page.getByRole("button", { name: "添加节点" }).last().click();
+    const nodeLibrary = page.getByRole("dialog", { name: "添加节点" });
+    await expect(nodeLibrary).toBeVisible();
+    const bounds = await nodeLibrary.boundingBox();
+    const viewport = page.viewportSize();
+    expect(bounds).not.toBeNull();
+    expect(bounds!.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.y).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport!.width);
+    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(viewport!.height);
+    await nodeLibrary.getByRole("option", { name: /同步数据中心/ }).click();
+  }
+  const flowRegion = page.getByRole("region", { name: "流程" });
+  const canvas = page.getByRole("region", { name: "工作流画布" });
+  const inspector = page.getByRole("complementary", { name: "焦点属性" });
+  const currentStep = page.getByRole("group", { name: "编辑动作 sync-now-10" });
+  await expect(flowRegion).toBeVisible();
+  await expect(canvas).toBeVisible();
+  await expect(inspector).toContainText("节点设置 · 执行动作");
+  await expect(currentStep).toHaveClass(/selected/);
+  await page.getByRole("button", { name: "优化排版" }).click();
+  await expectFlowGraphCleanlyLaidOut(page);
+  expect(await canvas.evaluate((element) => ({
+    vertical: element.scrollHeight <= element.clientHeight,
+    horizontal: element.scrollWidth <= element.clientWidth,
+  }))).toEqual({ vertical: true, horizontal: true });
+  expect(await page.evaluate(() => ({
+    vertical: document.documentElement.scrollHeight <= document.documentElement.clientHeight,
+    horizontal: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+  }))).toEqual({ vertical: true, horizontal: true });
+});
 test("configures primary sidebar visibility from settings", async ({ page, tauri }) => {
   await page.goto("/");
-
   await page.getByRole("button", { name: "设置" }).click();
   await expect(page.getByRole("navigation", { name: "当前位置" })).toContainText("设置");
   const settingsNavigation = page.getByRole("navigation", { name: "设置分类" });

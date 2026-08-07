@@ -31,7 +31,7 @@ Many note apps put the editor, database, sync, publishing, and AI assistant insi
 - **Editor-friendly**: keep using your preferred Markdown editor and folder structure.
 - **Git log as a growth record**: commits, diffs, branches, and remotes become writing traces, review material, and future Agent context.
 - **GitHub as backup and publishing infrastructure**: remote repositories support device migration, while Pages repositories host public note sites.
-- **Automation through Flow**: build, sync, commit, push, and other actions can be composed with a GitHub Actions-like subset.
+- **Automation through Flow**: build, sync, commit, push, and other actions can be composed as ASL state machines.
 - **Long-term configuration in the data center**: credentials, environments, profiles, publishing tasks, and sync state are managed centrally for future memory and personalization features.
 
 ## First Release Capabilities
@@ -97,7 +97,7 @@ Build or publish manually, then review page count, link checks, commit/push resu
 
 ### Flow: Automate Repeated Note Operations
 
-Flow is NoteAura's automation module. It uses a GitHub Actions-like YAML subset to connect events, nodes, and execution results. The first release can manage Flow folders and YAML drafts, browse event/node catalogs, and run flows manually. Automatic sync, scheduled jobs, file watchers, and Agent-driven workflows can grow from this layer.
+Flow is NoteAura's automation module. It uses ASL YAML with a controlled JSONata subset to connect events, state nodes, and execution results, including choices, parallel branches, maps, loops, retries, and catches. Flows can be managed, inspected in the event/node dictionary, and reviewed or adjusted through graph and YAML views.
 
 #### Flow Management
 

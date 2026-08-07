@@ -1,21 +1,15 @@
-//! 工作流(na-flow)相关命令 + 应用级 Action 执行器。
-//!
-//! `AppFlowActionExecutor` 是 `na-flow` 和业务 crate(`na-git`/`na-data`)
-//! 的连接层:`na-flow` 只负责编排(顺序执行 job/step、渲染表达式),
-//! 真正的动作(commit/push/sync/文件操作)由这里注入执行。
-//!
-//! Core 节点暂时由 `match node.uses.as_str()` 分发；插件节点通过 manifest 注册，
-//! 运行时按插件与 backend method 快照路由到 sidecar。
+//! Flow Tauri 命令层：连接 ASL 编排、Core 动作和插件 sidecar。
+//! 具体动作分发由 `executor` 模块负责。
 
 use std::collections::BTreeMap;
 
 use tauri::{AppHandle, Manager, State};
 
-use na_data::{DataHub, RunJournalRecord, RunJournalSummary};
+use na_data::{DataHub, RunJournalRecord, RunJournalSummary, SafeFlowRunResult};
 use na_flow::{
     CloudEvent, EventDefinition, EventDraft, EventReceipt, FlowBuildDraft, FlowBuildRequest,
-    FlowNodeDefinition, FlowNodeOwner, FlowNodeRegistry, FlowNodeSpec, FlowRecord, FlowRunReport,
-    FlowRunRequest, FlowSummary,
+    FlowBuildTriggerRequest, FlowNodeDefinition, FlowNodeOwner, FlowNodeRegistry, FlowNodeSpec,
+    FlowRecord, FlowRunReport, FlowRunRequest, FlowSummary, FlowTriggerSummary,
 };
 
 use crate::application::data::sync;
@@ -25,9 +19,12 @@ use crate::application::git::remote;
 use crate::application::plugins::registry::ExtensionRegistry;
 use crate::{publish_flow_event, AppState};
 
+pub(crate) mod check;
+pub(crate) mod dispatcher;
 mod executor;
 mod run;
 
+use check::{flow_check_error, flow_diagnostics_error, inspect_saved_record, inspect_workflow};
 use run::flow_run_blocking;
 
 pub(crate) fn inspect_flow_node_sources(
@@ -60,6 +57,7 @@ pub(crate) struct FlowListItem {
     folder: String,
     created_at: String,
     updated_at: String,
+    valid: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -82,10 +80,19 @@ struct FlowNodeCatalogSource {
 pub(crate) struct FlowSaveRequest {
     workflow: String,
     folder: Option<String>,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    enabled: Option<bool>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    trigger: Option<FlowBuildTriggerRequest>,
+    #[serde(default)]
+    graph_layout: Option<na_flow::FlowGraphLayout>,
 }
 
-/// 供 `publish_flow_event` / `match_flow_event`(定义在 `lib.rs`,事件池入口)
-/// 复用:通过 FlowDefinitionRepository 读取全部 Flow 记录,用来匹配触发条件。
+/// 读取全部 Flow 记录，供事件发布与匹配入口复用。
 pub(crate) fn flow_records_from_data(data: &DataHub) -> Result<Vec<FlowRecord>, String> {
     data.flows().list().map_err(|e| e.to_string())
 }
@@ -113,11 +120,57 @@ pub(crate) fn flow_save(
     request: FlowSaveRequest,
     state: State<'_, AppState>,
 ) -> Result<FlowRecord, String> {
-    let summary = na_flow::parse_workflow(&request.workflow).map_err(|e| e.to_string())?;
+    let events = state.event_pool.lock().unwrap().catalog();
+    let registry = state.node_registry.lock().unwrap();
+    let checked = inspect_workflow(&request.workflow, &events, &registry);
+    if !checked.report.valid {
+        return Err(flow_check_error(&checked.report));
+    }
+    let mut summary = checked
+        .summary
+        .ok_or_else(|| flow_check_error(&checked.report))?;
+    let requested_id = request
+        .id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty());
+    let existing = {
+        let data = state.data.lock().unwrap();
+        data.flows()
+            .get(requested_id.unwrap_or(&summary.id))
+            .map_err(|error| error.to_string())?
+    };
+    if let Some(id) = request.id.filter(|id| !id.trim().is_empty()) {
+        summary.id = id;
+    }
+    summary.enabled = request
+        .enabled
+        .or_else(|| existing.as_ref().map(|record| record.enabled))
+        .unwrap_or(true);
+    if request.description.is_some() {
+        summary.description = request.description;
+    }
+    if let Some(trigger) = request.trigger {
+        summary.triggers = vec![FlowTriggerSummary {
+            kind: trigger.kind.clone(),
+            label: trigger.kind,
+            detail: None,
+            filters: trigger.filters,
+        }];
+    } else if let Some(record) = &existing {
+        summary.triggers = record.summary.triggers.clone();
+    }
+    let final_diagnostics = na_flow::validate_flow_summary(&summary, &events, &registry);
+    if final_diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == na_flow::FlowDiagnosticSeverity::Error)
+    {
+        return Err(flow_diagnostics_error(&final_diagnostics));
+    }
+    drop(registry);
     let now = na_flow::now_rfc3339();
     let mut data = state.data.lock().unwrap();
-    // 保存是损坏/旧 schema Flow 的修复入口；无法解析的旧值按不存在处理并覆盖。
-    let existing = data.flows().get(&summary.id).ok().flatten();
+    // 保存时沿用已有创建时间和文件夹，其余内容以当前请求为准。
     let created_at = existing
         .as_ref()
         .map(|record| record.created_at.clone())
@@ -128,28 +181,44 @@ pub(crate) fn flow_save(
         .and_then(|record| record.folder.as_deref());
     let folder = na_flow::normalize_folder(requested_folder.or(existing_folder), Some(&summary));
 
-    let record = FlowRecord::new(
+    let graph_layout = request.graph_layout.or_else(|| {
+        existing
+            .as_ref()
+            .and_then(|record| record.graph_layout.clone())
+    });
+    let mut record = FlowRecord::new(
         request.workflow,
         summary,
         Some(folder.clone()),
         created_at,
         now,
     );
+    record.set_graph_layout(graph_layout);
     data.flows_mut().save(&record).map_err(|e| e.to_string())?;
     let mut folders = flow_folders_from_data(&data)?;
     if !folders.contains(&folder) {
         folders.push(folder);
         save_flow_folders_to_data(&mut data, folders)?;
     }
+    drop(data);
+    state.wake_flow_dispatcher();
     Ok(record)
 }
 
 #[tauri::command]
 pub(crate) fn flow_list(state: State<'_, AppState>) -> Result<Vec<FlowListItem>, String> {
-    let data = state.data.lock().unwrap();
-    let mut items = flow_records_from_data(&data)?
+    let records = {
+        let data = state.data.lock().unwrap();
+        flow_records_from_data(&data)?
+    };
+    let events = state.event_pool.lock().unwrap().catalog();
+    let registry = state.node_registry.lock().unwrap();
+    let mut items = records
         .into_iter()
         .map(|record| {
+            let valid = inspect_saved_record(&record, &events, &registry)
+                .report
+                .valid;
             let key = na_flow::workflow_key(&record.summary.id);
             FlowListItem {
                 id: record.summary.id.clone(),
@@ -159,6 +228,7 @@ pub(crate) fn flow_list(state: State<'_, AppState>) -> Result<Vec<FlowListItem>,
                 enabled: record.enabled,
                 created_at: record.created_at,
                 updated_at: record.updated_at,
+                valid,
             }
         })
         .collect::<Vec<_>>();
@@ -183,7 +253,10 @@ pub(crate) fn flow_get(
 #[tauri::command]
 pub(crate) fn flow_delete(id: String, state: State<'_, AppState>) -> Result<(), String> {
     let mut data = state.data.lock().unwrap();
-    data.flows_mut().delete(&id).map_err(|e| e.to_string())
+    data.flows_mut().delete(&id).map_err(|e| e.to_string())?;
+    drop(data);
+    state.wake_flow_dispatcher();
+    Ok(())
 }
 
 #[tauri::command]
@@ -200,6 +273,8 @@ pub(crate) fn flow_set_enabled(
         .ok_or_else(|| format!("Flow 不存在: {id}"))?;
     record.set_enabled(enabled, na_flow::now_rfc3339());
     data.flows_mut().save(&record).map_err(|e| e.to_string())?;
+    drop(data);
+    state.wake_flow_dispatcher();
     Ok(record)
 }
 
@@ -407,6 +482,17 @@ pub(crate) fn flow_run_list(
     let data = state.data.lock().unwrap();
     data.run_journal()
         .list_runs(limit.unwrap_or(100).clamp(1, 1000))
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub(crate) fn flow_run_result(
+    run_id: String,
+    state: State<'_, AppState>,
+) -> Result<Option<SafeFlowRunResult>, String> {
+    let data = state.data.lock().unwrap();
+    data.run_results()
+        .read(&run_id)
         .map_err(|error| error.to_string())
 }
 

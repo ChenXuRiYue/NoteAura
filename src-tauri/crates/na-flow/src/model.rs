@@ -31,39 +31,129 @@ pub struct FlowTriggerSummary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct FlowStepSummary {
-    pub id: Option<String>,
-    pub name: Option<String>,
-    pub uses: String,
-    #[serde(default)]
-    pub inputs: BTreeMap<String, String>,
+#[serde(rename_all = "snake_case")]
+pub enum FlowStateType {
+    Task,
+    Choice,
+    Parallel,
+    Map,
+    Pass,
+    Wait,
+    Succeed,
+    Fail,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FlowChoiceSummary {
+    pub condition: String,
+    pub next: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FlowRetrySummary {
+    pub error_equals: Vec<String>,
+    pub interval_seconds: u64,
+    pub max_attempts: u32,
+    pub backoff_rate: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct FlowJobSummary {
+pub struct FlowCatchSummary {
+    pub error_equals: Vec<String>,
+    pub next: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FlowMachineSummary {
+    pub start_at: String,
+    pub states: Vec<FlowStateSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FlowStateSummary {
     pub id: String,
-    pub name: Option<String>,
-    pub steps: Vec<FlowStepSummary>,
+    pub state_type: FlowStateType,
+    #[serde(default)]
+    pub comment: Option<String>,
+    #[serde(default)]
+    pub resource: Option<String>,
+    #[serde(default)]
+    pub arguments: BTreeMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub output: Option<serde_json::Value>,
+    #[serde(default)]
+    pub next: Option<String>,
+    #[serde(default)]
+    pub end: bool,
+    #[serde(default)]
+    pub choices: Vec<FlowChoiceSummary>,
+    #[serde(default)]
+    pub default: Option<String>,
+    #[serde(default)]
+    pub branches: Vec<FlowMachineSummary>,
+    #[serde(default)]
+    pub item_processor: Option<Box<FlowMachineSummary>>,
+    #[serde(default)]
+    pub items: Option<serde_json::Value>,
+    #[serde(default)]
+    pub max_concurrency: Option<usize>,
+    #[serde(default)]
+    pub seconds: Option<u64>,
+    #[serde(default)]
+    pub timestamp: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub cause: Option<String>,
+    #[serde(default)]
+    pub retry: Vec<FlowRetrySummary>,
+    #[serde(default)]
+    pub catch: Vec<FlowCatchSummary>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct FlowSummary {
     pub id: String,
     pub name: String,
     pub description: Option<String>,
     pub enabled: bool,
     pub triggers: Vec<FlowTriggerSummary>,
-    pub jobs: Vec<FlowJobSummary>,
-    pub step_count: usize,
+    pub machine: FlowMachineSummary,
+    pub state_count: usize,
+    pub task_count: usize,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FlowGraphPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FlowGraphMachineLayout {
+    pub path: String,
+    #[serde(default)]
+    pub context: Option<FlowGraphPoint>,
+    #[serde(default)]
+    pub states: BTreeMap<String, FlowGraphPoint>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FlowGraphLayout {
+    pub version: u32,
+    #[serde(default)]
+    pub machines: Vec<FlowGraphMachineLayout>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct FlowRecord {
     pub raw_yaml: String,
     pub summary: FlowSummary,
     pub enabled: bool,
     #[serde(default)]
     pub folder: Option<String>,
+    #[serde(default)]
+    pub graph_layout: Option<FlowGraphLayout>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -83,6 +173,7 @@ impl FlowRecord {
             summary,
             enabled,
             folder,
+            graph_layout: None,
             created_at,
             updated_at,
         }
@@ -92,6 +183,10 @@ impl FlowRecord {
         self.enabled = enabled;
         self.summary.enabled = enabled;
         self.updated_at = updated_at;
+    }
+
+    pub fn set_graph_layout(&mut self, graph_layout: Option<FlowGraphLayout>) {
+        self.graph_layout = graph_layout;
     }
 }
 

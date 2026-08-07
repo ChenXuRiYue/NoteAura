@@ -322,3 +322,79 @@ fn journal_observer_reports_invalid_order_without_persisting_it() {
     assert!(observer.first_error().is_some());
     assert_eq!(journal.read_run("run_bad_order").unwrap().len(), 1);
 }
+
+#[test]
+fn journal_accepts_interleaved_parallel_job_lifecycles() {
+    let directory = tempfile::tempdir().unwrap();
+    let journal = RunJournal::new(directory.path());
+    let run_id = "run_parallel";
+    journal
+        .start_run(run_id, "demo", "2026-08-04T00:00:00Z")
+        .unwrap();
+    let mut observer = RunJournalObserver::new(&journal);
+    let events = [
+        (
+            FlowLifecycleEventKind::JobStarted,
+            FlowRunStatus::Running,
+            "build",
+            None,
+        ),
+        (
+            FlowLifecycleEventKind::JobStarted,
+            FlowRunStatus::Running,
+            "test",
+            None,
+        ),
+        (
+            FlowLifecycleEventKind::NodeStarted,
+            FlowRunStatus::Running,
+            "build",
+            Some("compile"),
+        ),
+        (
+            FlowLifecycleEventKind::NodeStarted,
+            FlowRunStatus::Running,
+            "test",
+            Some("unit"),
+        ),
+        (
+            FlowLifecycleEventKind::NodeFinished,
+            FlowRunStatus::Succeeded,
+            "test",
+            Some("unit"),
+        ),
+        (
+            FlowLifecycleEventKind::JobFinished,
+            FlowRunStatus::Succeeded,
+            "test",
+            None,
+        ),
+        (
+            FlowLifecycleEventKind::NodeFinished,
+            FlowRunStatus::Succeeded,
+            "build",
+            Some("compile"),
+        ),
+        (
+            FlowLifecycleEventKind::JobFinished,
+            FlowRunStatus::Succeeded,
+            "build",
+            None,
+        ),
+    ];
+    for (kind, status, job_id, node_id) in events {
+        observer.observe(&FlowLifecycleEvent {
+            kind,
+            run_id: run_id.to_string(),
+            flow_id: "demo".to_string(),
+            job_id: Some(job_id.to_string()),
+            node_id: node_id.map(str::to_string),
+            status,
+            occurred_at: "2026-08-04T00:00:01Z".to_string(),
+        });
+    }
+
+    assert_eq!(observer.first_error(), None);
+    journal.complete_run(&report(run_id)).unwrap();
+    assert_eq!(journal.read_run(run_id).unwrap().len(), 10);
+}

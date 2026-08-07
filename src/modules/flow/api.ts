@@ -3,12 +3,17 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   EventDefinition,
   FlowListItem,
+  FlowBuildDraft,
+  FlowCheckReport,
+  FlowBuildRequest,
   FlowNodeDefinition,
   FlowNodeSpec,
   FlowRecord,
   FlowRunReport,
+  FlowSaveMetadata,
   RunJournalRecord,
   RunJournalSummary,
+  SafeFlowRunResult,
   FlowSummary,
 } from "./types";
 
@@ -20,8 +25,11 @@ export const flowApi = {
   nodes: (id: string) => invoke<FlowNodeSpec[]>("flow_nodes", { id }),
   get: (id: string) => invoke<FlowRecord | null>("flow_get", { id }),
   validate: (workflow: string) => invoke<FlowSummary>("flow_validate", { workflow }),
-  save: (workflow: string, folder: string) => invoke<FlowRecord>("flow_save", {
-    request: { workflow, folder },
+  check: (workflow: string) => invoke<FlowCheckReport>("flow_check", { workflow }),
+  checkSaved: (id: string) => invoke<FlowCheckReport>("flow_check_saved", { id }),
+  buildDraft: (request: FlowBuildRequest) => invoke<FlowBuildDraft>("flow_build_draft", { request }),
+  save: (workflow: string, folder: string, metadata?: FlowSaveMetadata) => invoke<FlowRecord>("flow_save", {
+    request: { workflow, folder, ...metadata },
   }),
   setEnabled: (id: string, enabled: boolean) => invoke<FlowRecord>("flow_set_enabled", {
     id,
@@ -36,6 +44,7 @@ export const flowApi = {
   }),
   runJournal: (runId: string) => invoke<RunJournalRecord[]>("flow_run_journal", { runId }),
   listRuns: (limit = 100) => invoke<RunJournalSummary[]>("flow_run_list", { limit }),
+  runResult: (runId: string) => invoke<SafeFlowRunResult | null>("flow_run_result", { runId }),
   delete: (id: string) => invoke("flow_delete", { id }),
   createFolder: (path: string) => invoke<string[]>("flow_create_folder", { path }),
   deleteFolder: (path: string) => invoke<string[]>("flow_delete_folder", { path }),

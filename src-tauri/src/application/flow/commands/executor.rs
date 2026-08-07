@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use na_flow::{
     FlowActionExecutor, FlowActionOutcome, FlowExecutionContext, FlowNodeOwner, FlowNodeSpec,
@@ -19,6 +20,7 @@ pub(super) const MAX_PLUGIN_NODE_OUTCOME_BYTES: usize = 256 * 1024;
 pub(super) struct AppFlowActionExecutor<'a> {
     state: &'a AppState,
     plugin_bindings: BTreeMap<String, PluginFlowNodeBindingSnapshot>,
+    resource_locks: Mutex<BTreeMap<String, Arc<Mutex<()>>>>,
 }
 
 impl<'a> AppFlowActionExecutor<'a> {
@@ -29,26 +31,39 @@ impl<'a> AppFlowActionExecutor<'a> {
         Self {
             state,
             plugin_bindings,
+            resource_locks: Mutex::new(BTreeMap::new()),
         }
     }
 }
 
 impl FlowActionExecutor for AppFlowActionExecutor<'_> {
     fn execute(
-        &mut self,
+        &self,
         node: &FlowNodeSpec,
         inputs: &BTreeMap<String, String>,
         context: &FlowExecutionContext,
     ) -> na_flow::Result<FlowActionOutcome> {
-        if matches!(node.owner.as_ref(), Some(FlowNodeOwner::Plugin(_))) {
-            return self.execute_plugin_node(node, inputs, context);
+        if let Some(FlowNodeOwner::Plugin(plugin_id)) = node.owner.as_ref() {
+            return self.with_resource_lock(&format!("plugin:{plugin_id}"), || {
+                self.execute_plugin_node(node, inputs, context)
+            });
         }
         let outcome = match node.uses.as_str() {
             "noteaura/files/assert-exists@v1" => self.assert_exists(inputs),
-            "noteaura/files/sync-dir@v1" => self.sync_dir(inputs),
-            "noteaura/git/commit-all@v1" => self.commit_all(inputs),
-            "noteaura/git/push@v1" => self.push(inputs),
-            "noteaura/store/sync-now@v1" => self.sync_store(),
+            "noteaura/files/sync-dir@v1" => {
+                self.with_resource_lock("files", || self.sync_dir(inputs))
+            }
+            "noteaura/git/commit-all@v1" => {
+                let repo = require_input(inputs, "repo")?;
+                self.with_resource_lock(&path_resource_key("git", &repo), || {
+                    self.commit_all(inputs)
+                })
+            }
+            "noteaura/git/push@v1" => {
+                let repo = require_input(inputs, "repo")?;
+                self.with_resource_lock(&path_resource_key("git", &repo), || self.push(inputs))
+            }
+            "noteaura/store/sync-now@v1" => self.with_resource_lock("store", || self.sync_store()),
             _ => Err(na_flow::FlowError::Validation(format!(
                 "节点动作未实现: {}",
                 node.uses
@@ -59,6 +74,22 @@ impl FlowActionExecutor for AppFlowActionExecutor<'_> {
 }
 
 impl AppFlowActionExecutor<'_> {
+    fn with_resource_lock<T>(
+        &self,
+        key: &str,
+        operation: impl FnOnce() -> na_flow::Result<T>,
+    ) -> na_flow::Result<T> {
+        let lock = {
+            let mut locks = self.resource_locks.lock().map_err(to_validation_error)?;
+            locks
+                .entry(key.to_string())
+                .or_insert_with(|| Arc::new(Mutex::new(())))
+                .clone()
+        };
+        let _guard = lock.lock().map_err(to_validation_error)?;
+        operation()
+    }
+
     fn execute_plugin_node(
         &self,
         node: &FlowNodeSpec,
@@ -236,4 +267,9 @@ pub(super) fn copy_dir_recursive(from: &Path, to: &Path) -> std::io::Result<usiz
 
 fn to_validation_error(error: impl ToString) -> na_flow::FlowError {
     na_flow::FlowError::Validation(error.to_string())
+}
+
+fn path_resource_key(prefix: &str, path: &str) -> String {
+    let normalized = fs::canonicalize(path).unwrap_or_else(|_| Path::new(path).to_path_buf());
+    format!("{prefix}:{}", normalized.display())
 }

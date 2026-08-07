@@ -6,28 +6,22 @@ use na_plugin_protocol::{method, Message, Request};
 use serde_json::json;
 
 const WORKFLOW: &str = r#"
-name: Publish notes
-
-gn:
-  id: flow.publish_notes
-  enabled: true
-
-on:
-  git.commit.created:
-    branches: [main]
-
-jobs:
-  publish:
-    runs-on: noteaura-local
-    steps:
-      - id: validate
-        uses: noteaura/files/assert-exists@v1
-        with:
-          path: ${{ gn.workspace.active_repo }}
-      - id: publish
-        uses: com.example.publisher/build@v1
-        with:
-          source: ${{ steps.validate.outputs.path }}
+Comment: Publish notes
+QueryLanguage: JSONata
+StartAt: Validate
+States:
+  Validate:
+    Type: Task
+    Resource: noteaura/files/assert-exists@v1
+    Arguments:
+      path: "{% $states.context.Workspace.active_repo %}"
+    Next: Publish
+  Publish:
+    Type: Task
+    Resource: com.example.publisher/build@v1
+    Arguments:
+      source: "{% $states.input.path %}"
+    End: true
 "#;
 
 fn flow_benchmarks(criterion: &mut Criterion) {

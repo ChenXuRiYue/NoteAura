@@ -57,13 +57,44 @@ describe("Flow Tauri command contracts", () => {
   });
 
   it("keeps validate, save, and run request DTOs stable", async () => {
-    await flowApi.validate("name: test");
-    await flowApi.save("name: test", "手动");
+    const request = {
+      id: "flow.publish",
+      name: "发布",
+      enabled: true,
+      trigger: { kind: "workflow_dispatch", filters: {} },
+      machine: {
+        start_at: "sync",
+        states: [{ id: "sync", state_type: "task" as const, resource: "noteaura/store/sync-now@v1", arguments: {}, end: true }],
+      },
+    };
+    const workflow = "Comment: test\nQueryLanguage: JSONata\nStartAt: Done\nStates:\n  Done:\n    Type: Succeed\n";
+    await flowApi.validate(workflow);
+    await flowApi.check(workflow);
+    await flowApi.checkSaved("flow.publish");
+    await flowApi.buildDraft(request);
+    await flowApi.save(workflow, "手动", {
+      id: request.id,
+      enabled: request.enabled,
+      description: "发布笔记",
+      trigger: request.trigger,
+      graph_layout: { version: 1, machines: [] },
+    });
     await flowApi.run("flow.publish");
 
     expect(mockedInvoke.mock.calls).toEqual([
-      ["flow_validate", { workflow: "name: test" }],
-      ["flow_save", { request: { workflow: "name: test", folder: "手动" } }],
+      ["flow_validate", { workflow }],
+      ["flow_check", { workflow }],
+      ["flow_check_saved", { id: "flow.publish" }],
+      ["flow_build_draft", { request }],
+      ["flow_save", { request: {
+        workflow,
+        folder: "手动",
+        id: "flow.publish",
+        enabled: true,
+        description: "发布笔记",
+        trigger: { kind: "workflow_dispatch", filters: {} },
+        graph_layout: { version: 1, machines: [] },
+      } }],
       ["flow_run", {
         id: "flow.publish",
         request: { intent: null, inputs: {} },
@@ -74,9 +105,11 @@ describe("Flow Tauri command contracts", () => {
   it("queries persisted run lifecycle by run id", async () => {
     await flowApi.runJournal("run_123");
     await flowApi.listRuns(50);
+    await flowApi.runResult("run_123");
     expect(mockedInvoke.mock.calls).toEqual([
       ["flow_run_journal", { runId: "run_123" }],
       ["flow_run_list", { limit: 50 }],
+      ["flow_run_result", { runId: "run_123" }],
     ]);
   });
 

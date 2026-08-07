@@ -1,4 +1,5 @@
 use na_flow::FlowRunStatus;
+use std::collections::BTreeMap;
 
 use super::{RunJournalEventKind, RunJournalRecord, RunJournalSummary, SCHEMA_VERSION};
 use crate::{DataError, Result};
@@ -13,8 +14,7 @@ pub(super) fn validate_lifecycle(records: &[RunJournalRecord]) -> Result<()> {
         ));
     }
     let mut terminal_seen = false;
-    let mut active_job: Option<&str> = None;
-    let mut active_node: Option<&str> = None;
+    let mut active_jobs = BTreeMap::<&str, Option<&str>>::new();
     for (index, record) in records.iter().enumerate() {
         if record.schema_version != SCHEMA_VERSION
             || record.seq != index as u64 + 1
@@ -31,26 +31,61 @@ pub(super) fn validate_lifecycle(records: &[RunJournalRecord]) -> Result<()> {
         validate_record_shape(record)?;
         match record.kind {
             RunJournalEventKind::RunStarted => {}
-            RunJournalEventKind::JobStarted if active_job.is_none() => {
-                active_job = record.job_id.as_deref();
+            RunJournalEventKind::JobStarted
+                if record
+                    .job_id
+                    .as_deref()
+                    .is_some_and(|job_id| !active_jobs.contains_key(job_id)) =>
+            {
+                active_jobs.insert(
+                    record
+                        .job_id
+                        .as_deref()
+                        .expect("job id shape was validated"),
+                    None,
+                );
             }
             RunJournalEventKind::NodeStarted
-                if active_job == record.job_id.as_deref() && active_node.is_none() =>
+                if record
+                    .job_id
+                    .as_deref()
+                    .is_some_and(|job_id| active_jobs.get(job_id).is_some_and(Option::is_none)) =>
             {
-                active_node = record.node_id.as_deref();
+                active_jobs.insert(
+                    record
+                        .job_id
+                        .as_deref()
+                        .expect("job id shape was validated"),
+                    record.node_id.as_deref(),
+                );
             }
             RunJournalEventKind::NodeFinished
-                if active_job == record.job_id.as_deref()
-                    && active_node == record.node_id.as_deref() =>
+                if record.job_id.as_deref().is_some_and(|job_id| {
+                    active_jobs.get(job_id).copied().flatten() == record.node_id.as_deref()
+                }) =>
             {
-                active_node = None;
+                active_jobs.insert(
+                    record
+                        .job_id
+                        .as_deref()
+                        .expect("job id shape was validated"),
+                    None,
+                );
             }
             RunJournalEventKind::JobFinished
-                if active_job == record.job_id.as_deref() && active_node.is_none() =>
+                if record
+                    .job_id
+                    .as_deref()
+                    .is_some_and(|job_id| active_jobs.get(job_id).is_some_and(Option::is_none)) =>
             {
-                active_job = None;
+                active_jobs.remove(
+                    record
+                        .job_id
+                        .as_deref()
+                        .expect("job id shape was validated"),
+                );
             }
-            RunJournalEventKind::RunCompleted if active_job.is_none() && active_node.is_none() => {}
+            RunJournalEventKind::RunCompleted if active_jobs.is_empty() => {}
             RunJournalEventKind::RunAbandoned => {}
             _ => {
                 return Err(DataError::RunJournal(format!(

@@ -22,6 +22,7 @@ fn temp_app_state() -> (TempDir, AppState) {
         event_pool: std::sync::Mutex::new(EventPool::new()),
         node_registry: std::sync::Mutex::new(FlowNodeRegistry::new()),
         flow_execution: std::sync::Mutex::new(()),
+        flow_dispatch_wakeup: None,
         extensions: crate::application::plugins::registry::ExtensionRegistry::default(),
         plugin_host: std::sync::Arc::new(
             crate::application::plugins::host::PluginHostSupervisor::default(),

@@ -10,6 +10,23 @@ use super::executor::{
 use super::run::flow_run_blocking;
 use super::*;
 
+fn flow_test_state(data: DataHub) -> AppState {
+    let extensions = ExtensionRegistry::default();
+    let node_registry = inspect_flow_node_sources(&extensions).unwrap();
+    AppState {
+        repo: std::sync::Mutex::new(None),
+        data: std::sync::Mutex::new(data),
+        event_pool: std::sync::Mutex::new(na_flow::EventPool::new()),
+        node_registry: std::sync::Mutex::new(node_registry),
+        flow_execution: std::sync::Mutex::new(()),
+        flow_dispatch_wakeup: None,
+        extensions,
+        plugin_host: std::sync::Arc::new(
+            crate::application::plugins::host::PluginHostSupervisor::default(),
+        ),
+    }
+}
+
 #[test]
 fn event_catalog_registers_journal_failure_notification() {
     let pool = na_flow::EventPool::new();
@@ -39,22 +56,24 @@ fn flow_run_persists_lifecycle_before_returning_report() {
     let directory = tempfile::tempdir().unwrap();
     let mut data = DataHub::open(directory.path()).unwrap();
     let workflow = r#"
-name: Journal Demo
-gn:
-  id: journal-demo
-  enabled: true
-on:
-  workflow_dispatch:
-jobs:
-  main:
-    steps:
-      - uses: noteaura/files/assert-exists@v1
-        with:
-          path: README.md
+Comment: Journal Demo
+QueryLanguage: JSONata
+StartAt: Check
+States:
+  Check:
+    Type: Task
+    Resource: noteaura/files/assert-exists@v1
+    Arguments:
+      path: __MISSING_PATH__
+    End: true
 "#
     .trim()
-    .to_string();
-    let summary = na_flow::parse_workflow(&workflow).unwrap();
+    .replace(
+        "__MISSING_PATH__",
+        &directory.path().join("missing").to_string_lossy(),
+    );
+    let mut summary = na_flow::parse_workflow(&workflow).unwrap();
+    summary.id = "journal-demo".to_string();
     let record = FlowRecord::new(
         workflow,
         summary,
@@ -63,17 +82,7 @@ jobs:
         na_flow::now_rfc3339(),
     );
     data.flows_mut().save(&record).unwrap();
-    let state = AppState {
-        repo: std::sync::Mutex::new(None),
-        data: std::sync::Mutex::new(data),
-        event_pool: std::sync::Mutex::new(na_flow::EventPool::new()),
-        node_registry: std::sync::Mutex::new(FlowNodeRegistry::new()),
-        flow_execution: std::sync::Mutex::new(()),
-        extensions: ExtensionRegistry::default(),
-        plugin_host: std::sync::Arc::new(
-            crate::application::plugins::host::PluginHostSupervisor::default(),
-        ),
-    };
+    let state = flow_test_state(data);
 
     let report = flow_run_blocking("journal-demo".to_string(), None, &state).unwrap();
     assert_eq!(report.status, na_flow::FlowRunStatus::Failed);
@@ -92,6 +101,257 @@ jobs:
         result.jobs[0].nodes[0].node_id,
         report.jobs[0].nodes[0].node_id
     );
+}
+
+#[test]
+fn flow_parallel_run_persists_nested_scope_lifecycle() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut data = DataHub::open(directory.path()).unwrap();
+    let workflow = format!(
+        r#"Comment: Parallel Journal
+QueryLanguage: JSONata
+StartAt: Parallel
+States:
+  Parallel:
+    Type: Parallel
+    Branches:
+      - StartAt: A
+        States:
+          A:
+            Type: Task
+            Resource: noteaura/files/assert-exists@v1
+            Arguments: {{ path: {} }}
+            End: true
+      - StartAt: B
+        States:
+          B:
+            Type: Task
+            Resource: noteaura/files/assert-exists@v1
+            Arguments: {{ path: {} }}
+            End: true
+    End: true"#,
+        directory.path().display(),
+        directory.path().display(),
+    );
+    let mut summary = na_flow::parse_workflow(&workflow).unwrap();
+    summary.id = "parallel-journal".to_string();
+    data.flows_mut()
+        .save(&FlowRecord::new(
+            workflow,
+            summary,
+            None,
+            na_flow::now_rfc3339(),
+            na_flow::now_rfc3339(),
+        ))
+        .unwrap();
+    let state = flow_test_state(data);
+
+    let report = flow_run_blocking("parallel-journal".to_string(), None, &state).unwrap();
+    assert_eq!(report.status, na_flow::FlowRunStatus::Succeeded);
+    assert_eq!(report.jobs.len(), 3);
+    let data = state.data.lock().unwrap();
+    let records = data.run_journal().read_run(&report.run_id).unwrap();
+    assert_eq!(
+        records
+            .iter()
+            .filter(|record| record.kind == na_data::RunJournalEventKind::JobStarted)
+            .count(),
+        3
+    );
+    let summary = data
+        .run_journal()
+        .list_runs(10)
+        .unwrap()
+        .into_iter()
+        .find(|summary| summary.run_id == report.run_id)
+        .unwrap();
+    assert_eq!(summary.status, na_flow::FlowRunStatus::Succeeded);
+}
+
+#[test]
+fn published_event_is_persisted_and_dispatched() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut data = DataHub::open(directory.path()).unwrap();
+    let workflow = format!(
+        r#"Comment: Startup check
+QueryLanguage: JSONata
+StartAt: Check
+States:
+  Check:
+    Type: Task
+    Resource: noteaura/files/assert-exists@v1
+    Arguments:
+      path: {}
+    End: true"#,
+        directory.path().display()
+    );
+    let mut summary = na_flow::parse_workflow(&workflow).unwrap();
+    summary.id = "startup-check".to_string();
+    summary.triggers = vec![FlowTriggerSummary {
+        kind: "app.started".to_string(),
+        label: "app.started".to_string(),
+        detail: None,
+        filters: BTreeMap::new(),
+    }];
+    data.flows_mut()
+        .save(&FlowRecord::new(
+            workflow,
+            summary,
+            None,
+            na_flow::now_rfc3339(),
+            na_flow::now_rfc3339(),
+        ))
+        .unwrap();
+    let state = flow_test_state(data);
+
+    let receipt = crate::publish_flow_event(
+        &state,
+        EventDraft {
+            source: "noteaura://app".to_string(),
+            event_type: "app.started".to_string(),
+            subject: Some("app:noteaura".to_string()),
+            data: json!({}),
+        },
+    )
+    .unwrap();
+    assert_eq!(receipt.run_intents.len(), 1);
+    assert_eq!(dispatcher::dispatch_pending(&state).unwrap(), 1);
+
+    let data = state.data.lock().unwrap();
+    let stored = data
+        .flow_intents()
+        .get(&receipt.run_intents[0].id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.status, na_data::FlowIntentStatus::Succeeded);
+    assert!(stored.run_id.is_some());
+}
+
+#[test]
+fn due_schedule_is_published_as_a_persisted_intent() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut data = DataHub::open(directory.path()).unwrap();
+    let workflow = format!(
+        r#"Comment: Scheduled check
+QueryLanguage: JSONata
+StartAt: Check
+States:
+  Check:
+    Type: Task
+    Resource: noteaura/files/assert-exists@v1
+    Arguments:
+      path: {}
+    End: true"#,
+        directory.path().display()
+    );
+    let mut summary = na_flow::parse_workflow(&workflow).unwrap();
+    summary.id = "scheduled-check".to_string();
+    summary.triggers = vec![FlowTriggerSummary {
+        kind: "schedule".to_string(),
+        label: "schedule".to_string(),
+        detail: None,
+        filters: BTreeMap::from([("cron".to_string(), vec!["* * * * *".to_string()])]),
+    }];
+    data.flows_mut()
+        .save(&FlowRecord::new(
+            workflow,
+            summary,
+            None,
+            na_flow::now_rfc3339(),
+            na_flow::now_rfc3339(),
+        ))
+        .unwrap();
+    let state = flow_test_state(data);
+    let now = chrono::Utc::now();
+    let mut cursors = BTreeMap::from([(
+        "scheduled-check\0* * * * *\0UTC".to_string(),
+        now - chrono::Duration::minutes(2),
+    )]);
+
+    assert_eq!(
+        dispatcher::scan_due_schedules(&state, &mut cursors, now).unwrap(),
+        1
+    );
+    let data = state.data.lock().unwrap();
+    let pending = data.flow_intents().pending().unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].intent.flow_id, "scheduled-check");
+    assert_eq!(pending[0].intent.trigger, "schedule");
+}
+
+#[test]
+fn flow_run_rejects_invalid_definition_before_starting_journal() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut data = DataHub::open(directory.path()).unwrap();
+    let workflow = r#"
+Comment: Broken Flow
+QueryLanguage: JSONata
+StartAt: Notify
+States:
+  Notify:
+    Type: Task
+    Resource: noteaura/ui/notify@v1
+    End: true
+"#
+    .trim()
+    .to_string();
+    let mut summary = na_flow::parse_workflow(&workflow).unwrap();
+    summary.id = "broken-flow".to_string();
+    data.flows_mut()
+        .save(&FlowRecord::new(
+            workflow,
+            summary,
+            None,
+            na_flow::now_rfc3339(),
+            na_flow::now_rfc3339(),
+        ))
+        .unwrap();
+    let state = flow_test_state(data);
+
+    let error = flow_run_blocking("broken-flow".to_string(), None, &state).unwrap_err();
+
+    assert!(error.contains("节点动作未登记: noteaura/ui/notify@v1"));
+    assert!(state
+        .data
+        .lock()
+        .unwrap()
+        .run_journal()
+        .list_runs(10)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn saved_flow_check_rejects_any_summary_drift() {
+    let workflow = r#"
+Comment: Source Name
+QueryLanguage: JSONata
+StartAt: Sync
+States:
+  Sync:
+    Type: Task
+    Resource: noteaura/store/sync-now@v1
+    End: true
+"#
+    .trim()
+    .to_string();
+    let mut summary = na_flow::parse_workflow(&workflow).unwrap();
+    summary.id = "source-name".to_string();
+    summary.name = "Stale Name".to_string();
+    let record = FlowRecord::new(
+        workflow,
+        summary,
+        None,
+        na_flow::now_rfc3339(),
+        na_flow::now_rfc3339(),
+    );
+    let events = na_flow::EventPool::new().catalog();
+    let registry = inspect_flow_node_sources(&ExtensionRegistry::default()).unwrap();
+
+    let checked = check::inspect_saved_record(&record, &events, &registry);
+
+    assert!(!checked.report.valid);
+    assert!(check::flow_check_error(&checked.report).contains("Flow 定义与保存状态不一致"));
 }
 
 #[test]

@@ -216,6 +216,17 @@ impl Default for NamespacePolicyRegistry {
         );
         registry.register_namespace("workspace", local);
         registry.register_namespace("ui-state", local);
+        registry.register_namespace(
+            "flow-intents",
+            NamespacePolicy::new(
+                DataClass::RuntimeEvent,
+                StorageClass::Jsonl,
+                SyncPolicy::LocalOnly,
+                EventPolicy::Private,
+                Sensitivity::Private,
+                false,
+            ),
+        );
         registry.register_namespace("private.local", local);
         registry.register_namespace("private.credentials", secret);
         registry.register_namespace("plugin-containers", plugin_local);

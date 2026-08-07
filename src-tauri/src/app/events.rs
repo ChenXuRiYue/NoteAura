@@ -43,10 +43,24 @@ pub(crate) fn publish_flow_event(
         let store = state.data.lock().unwrap();
         flow_records_from_data(&store)?
     };
-    let mut event_pool = state.event_pool.lock().unwrap();
-    event_pool
+    let receipt = state
+        .event_pool
+        .lock()
+        .unwrap()
         .publish(event, &flows)
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    if !receipt.run_intents.is_empty() {
+        let now = na_flow::now_rfc3339();
+        let mut data = state.data.lock().unwrap();
+        for intent in &receipt.run_intents {
+            data.flow_intents_mut()
+                .enqueue(intent.clone(), now.clone())
+                .map_err(|error| error.to_string())?;
+        }
+        drop(data);
+        state.wake_flow_dispatcher();
+    }
+    Ok(receipt)
 }
 
 pub(crate) fn match_flow_event(
