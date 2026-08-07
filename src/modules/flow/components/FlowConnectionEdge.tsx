@@ -13,6 +13,10 @@ import { cn } from "@/shared/lib/utils";
 import type { FlowGraphPoint } from "../types";
 import type { FlowTopologyEdge } from "../utils/topology";
 
+// Six pixels is the expected handle-radius difference; the remaining margin
+// covers sub-pixel measurements without accepting a stale route after a move.
+const routeEndpointTolerance = 8;
+
 function roundedOrthogonalPath(points: FlowGraphPoint[], radius = 14) {
   if (points.length < 2) return "";
   let path = `M ${points[0].x} ${points[0].y}`;
@@ -35,6 +39,27 @@ function roundedOrthogonalPath(points: FlowGraphPoint[], radius = 14) {
   }
   const last = points[points.length - 1];
   return `${path} L ${last.x} ${last.y}`;
+}
+
+export function routeForHandles(
+  route: FlowGraphPoint[],
+  handles: { sourceX: number; sourceY: number; targetX: number; targetY: number },
+) {
+  if (route.length < 2) return null;
+  const start = route[0];
+  const end = route[route.length - 1];
+  if (Math.hypot(start.x - handles.sourceX, start.y - handles.sourceY) > routeEndpointTolerance
+    || Math.hypot(end.x - handles.targetX, end.y - handles.targetY) > routeEndpointTolerance) {
+    return null;
+  }
+  const aligned = route.map((point) => ({ ...point }));
+  aligned[0] = { x: handles.sourceX, y: handles.sourceY };
+  aligned[aligned.length - 1] = { x: handles.targetX, y: handles.targetY };
+  return aligned.every((point, index) => index === 0
+    || Math.abs(point.x - aligned[index - 1].x) <= 0.5
+    || Math.abs(point.y - aligned[index - 1].y) <= 0.5)
+    ? aligned
+    : null;
 }
 
 function routeMidpoint(points: FlowGraphPoint[]) {
@@ -60,17 +85,13 @@ function routeMidpoint(points: FlowGraphPoint[]) {
 export function FlowConnectionEdge(props: EdgeProps<FlowTopologyEdge>) {
   const [labelExpanded, setLabelExpanded] = useState(false);
   const route = props.data?.route ?? [];
-  const routeStart = route[0];
-  const routeEnd = route[route.length - 1];
-  const routeMatchesHandles = route.length > 1
-    && Math.hypot((routeStart?.x ?? 0) - props.sourceX, (routeStart?.y ?? 0) - props.sourceY) <= 2
-    && Math.hypot((routeEnd?.x ?? 0) - props.targetX, (routeEnd?.y ?? 0) - props.targetY) <= 2;
+  const renderRoute = routeForHandles(route, props);
   const fallback = props.data?.tone === "loop"
     ? getSmoothStepPath({ ...props, sourcePosition: props.sourcePosition, offset: 28 })
     : getBezierPath({ ...props, sourcePosition: props.data?.tone === "catch" ? Position.Right : props.sourcePosition,
       curvature: props.data?.tone === "branch" || props.data?.tone === "parallel" ? 0.18 : 0.12 });
-  const midpoint = routeMatchesHandles ? routeMidpoint(route) : { x: fallback[1], y: fallback[2] };
-  const path = routeMatchesHandles ? roundedOrthogonalPath(route) : fallback[0];
+  const midpoint = renderRoute ? routeMidpoint(renderRoute) : { x: fallback[1], y: fallback[2] };
+  const path = renderRoute ? roundedOrthogonalPath(renderRoute) : fallback[0];
 
   return (
     <>

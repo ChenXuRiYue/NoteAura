@@ -20,18 +20,23 @@ export function reachableMachineExits(machine: FlowGraphMachineDraft): FlowMachi
     const state = statesByKey.get(stateKey);
     if (!state) continue;
 
+    // Catch recovery is another branch exit; it must also feed the parent join.
+    const catchTargets = state.catch
+      .map((handler) => handler.next_key)
+      .filter((target): target is string => Boolean(target));
+
     if (state.state_type === "choice") {
       const targets = [
         ...state.choices.map((choice) => choice.next_key),
         state.default_key,
       ].filter((target): target is string => Boolean(target));
       if (targets.length === 0) exits.set(state.key, { kind: "state", stateKey: state.key });
-      queue.push(...targets);
+      queue.push(...targets, ...catchTargets);
       continue;
     }
 
     if (state.next_key) {
-      queue.push(state.next_key);
+      queue.push(state.next_key, ...catchTargets);
       continue;
     }
 
@@ -39,6 +44,7 @@ export function reachableMachineExits(machine: FlowGraphMachineDraft): FlowMachi
       ? "parallel-join"
       : "state";
     exits.set(`${kind}:${state.key}`, { kind, stateKey: state.key });
+    queue.push(...catchTargets);
   }
 
   return [...exits.values()];

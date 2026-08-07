@@ -293,13 +293,18 @@ export function buildFlowGraphTopology(
       const joinId = `graph:join:${state.key}`;
       const fork = nodes.find((node) => node.id === source);
       if (fork) {
-        fork.data.sourceHandles = state.branches.map((_, index) => ({
-          id: `parallel:${index}`,
-          label: `支路 ${index + 1}`,
-          relation: "next",
-          tone: "parallel",
-          structural: true,
-        }));
+        // Replacing branch handles must not hide the state's Catch ports.
+        const catchHandles = (fork.data.sourceHandles ?? []).filter((handle) => handle.tone === "catch");
+        fork.data.sourceHandles = [
+          ...state.branches.map((_, index) => ({
+            id: `parallel:${index}`,
+            label: `支路 ${index + 1}`,
+            relation: "next" as const,
+            tone: "parallel" as const,
+            structural: true,
+          })),
+          ...catchHandles,
+        ];
       }
       nodes.push(flowNode(joinId, "join", {
         eyebrow: "",
@@ -352,6 +357,7 @@ export function buildFlowGraphTopology(
         if (branch.states.length === 0) {
           const emptyEdge = flowEdge(branchId, joinId, edgeIndex++, undefined, "parallel");
           emptyEdge.sourceHandle = "branch-flow";
+          emptyEdge.targetHandle = "target";
           edges.push(emptyEdge);
           return;
         }
@@ -374,7 +380,27 @@ export function buildFlowGraphTopology(
           const exitId = exit.kind === "parallel-join"
             ? `graph:join:${exit.stateKey}`
             : graphStateNodeId(exit.stateKey);
-          edges.push(flowEdge(exitId, joinId, edgeIndex++, undefined, "parallel"));
+          const exitNode = nodes.find((node) => node.id === exitId);
+          const sourceHandle = exitNode?.data.sourceHandles?.some((handle) => handle.id === "next")
+            ? "next"
+            : "branch-exit";
+          if (exitNode && sourceHandle === "branch-exit"
+            && !exitNode.data.sourceHandles?.some((handle) => handle.id === sourceHandle)) {
+            exitNode.data.sourceHandles = [
+              ...(exitNode.data.sourceHandles ?? []),
+              {
+                id: sourceHandle,
+                label: "支路完成",
+                relation: "next",
+                tone: "parallel",
+                structural: true,
+              },
+            ];
+          }
+          const exitEdge = flowEdge(exitId, joinId, edgeIndex++, undefined, "parallel");
+          exitEdge.sourceHandle = sourceHandle;
+          exitEdge.targetHandle = "target";
+          edges.push(exitEdge);
         }
       });
       addConnection(

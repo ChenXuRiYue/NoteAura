@@ -89,6 +89,26 @@ describe("ELK Flow topology layout", () => {
     expect(result.edges).toEqual([{ ...invalid, data: { tone: "normal", route: [] } }]);
   });
 
+  it("aligns an edge with its declared port when other ports are open", async () => {
+    const source = node("source", "choice");
+    source.data.sourceHandles = [
+      { id: "choice:0", label: "条件 1", relation: "choice", index: 0, tone: "branch" },
+      { id: "default", label: "默认", relation: "default", tone: "branch" },
+      { id: "branch-exit", label: "支路完成", relation: "next", tone: "parallel", structural: true },
+    ];
+    const target = node("target", "join");
+    const result = await layoutFlowTopology([source, target], [
+      edge("source-target", "source", "target"),
+    ].map((item) => ({ ...item, sourceHandle: "branch-exit", targetHandle: "target" })));
+    const positionedSource = result.nodes.find((item) => item.id === source.id)!;
+    const route = result.edges[0].data?.route ?? [];
+
+    expect(Math.abs(route[0].x - (positionedSource.position.x + 120))).toBeLessThanOrEqual(1);
+    expect(Math.abs(route[0].y - (positionedSource.position.y + 50))).toBeLessThanOrEqual(1);
+    const positionedTarget = result.nodes.find((item) => item.id === target.id)!;
+    expect(Math.abs(route[route.length - 1].y - (positionedTarget.position.y - 6))).toBeLessThanOrEqual(1);
+  });
+
   it("builds a deterministic vertical orthogonal layout", async () => {
     const nodes = [node("start", "trigger"), node("task", "task"), node("done", "succeed")];
     const edges = [edge("start-task", "start", "task"), edge("task-done", "task", "done")];
@@ -108,7 +128,7 @@ describe("ELK Flow topology layout", () => {
     }
   });
 
-  it("keeps manual positions and clears routes that touch them", async () => {
+  it("keeps manual positions and routes around their obstacles", async () => {
     const manualPosition = { x: 520, y: 180 };
     const nodes = [node("start", "trigger"), node("task", "task", manualPosition), node("recovery", "pass")];
     const edges = [
@@ -119,8 +139,31 @@ describe("ELK Flow topology layout", () => {
     const result = await layoutFlowTopology(nodes, edges);
 
     expect(result.nodes.find((item) => item.id === "task")?.position).toEqual(manualPosition);
-    expect(result.edges.map(route)).toEqual([[], []]);
+    expect(result.edges.every((item) => route(item).length >= 2)).toBe(true);
     expect(nodes[1].position).toEqual({ x: 0, y: 0 });
+  });
+
+  it("routes a manual edge around a blocking node when a detour exists", async () => {
+    const source = node("source", "task", { x: 0, y: 0 });
+    const obstacle = node("obstacle", "task", { x: 80, y: 100 });
+    obstacle.width = 240;
+    obstacle.height = 64;
+    obstacle.style = { width: 240, height: 64 };
+    const target = node("target", "succeed", { x: 0, y: 240 });
+    const result = await layoutFlowTopology(
+      [source, obstacle, target],
+      [edge("source-target", "source", "target")],
+    );
+    const points = route(result.edges[0]);
+    const obstacleLeft = obstacle.data.manualPosition!.x;
+    const obstacleRight = obstacleLeft + (obstacle.width ?? 0);
+    const obstacleTop = obstacle.data.manualPosition!.y;
+    const obstacleBottom = obstacleTop + (obstacle.height ?? 0);
+
+    expect(points.length).toBeGreaterThan(2);
+    expect(points.some((point) => point.x < obstacleLeft || point.x > obstacleRight)).toBe(true);
+    expect(points.every((point) => point.x < obstacleLeft || point.x > obstacleRight
+      || point.y <= obstacleTop || point.y >= obstacleBottom)).toBe(true);
   });
 
   it("keeps a sequential Flow on one axis with straight routes", async () => {
