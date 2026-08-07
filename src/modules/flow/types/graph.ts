@@ -74,3 +74,7 @@ export interface FlowGraphInsertionPoint {
 export type FlowGraphNodeSelection =
   | { kind: "task"; uses: string }
   | { kind: Exclude<FlowStateType, "task"> };
+
+export type FlowGraphFocus =
+  | { kind: "trigger" }
+  | { kind: "state"; runtimeScopeId: string; stateId: string };

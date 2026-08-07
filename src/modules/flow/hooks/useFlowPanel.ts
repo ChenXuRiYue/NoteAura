@@ -19,6 +19,7 @@ import type {
   FlowListItem,
   FlowRunReport,
   FlowGraphDraft,
+  FlowGraphFocus,
 } from "../types";
 import { FLOW_UI_STATE_KEY, flowUiStore, type FlowPanelSection } from "../uiState";
 import { normalizeFolder } from "../utils";
@@ -66,6 +67,7 @@ export function useFlowPanel() {
     persistDraftsNow, replaceDrafts, restoreDrafts, removeActiveDraft,
   } = useFlowDraftPersistence();
   const [graphDraft, setGraphDraft] = useState<FlowGraphDraft | null>(null);
+  const [graphEditorFocus, setGraphEditorFocus] = useState<FlowGraphFocus | null>(null);
   const [editorYaml, setEditorYamlState] = useState(SAMPLE_WORKFLOW);
   const {
     graphDiagnostics, setGraphDiagnostics, editorStatus, setEditorStatus,
@@ -136,11 +138,12 @@ export function useFlowPanel() {
     return () => { cancelled = true; };
   }, []);
 
-  const activateDraft = (draft: FlowEditorDraft) => {
+  const activateDraft = (draft: FlowEditorDraft, focus: FlowGraphFocus | null = null) => {
     setLoadError(null);
     setActiveSection("library");
     setSelectedId(draft.publishedFlowId);
     setEditorError(null);
+    setGraphEditorFocus(focus);
     setEditorMode(draft.mode);
     if (draft.mode === "graph" && draft.graph) {
       setGraphDraft(draft.graph);
@@ -171,6 +174,7 @@ export function useFlowPanel() {
     setEditorError(null);
     setLoadError(null);
     setGraphDraft(null);
+    setGraphEditorFocus(null);
     setDetailViewMode("graph");
     setActiveSection("library");
     setSelectedId(id);
@@ -182,6 +186,7 @@ export function useFlowPanel() {
     setEditorMode(null);
     setEditorError(null);
     setGraphDraft(null);
+    setGraphEditorFocus(null);
     setActiveSection(section);
     if (section === "library" && !selectedId && flows.length > 0) {
       setSelectedId(flows[0].id);
@@ -202,12 +207,13 @@ export function useFlowPanel() {
     activateDraft(draft);
   };
 
-  const startEdit = () => {
+  const startGraphEdit = (focus: FlowGraphFocus | null) => {
     if (!selectedRecord) return;
     setLoadError(null);
     const existingDraft = getDrafts().find((draft) => draft.publishedFlowId === selectedRecord.summary.id);
     if (existingDraft) {
-      selectDraft(existingDraft.id);
+      replaceDrafts(getDrafts(), existingDraft.id, true);
+      activateDraft(existingDraft, focus);
       return;
     }
     if (selectedCheck?.diagnostics.some((item) => item.code === "invalid_workflow")) {
@@ -216,8 +222,11 @@ export function useFlowPanel() {
     }
     const draft = createPublishedEditorDraft(selectedRecord, "graph");
     replaceDrafts([draft, ...getDrafts()], draft.id, true);
-    activateDraft(draft);
+    activateDraft(draft, focus);
   };
+
+  const startEdit = () => startGraphEdit(null);
+  const startEditNode = (focus: FlowGraphFocus) => startGraphEdit(focus);
 
   const startEditYaml = () => {
     if (!selectedRecord) return;
@@ -289,6 +298,7 @@ export function useFlowPanel() {
       setDetailViewMode("graph");
       setEditorMode(null);
       setGraphDraft(null);
+      setGraphEditorFocus(null);
       setGraphDiagnostics([]);
       await removeActiveDraft();
       await loadFlows(record.summary.id);
@@ -334,6 +344,7 @@ export function useFlowPanel() {
     setEditorMode(null);
     setEditorError(null);
     setGraphDraft(null);
+    setGraphEditorFocus(null);
     setGraphDiagnostics([]);
     if (!selectedId && flows.length > 0) setSelectedId(flows[0].id);
   };
@@ -349,6 +360,7 @@ export function useFlowPanel() {
       setEditorMode(null);
       setEditorError(null);
       setGraphDraft(null);
+      setGraphEditorFocus(null);
       setGraphDiagnostics([]);
       setSelectedId(draft.publishedFlowId ?? flows[0]?.id ?? null);
     }
@@ -421,6 +433,7 @@ export function useFlowPanel() {
     activeDraftId,
     draftSaveStatus,
     graphDraft,
+    graphEditorFocus,
     graphDiagnostics,
     editorYaml,
     editorStatus,
@@ -440,6 +453,7 @@ export function useFlowPanel() {
     startCreate,
     startCreateYaml,
     startEdit,
+    startEditNode,
     startEditYaml,
     updateGraphDraft,
     setEditorYaml,

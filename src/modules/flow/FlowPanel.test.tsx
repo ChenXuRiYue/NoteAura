@@ -436,13 +436,11 @@ describe("Flow beginner journey", () => {
     expect(flowApi.delete).not.toHaveBeenCalled();
     confirm.mockRestore();
   });
-
   it("opens every parsed ASL flow in the graph editor", async () => {
     const user = userEvent.setup();
     const unsupported = record(true, "file_watch");
     vi.mocked(flowApi.list).mockResolvedValue([listItem(unsupported)]);
     vi.mocked(flowApi.get).mockResolvedValue(unsupported);
-
     render(<FlowPanel />);
     await screen.findByRole("heading", { name: "检查仓库" });
     await user.click(screen.getByRole("button", { name: "编辑" }));
@@ -451,7 +449,13 @@ describe("Flow beginner journey", () => {
     expect(screen.getByRole("group", { name: "编辑动作 check" })).toBeVisible();
     expect(screen.queryByRole("textbox", { name: "Flow YAML" })).not.toBeInTheDocument();
   });
-
+  it("opens a selected preview node directly in its editor", async () => {
+    const user = userEvent.setup(), saved = record();
+    vi.mocked(flowApi.list).mockResolvedValue([listItem(saved)]); vi.mocked(flowApi.get).mockResolvedValue(saved);
+    render(<FlowPanel />);
+    await screen.findByRole("heading", { name: "检查仓库" }); await user.click(screen.getByRole("group", { name: "动作 校验文件存在" })); await user.click(screen.getByRole("button", { name: "编辑节点" }));
+    expect(await screen.findByText(/草稿 · 基于已发布版本/)).toBeVisible(); expect(screen.getByRole("group", { name: "编辑动作 check" })).toBeVisible(); expect(screen.getByRole("button", { name: "编辑路径" })).toBeVisible();
+  });
   it("preserves hidden metadata when editing a compatible flow", async () => {
     const user = userEvent.setup();
     const existing = record();

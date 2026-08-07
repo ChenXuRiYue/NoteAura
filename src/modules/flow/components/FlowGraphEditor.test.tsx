@@ -91,6 +91,67 @@ describe("Flow graph editor", () => {
     expect(screen.queryByLabelText("节点需要修复")).not.toBeInTheDocument();
   });
 
+  it("groups repeated diagnostics by node and focuses the selected problem", async () => {
+    const user = userEvent.setup();
+    const requiredDefinition: FlowNodeDefinition = {
+      ...definition,
+      uses: "dev.noteaura.site-publisher/build@v1",
+      name: "构建静态站点",
+      inputs_schema: {
+        include: "string",
+        output_dir: "string",
+        repo_path: "string",
+        site_title: "string",
+      },
+    };
+    const draft = graphDraftFromSummary({
+      id: "flow.diagnostics",
+      name: "诊断归组",
+      enabled: true,
+      triggers: [{ kind: "workflow_dispatch", label: "手动运行", filters: {} }],
+      machine: {
+        start_at: "parallel",
+        states: [
+          {
+            id: "parallel",
+            state_type: "parallel",
+            branches: [{ start_at: "", states: [] }],
+            next: "build-one",
+          },
+          {
+            id: "build-one",
+            state_type: "task",
+            resource: requiredDefinition.uses,
+            arguments: {},
+            next: "build-two",
+          },
+          {
+            id: "build-two",
+            state_type: "task",
+            resource: requiredDefinition.uses,
+            arguments: {},
+            end: true,
+          },
+        ],
+      },
+      state_count: 3,
+      task_count: 2,
+    }, "未分类");
+    const diagnostics = validateGraphDraft(draft, [requiredDefinition], []);
+
+    render(<div className="h-[640px]"><FlowGraphWorkspace draft={draft} definitions={[requiredDefinition]} events={[]} diagnostics={diagnostics} onChange={vi.fn()} /></div>);
+
+    expect(await screen.findByText("3 处需要处理")).toBeVisible();
+    expect(screen.queryByText("9 项需要处理")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "定位 parallel · 分支 1" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "定位 构建静态站点 · build-one" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "定位 构建静态站点 · build-two" })).toBeVisible();
+    expect(screen.getAllByText("待配置：包含内容、输出目录、仓库路径、站点名称。")).toHaveLength(2);
+
+    await user.click(screen.getByRole("button", { name: "定位 构建静态站点 · build-two" }));
+    expect(await screen.findByRole("button", { name: "编辑包含内容" })).toBeVisible();
+  });
+
   it("selects a Parallel branch before entering it through the explicit control", async () => {
     const user = userEvent.setup();
     const summary: FlowSummary = {

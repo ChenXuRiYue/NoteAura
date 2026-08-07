@@ -16,6 +16,7 @@ import type {
   EventDefinition,
   FlowDiagnostic,
   FlowGraphDraft,
+  FlowGraphFocus,
   FlowGraphInsertionPoint,
   FlowGraphMachineDraft,
   FlowNodeDefinition,
@@ -31,20 +32,59 @@ import { FlowCanvas } from "./FlowTopology";
 
 type ScopeEntry = { machineKey: string; label: string; runtimeScopeId: string };
 
+function locateGraphFocus(draft: FlowGraphDraft, focus: FlowGraphFocus) {
+  const root: ScopeEntry = { machineKey: draft.machine.key, label: "主流程", runtimeScopeId: "main" };
+  if (focus.kind === "trigger") return { scopeStack: [root], stateKey: null as string | null };
+  const visit = (
+    machine: FlowGraphMachineDraft,
+    runtimeScopeId: string,
+    scopeStack: ScopeEntry[],
+  ): { scopeStack: ScopeEntry[]; stateKey: string } | null => {
+    if (runtimeScopeId === focus.runtimeScopeId) {
+      const state = machine.states.find((item) => item.id === focus.stateId);
+      if (state) return { scopeStack, stateKey: state.key };
+    }
+    for (const state of machine.states) {
+      for (const [index, branch] of state.branches.entries()) {
+        const branchScopeId = `${runtimeScopeId}/${state.id}:branch:${index}`;
+        const found = visit(branch, branchScopeId, [
+          ...scopeStack,
+          { machineKey: branch.key, label: `并行分支 ${index + 1}`, runtimeScopeId: branchScopeId },
+        ]);
+        if (found) return found;
+      }
+      if (state.item_processor) {
+        const processorScopeId = `${runtimeScopeId}/${state.id}:item`;
+        const found = visit(state.item_processor, processorScopeId, [
+          ...scopeStack,
+          { machineKey: state.item_processor.key, label: "迭代处理", runtimeScopeId: processorScopeId },
+        ]);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  return visit(draft.machine, "main", [root]);
+}
+
 export function FlowGraphWorkspace({
   draft,
   definitions,
   events,
   diagnostics,
   latestRun = null,
+  focusRequest = null,
   onChange,
+  onRequestEdit,
 }: {
   draft: FlowGraphDraft;
   definitions: FlowNodeDefinition[];
   events: EventDefinition[];
   diagnostics: FlowDiagnostic[];
   latestRun?: FlowRunReport | null;
+  focusRequest?: FlowGraphFocus | null;
   onChange?: (draft: FlowGraphDraft) => void;
+  onRequestEdit?: (focus: FlowGraphFocus) => void;
 }) {
   const editable = Boolean(onChange);
   const [scopeStack, setScopeStack] = useState<ScopeEntry[]>([
@@ -89,6 +129,18 @@ export function FlowGraphWorkspace({
   }, [draft.id]);
 
   useEffect(() => {
+    if (!focusRequest) return;
+    const location = locateGraphFocus(draft, focusRequest);
+    if (!location) return;
+    setScopeStack(location.scopeStack);
+    if (focusRequest.kind === "trigger") {
+      setSelectedNodeId("draft:trigger");
+    } else {
+      setPendingStateKey(location.stateKey);
+    }
+  }, [draft.id, focusRequest]);
+
+  useEffect(() => {
     if (!topology.machine || currentScope.machineKey === topology.machine.key) return;
     setScopeStack([{ machineKey: draft.machine.key, label: "主流程", runtimeScopeId: "main" }]);
   }, [currentScope.machineKey, draft.machine.key, topology.machine]);
@@ -125,6 +177,27 @@ export function FlowGraphWorkspace({
       node.data.nestedLabel || "子流程",
       node.data.nestedRuntimeScopeId,
     );
+  };
+
+  const focusGraphTarget = (focus: FlowGraphFocus) => {
+    const location = locateGraphFocus(draft, focus);
+    if (!location) return;
+    setScopeStack(location.scopeStack);
+    if (focus.kind === "trigger") setSelectedNodeId("draft:trigger");
+    else setPendingStateKey(location.stateKey);
+  };
+
+  const requestEditNode = (nodeId: string) => {
+    if (!onRequestEdit) return;
+    const node = topology.nodes.find((item) => item.id === nodeId);
+    if (node?.data.kind === "trigger") {
+      onRequestEdit({ kind: "trigger" });
+      return;
+    }
+    if (!node?.data.graphStateKey || !node.data.graphRuntimeScopeId) return;
+    const machine = findGraphMachine(draft.machine, node.data.graphMachineKey ?? topology.machine.key);
+    const state = machine?.states.find((item) => item.key === node.data.graphStateKey);
+    if (state) onRequestEdit({ kind: "state", runtimeScopeId: node.data.graphRuntimeScopeId, stateId: state.id });
   };
 
   const requestDeleteNode = (nodeId: string) => {
@@ -236,6 +309,7 @@ export function FlowGraphWorkspace({
           edges={topology.edges}
           selectedNodeId={selectedNodeId}
           onSelectedNodeIdChange={selectTopologyNode}
+          onNodeDoubleClick={onRequestEdit ? requestEditNode : undefined}
           onEnterNested={enterNestedNode}
           onAddAt={editable ? (point, anchor) => setNodeLibrary({ point, anchor }) : undefined}
           onRequestDeleteNode={editable ? requestDeleteNode : undefined}
@@ -261,6 +335,8 @@ export function FlowGraphWorkspace({
           runtimeScopeId={selectedNode?.data.graphRuntimeScopeId ?? currentScope.runtimeScopeId}
           onChange={onChange}
           onEnterMachine={enterMachine}
+          onFocus={focusGraphTarget}
+          onRequestEdit={onRequestEdit}
           onClear={() => setSelectedNodeId(null)}
         />
       </div>

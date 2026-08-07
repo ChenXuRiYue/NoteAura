@@ -6,7 +6,7 @@ import { Input } from "@/shared/ui/input";
 import { Switch } from "@/shared/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { cloneGraphDraft } from "../graphState";
-import type { EventDefinition, FlowDiagnostic, FlowGraphDraft, FlowNodeDefinition } from "../types";
+import type { EventDefinition, FlowDiagnostic, FlowGraphDraft, FlowGraphFocus, FlowNodeDefinition } from "../types";
 import { FlowGraphWorkspace } from "./FlowGraphWorkspace";
 
 function HistoryButton({
@@ -37,6 +37,7 @@ export function FlowGraphEditor({
   isSaving,
   isExisting,
   draftSaveStatus,
+  initialFocus = null,
   onChange,
   onSaveDraft,
   onPublish,
@@ -50,6 +51,7 @@ export function FlowGraphEditor({
   isSaving: boolean;
   isExisting: boolean;
   draftSaveStatus: "saved" | "saving" | "error";
+  initialFocus?: FlowGraphFocus | null;
   onChange: (draft: FlowGraphDraft) => void;
   onSaveDraft: () => void;
   onPublish: () => void;
@@ -152,7 +154,7 @@ export function FlowGraphEditor({
       </header>
       {error && <div role="alert" className="shrink-0 border-b bg-red-50 px-5 py-2 na-caption text-red-700">{error}</div>}
       <div className="min-h-0 flex-1 overflow-hidden">
-        <FlowGraphWorkspace draft={draft} definitions={definitions} events={events} diagnostics={diagnostics} onChange={commit} />
+        <FlowGraphWorkspace draft={draft} definitions={definitions} events={events} diagnostics={diagnostics} focusRequest={initialFocus} onChange={commit} />
       </div>
     </div>
   );
