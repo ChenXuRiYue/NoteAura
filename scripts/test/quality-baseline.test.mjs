@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 
 import {
   DEFAULT_POLICY,
+  buildSnapshot,
+  countEffectiveCodeLines,
   createBaseline,
   evaluateSnapshot,
   isDedicatedTest,
@@ -86,6 +91,59 @@ test("quality baseline records debt reduction without forcing a baseline update"
 test("quality baseline recognizes extracted Rust test modules", () => {
   assert.equal(isDedicatedTest("src/application/plugins/host/tests.rs"), true);
   assert.equal(isDedicatedTest("src/application/plugins/host/runtime.rs"), false);
+});
+
+test("effective code lines ignore comments and preserve comment markers inside strings", () => {
+  const source = [
+    "// module purpose",
+    "",
+    "const endpoint = \"https://example.com/api\"; // runtime value",
+    "/*",
+    " * Longer design explanation.",
+    " */",
+    "const marker = '/* text, not a comment */';",
+  ].join("\n");
+
+  assert.equal(countEffectiveCodeLines(source, ".ts"), 2);
+});
+
+test("effective code lines respect CSS and Rust comment syntax", () => {
+  const css = [
+    "/* theme notes */",
+    ".hero {",
+    "  background: url(https://example.com/hero.png);",
+    "}",
+  ].join("\n");
+  const rust = [
+    "/* outer explanation",
+    "   /* nested explanation */",
+    "*/",
+    "let fixture = r#\"",
+    "// raw string content",
+    "\"#;",
+    "// trailing explanation",
+  ].join("\n");
+
+  assert.equal(countEffectiveCodeLines(css, ".css"), 3);
+  assert.equal(countEffectiveCodeLines(rust, ".rs"), 3);
+});
+
+test("file gate allows explanatory lines but keeps effective code below 500", (context) => {
+  const root = mkdtempSync(path.join(tmpdir(), "noteaura-quality-"));
+  const filePath = path.join(root, "sample.ts");
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const comments = Array.from({ length: 20 }, (_, index) => `// explanation ${index}`);
+  const code = (count) => Array.from({ length: count }, (_, index) => `const value${index} = ${index};`);
+
+  writeFileSync(filePath, [...comments, ...code(499), ""].join("\n"));
+  const accepted = buildSnapshot(root, policy);
+  assert.ok(accepted.totals.lines > policy.maxFileLines);
+  assert.equal(accepted.totals.codeLines, 499);
+  assert.deepEqual(accepted.oversizedFiles, {});
+
+  writeFileSync(filePath, [...comments, ...code(500), ""].join("\n"));
+  const rejected = buildSnapshot(root, policy);
+  assert.deepEqual(rejected.oversizedFiles, { "sample.ts": 500 });
 });
 
 function snapshot({ lines, files, oversizedFiles = {}, exceptionMarkers = {} }) {

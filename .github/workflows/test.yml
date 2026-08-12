@@ -25,7 +25,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Check code quality baseline and architecture boundaries
+      # Physical files may exceed 500 lines; the quality gate counts only non-blank, non-comment code lines.
+      - name: Check effective code line baseline and architecture boundaries
         run: npm run quality
       - name: Test report infrastructure
         run: npm run test:report:self
