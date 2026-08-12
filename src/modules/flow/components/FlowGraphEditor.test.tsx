@@ -4,7 +4,7 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { createEmptyGraphDraft, graphDraftFromSummary, insertGraphState, validateGraphDraft } from "../graphState";
-import type { FlowGraphDraft, FlowNodeDefinition, FlowSummary } from "../types";
+import type { FlowGraphDraft, FlowGraphFocus, FlowNodeDefinition, FlowSummary } from "../types";
 import { FlowGraphEditor } from "./FlowGraphEditor";
 import { FlowGraphWorkspace } from "./FlowGraphWorkspace";
 import { FlowNodeLibrary } from "./FlowNodeLibrary";
@@ -23,9 +23,13 @@ const definition: FlowNodeDefinition = {
 function EditorHarness({
   initial,
   definitions = [definition],
+  initialFocus,
+  onDraftChange,
 }: {
   initial: FlowGraphDraft;
   definitions?: FlowNodeDefinition[];
+  initialFocus?: FlowGraphFocus;
+  onDraftChange?: (draft: FlowGraphDraft) => void;
 }) {
   const [draft, setDraft] = useState(initial);
   return (
@@ -38,7 +42,11 @@ function EditorHarness({
       isSaving={false}
       isExisting={false}
       draftSaveStatus="saved"
-      onChange={setDraft}
+      initialFocus={initialFocus}
+      onChange={(next) => {
+        setDraft(next);
+        onDraftChange?.(next);
+      }}
       onSaveDraft={vi.fn()}
       onPublish={vi.fn()}
       onLeave={vi.fn()}
@@ -89,6 +97,51 @@ describe("Flow graph editor", () => {
     expect(screen.getAllByText("待填写")).toHaveLength(4);
     expect(screen.queryByText("请填写包含内容。")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("节点需要修复")).not.toBeInTheDocument();
+  });
+
+  it("stores boolean controls as request-compatible strings", async () => {
+    const user = userEvent.setup();
+    const booleanDefinition: FlowNodeDefinition = {
+      ...definition,
+      uses: "example/run@v1",
+      name: "执行检查",
+      inputs_schema: { force: "boolean", dry_run: "boolean?" },
+    };
+    const initial = graphDraftFromSummary({
+      id: "flow.booleans",
+      name: "布尔参数",
+      enabled: true,
+      triggers: [{ kind: "workflow_dispatch", label: "手动运行", filters: {} }],
+      machine: {
+        start_at: "run",
+        states: [{
+          id: "run",
+          state_type: "task",
+          resource: booleanDefinition.uses,
+          arguments: { force: "false" },
+          end: true,
+        }],
+      },
+      state_count: 1,
+      task_count: 1,
+    }, "未分类");
+    const onDraftChange = vi.fn();
+    render(
+      <EditorHarness
+        initial={initial}
+        definitions={[booleanDefinition]}
+        initialFocus={{ kind: "state", runtimeScopeId: "main", stateId: "run" }}
+        onDraftChange={onDraftChange}
+      />,
+    );
+
+    // Component tests own control wiring; request serialization stays in graphValidation.test.ts.
+    await user.click(await screen.findByRole("switch", { name: "force" }));
+    await user.click(within(screen.getByRole("group", { name: "dry_run（可选）" }))
+      .getByRole("button", { name: "否" }));
+
+    const updated = onDraftChange.mock.lastCall![0] as FlowGraphDraft;
+    expect(updated.machine.states[0].arguments).toEqual({ force: "true", dry_run: "false" });
   });
 
   it("groups repeated diagnostics by node and focuses the selected problem", async () => {
