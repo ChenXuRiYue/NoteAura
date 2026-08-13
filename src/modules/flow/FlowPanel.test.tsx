@@ -356,19 +356,28 @@ describe("Flow beginner journey", () => {
     await user.click(screen.getByRole("button", { name: "运行历史" }));
     expect(confirm).not.toHaveBeenCalled();
 
-    // Navigation is complete only after the destination view has rendered.
-    await waitFor(() => expect(screen.getByRole("navigation", { name: "当前位置" }))
-      .toHaveTextContent("Flow/运行历史"));
+    // Coverage instrumentation can delay React commits on shared CI runners;
+    // wait for each destination view instead of relying on click completion.
+    await screen.findByRole("complementary", { name: "运行历史" }, { timeout: 3_000 });
+    expect(screen.getByRole("navigation", { name: "当前位置" })).toHaveTextContent("Flow/运行历史");
     expect(screen.getByText("暂无运行记录")).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "任务流库" }));
-    const restoredSidebar = await screen.findByRole("complementary", { name: "Flow 列表" });
+    const restoredSidebar = await screen.findByRole(
+      "complementary",
+      { name: "Flow 列表" },
+      { timeout: 3_000 },
+    );
     await user.click(within(restoredSidebar).getByRole("button", { name: "未保存 草稿" }));
-    await user.click(screen.getByRole("button", { name: "修改 Flow 名称" }));
-    expect(screen.getByLabelText("Flow 名称")).toHaveValue("未保存");
+    await user.click(await screen.findByRole(
+      "button",
+      { name: "修改 Flow 名称" },
+      { timeout: 3_000 },
+    ));
+    expect(await screen.findByLabelText("Flow 名称", {}, { timeout: 3_000 })).toHaveValue("未保存");
 
     confirm.mockRestore();
-  });
+  }, 10_000);
 
   it("keeps creation actions in the sidebar", async () => {
     const user = userEvent.setup();
