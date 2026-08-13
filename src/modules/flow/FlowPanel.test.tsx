@@ -355,9 +355,15 @@ describe("Flow beginner journey", () => {
     await user.type(screen.getByLabelText("Flow 名称"), "未保存");
     await user.click(screen.getByRole("button", { name: "运行历史" }));
     expect(confirm).not.toHaveBeenCalled();
+
+    // Navigation is complete only after the destination view has rendered.
+    await waitFor(() => expect(screen.getByRole("navigation", { name: "当前位置" }))
+      .toHaveTextContent("Flow/运行历史"));
     expect(screen.getByText("暂无运行记录")).toBeVisible();
+
     await user.click(screen.getByRole("button", { name: "任务流库" }));
-    await user.click(screen.getByRole("button", { name: "未保存 草稿" }));
+    const restoredSidebar = await screen.findByRole("complementary", { name: "Flow 列表" });
+    await user.click(within(restoredSidebar).getByRole("button", { name: "未保存 草稿" }));
     await user.click(screen.getByRole("button", { name: "修改 Flow 名称" }));
     expect(screen.getByLabelText("Flow 名称")).toHaveValue("未保存");
 
