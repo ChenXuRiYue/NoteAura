@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
+// Policy field names stay stable for stored baselines; line thresholds apply to effective code lines.
 export const DEFAULT_POLICY = Object.freeze({
   maxFileLines: 500,
   largeFileWarningLines: 300,
@@ -53,9 +54,11 @@ export function collectCodeFiles(root) {
       if (!entry.isFile() || !CODE_EXTENSIONS.has(path.extname(entry.name))) continue;
 
       const source = readFileSync(absolutePath, "utf8");
+      const extension = path.extname(entry.name);
       files.push({
         path: relativePath,
         lines: countLines(source),
+        codeLines: countEffectiveCodeLines(source, extension),
         source,
         test: isDedicatedTest(relativePath),
         zone: classifyZone(relativePath),
@@ -74,15 +77,17 @@ export function buildSnapshot(root, policy = DEFAULT_POLICY) {
   const exceptionMarkers = {};
 
   for (const file of files) {
-    zones[file.zone] ??= { files: 0, lines: 0, testFiles: 0, testLines: 0 };
+    zones[file.zone] ??= { files: 0, lines: 0, codeLines: 0, testFiles: 0, testLines: 0, testCodeLines: 0 };
     zones[file.zone].files += 1;
     zones[file.zone].lines += file.lines;
+    zones[file.zone].codeLines += file.codeLines;
     if (file.test) {
       zones[file.zone].testFiles += 1;
       zones[file.zone].testLines += file.lines;
+      zones[file.zone].testCodeLines += file.codeLines;
     }
 
-    if (file.lines > policy.maxFileLines) oversizedFiles[file.path] = file.lines;
+    if (file.codeLines >= policy.maxFileLines) oversizedFiles[file.path] = file.codeLines;
     if (!file.test && !file.path.startsWith("scripts/quality/")) {
       const markers = countExceptionMarkers(file.source);
       if (Object.keys(markers).length > 0) exceptionMarkers[file.path] = markers;
@@ -91,21 +96,23 @@ export function buildSnapshot(root, policy = DEFAULT_POLICY) {
 
   const testFiles = files.filter((file) => file.test);
   const fileSummaries = files
-    .map(({ path: filePath, lines, test, zone }) => ({ path: filePath, lines, test, zone }))
-    .sort((left, right) => right.lines - left.lines || left.path.localeCompare(right.path));
+    .map(({ path: filePath, lines, codeLines, test, zone }) => ({ path: filePath, lines, codeLines, test, zone }))
+    .sort((left, right) => right.codeLines - left.codeLines || right.lines - left.lines || left.path.localeCompare(right.path));
   return {
     totals: {
       files: files.length,
       lines: sum(files, "lines"),
+      codeLines: sum(files, "codeLines"),
       testFiles: testFiles.length,
       testLines: sum(testFiles, "lines"),
+      testCodeLines: sum(testFiles, "codeLines"),
     },
     zones: sortObject(zones),
     oversizedFiles: sortObject(oversizedFiles),
     exceptionMarkers: sortObject(exceptionMarkers),
     largestFiles: fileSummaries.slice(0, 20),
     watchFiles: fileSummaries.filter((file) => (
-      file.lines > policy.largeFileWarningLines && file.lines <= policy.maxFileLines
+      file.codeLines > policy.largeFileWarningLines && file.codeLines < policy.maxFileLines
     )),
   };
 }
@@ -120,29 +127,29 @@ export function evaluateSnapshot(current, baseline) {
   const lineGrowth = current.totals.lines - previous.totals.lines;
   const fileGrowth = current.totals.files - previous.totals.files;
 
-  for (const [filePath, lines] of Object.entries(current.oversizedFiles)) {
-    const previousLines = previous.oversizedFiles[filePath];
-    if (previousLines === undefined) {
+  for (const [filePath, codeLines] of Object.entries(current.oversizedFiles)) {
+    const previousCodeLines = previous.oversizedFiles[filePath];
+    if (previousCodeLines === undefined) {
       violations.push({
         code: "new-oversized-file",
         path: filePath,
-        message: `New oversized file has ${lines} lines; limit is ${policy.maxFileLines}.`,
+        message: `New oversized file has ${codeLines} effective code lines; it must stay below ${policy.maxFileLines}.`,
       });
       continue;
     }
-    if (lines > previousLines + policy.allowedOversizedFileGrowth) {
+    if (codeLines > previousCodeLines + policy.allowedOversizedFileGrowth) {
       violations.push({
         code: "oversized-file-grew",
         path: filePath,
-        message: `Oversized file grew from ${previousLines} to ${lines} lines.`,
+        message: `Oversized file grew from ${previousCodeLines} to ${codeLines} effective code lines.`,
       });
-    } else if (lines < previousLines) {
-      improvements.push({ path: filePath, message: `Oversized file shrank by ${previousLines - lines} lines.` });
+    } else if (codeLines < previousCodeLines) {
+      improvements.push({ path: filePath, message: `Oversized file shrank by ${previousCodeLines - codeLines} effective code lines.` });
     }
   }
-  for (const [filePath, previousLines] of Object.entries(previous.oversizedFiles)) {
+  for (const [filePath, previousCodeLines] of Object.entries(previous.oversizedFiles)) {
     if (current.oversizedFiles[filePath] === undefined) {
-      improvements.push({ path: filePath, message: `File is no longer above ${policy.maxFileLines} lines (was ${previousLines}).` });
+      improvements.push({ path: filePath, message: `File is now below ${policy.maxFileLines} effective code lines (was ${previousCodeLines}).` });
     }
   }
 
@@ -173,7 +180,7 @@ export function evaluateSnapshot(current, baseline) {
   const warnings = (current.watchFiles ?? current.largestFiles)
     .map((file) => ({
       path: file.path,
-      message: `${file.lines} lines; watch threshold is ${policy.largeFileWarningLines}.`,
+      message: `${file.codeLines ?? file.lines} effective code lines; watch threshold is ${policy.largeFileWarningLines}.`,
     }));
 
   return {
@@ -201,14 +208,15 @@ export function renderMarkdownReport(current, baseline, evaluation) {
     "",
     `> Status: **${evaluation.status}**`,
     `> Baseline: ${baseline.capturedAt}`,
-    `> Current: ${current.totals.files} files / ${current.totals.lines} lines`,
-    `> Delta: ${signed(evaluation.changes.files)} files / ${signed(evaluation.changes.lines)} lines`,
+    `> Current: ${current.totals.files} files / ${current.totals.lines} physical lines / ${current.totals.codeLines} effective code lines`,
+    `> Delta: ${signed(evaluation.changes.files)} files / ${signed(evaluation.changes.lines)} physical lines`,
     "",
     "## Quality gates",
     "",
-    `- New files must not exceed ${baseline.policy.maxFileLines} lines.`,
-    "- Existing oversized files must not grow.",
-    "- Total lines and code file counts are reported without hard limits.",
+    `- New files must stay below ${baseline.policy.maxFileLines} effective code lines.`,
+    "- Blank and comment-only lines do not count toward the file limit.",
+    "- Existing oversized files must not grow in effective code lines.",
+    "- Total physical lines, effective code lines, and code file counts are reported without hard limits.",
     "- Exception markers such as TODO, lint suppressions, and clippy allows must not increase.",
     "",
     "## Violations",
@@ -221,9 +229,9 @@ export function renderMarkdownReport(current, baseline, evaluation) {
   for (const zone of evaluation.zoneChanges) {
     lines.push(`| ${zone.zone} | ${zone.files} | ${zone.lines} | ${signed(zone.fileDelta)} | ${signed(zone.lineDelta)} |`);
   }
-  lines.push("", "## Largest files", "", "| File | Lines | Zone | Test |", "| --- | ---: | --- | --- |");
+  lines.push("", "## Largest files", "", "| File | Effective code | Physical lines | Zone | Test |", "| --- | ---: | ---: | --- | --- |");
   for (const file of current.largestFiles) {
-    lines.push(`| \`${file.path}\` | ${file.lines} | ${file.zone} | ${file.test ? "yes" : "no"} |`);
+    lines.push(`| \`${file.path}\` | ${file.codeLines} | ${file.lines} | ${file.zone} | ${file.test ? "yes" : "no"} |`);
   }
   lines.push("", "## Watch list", "");
   lines.push(...renderItems(evaluation.warnings, "None."));
@@ -234,6 +242,109 @@ function countLines(source) {
   if (source.length === 0) return 0;
   const newlineCount = source.match(/\n/g)?.length ?? 0;
   return newlineCount + (source.endsWith("\n") ? 0 : 1);
+}
+
+export function countEffectiveCodeLines(source, extension = ".ts") {
+  const supportsLineComments = extension !== ".css";
+  const supportsNestedBlockComments = extension === ".rs";
+  const stringQuotes = extension === ".rs" ? new Set(["\""]) : new Set(["'", "\"", "`"]);
+  let codeLines = 0;
+  let lineHasCode = false;
+  let blockCommentDepth = 0;
+  let quote = null;
+  let escaped = false;
+  let rawStringEnd = null;
+
+  const finishLine = () => {
+    if (lineHasCode) codeLines += 1;
+    lineHasCode = false;
+  };
+
+  // A lexical pass keeps comment-like text inside strings while excluding blank and comment-only lines.
+  for (let index = 0; index < source.length;) {
+    const character = source[index];
+    const next = source[index + 1];
+
+    if (character === "\r") {
+      index += 1;
+      continue;
+    }
+    if (character === "\n") {
+      finishLine();
+      escaped = false;
+      index += 1;
+      continue;
+    }
+
+    if (rawStringEnd) {
+      if (source.startsWith(rawStringEnd, index)) {
+        lineHasCode = true;
+        index += rawStringEnd.length;
+        rawStringEnd = null;
+      } else {
+        if (!/\s/.test(character)) lineHasCode = true;
+        index += 1;
+      }
+      continue;
+    }
+
+    if (blockCommentDepth > 0) {
+      if (supportsNestedBlockComments && character === "/" && next === "*") {
+        blockCommentDepth += 1;
+        index += 2;
+      } else if (character === "*" && next === "/") {
+        blockCommentDepth -= 1;
+        index += 2;
+      } else {
+        index += 1;
+      }
+      continue;
+    }
+
+    if (quote) {
+      if (!/\s/.test(character)) lineHasCode = true;
+      if (escaped) {
+        escaped = false;
+      } else if (character === "\\") {
+        escaped = true;
+      } else if (character === quote) {
+        quote = null;
+      }
+      index += 1;
+      continue;
+    }
+
+    if (extension === ".rs") {
+      const rawString = source.slice(index).match(/^(?:br|r)(#*)"/);
+      if (rawString) {
+        lineHasCode = true;
+        rawStringEnd = `"${rawString[1]}`;
+        index += rawString[0].length;
+        continue;
+      }
+    }
+    if (supportsLineComments && character === "/" && next === "/") {
+      index += 2;
+      while (index < source.length && source[index] !== "\n") index += 1;
+      continue;
+    }
+    if (character === "/" && next === "*") {
+      blockCommentDepth = 1;
+      index += 2;
+      continue;
+    }
+    if (stringQuotes.has(character)) {
+      lineHasCode = true;
+      quote = character;
+      index += 1;
+      continue;
+    }
+    if (!/\s/.test(character)) lineHasCode = true;
+    index += 1;
+  }
+
+  finishLine();
+  return codeLines;
 }
 
 export function isDedicatedTest(filePath) {

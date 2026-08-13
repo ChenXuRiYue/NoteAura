@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   ChevronRight,
+  Pencil,
   Plus,
   Trash2,
   X,
@@ -19,10 +20,12 @@ import {
   flowInputLabel,
   initialGraphInputs,
 } from "../graphState";
+import { groupGraphDiagnostics } from "../graphDiagnostics";
 import type {
   EventDefinition,
   FlowDiagnostic,
   FlowGraphDraft,
+  FlowGraphFocus,
   FlowGraphMachineDraft,
   FlowGraphStateDraft,
   FlowNodeDefinition,
@@ -394,6 +397,8 @@ export function FlowGraphInspector({
   runtimeScopeId,
   onChange,
   onEnterMachine,
+  onFocus,
+  onRequestEdit,
   onClear,
 }: {
   draft: FlowGraphDraft;
@@ -409,12 +414,21 @@ export function FlowGraphInspector({
   runtimeScopeId: string;
   onChange?: (draft: FlowGraphDraft) => void;
   onEnterMachine: (machineKey: string, label: string, runtimeScopeId: string) => void;
+  onFocus: (focus: FlowGraphFocus) => void;
+  onRequestEdit?: (focus: FlowGraphFocus) => void;
   onClear: () => void;
 }) {
   const definition = selectedState?.resource ? definitions.find((item) => item.uses === selectedState.resource) : undefined;
   const visibleDiagnostics = useMemo(() => selectedState
     ? diagnostics.filter((item) => item.path.includes(selectedState.id) || item.path.includes(selectedState.key))
     : diagnostics, [diagnostics, selectedState]);
+  const diagnosticGroups = useMemo(
+    () => groupGraphDiagnostics(draft, definitions, diagnostics),
+    [definitions, diagnostics, draft],
+  );
+  const selectedFocus: FlowGraphFocus | null = selectedState
+    ? { kind: "state", runtimeScopeId, stateId: selectedState.id }
+    : selectedTrigger ? { kind: "trigger" } : null;
 
   if (editable && selectedState && onChange) {
     return <aside aria-label="焦点属性" className="h-full w-56 shrink-0 border-l bg-muted/10 md:w-72 xl:w-80"><EditableStateInspector key={selectedState.key} draft={draft} machine={machine} state={selectedState} definitions={definitions} diagnostics={diagnostics} onChange={onChange} onEnterMachine={onEnterMachine} runtimeScopeId={runtimeScopeId} /></aside>;
@@ -426,9 +440,15 @@ export function FlowGraphInspector({
     <aside aria-label="焦点属性" className="na-thin-scroll h-full w-56 shrink-0 overflow-y-auto border-l bg-muted/10 md:w-72 xl:w-80">
       <header className="flex min-h-14 items-start gap-2 border-b px-4 py-3">
         <div className="min-w-0 flex-1"><p className="na-label text-muted-foreground">{selectedState ? "节点属性" : selectedTrigger ? "流程起点" : "流程概览"}</p><p className="na-title-section mt-0.5 break-words">{selectedState ? definition?.name || selectedState.comment || selectedState.id : selectedTrigger ? flowTriggerName(draft.triggerKind) : draft.name || "未命名 Flow"}</p></div>
+        {!editable && selectedFocus && onRequestEdit && <Button type="button" variant="ghost" size="icon" className="size-6" aria-label={selectedState ? "编辑节点" : "编辑触发设置"} title={selectedState ? "编辑节点" : "编辑触发设置"} onClick={() => onRequestEdit(selectedFocus)}><Pencil className="size-3.5" /></Button>}
         {(selectedState || selectedTrigger) && <Button type="button" variant="ghost" size="icon" className="size-6" aria-label="返回流程概览" onClick={onClear}><X className="size-3.5" /></Button>}
       </header>
-      <FlowDiagnosticNotice diagnostics={visibleDiagnostics} className="mx-4 mt-3" />
+      <FlowDiagnosticNotice
+        diagnostics={visibleDiagnostics}
+        groups={selectedState || selectedTrigger ? undefined : diagnosticGroups}
+        onSelectGroup={(group) => { if (group.focus) onFocus(group.focus); }}
+        className="mx-4 mt-3"
+      />
       {selectedState ? (
         <>
           <dl className="divide-y px-4"><PropertyRow label="状态类型">{stateTypeNames[selectedState.state_type]}</PropertyRow><PropertyRow label="状态 ID">{selectedState.id}</PropertyRow>{latestRun && <PropertyRow label="最近状态">{selectedStatus ? <span className="flex items-center gap-1.5"><span className={statusDotClass(selectedStatus)} />{runStatusText(selectedStatus)}</span> : <span className="text-muted-foreground">未执行</span>}</PropertyRow>}{selectedState.state_type === "task" && <PropertyRow label="执行动作"><span className="na-code break-all">{selectedState.resource}</span></PropertyRow>}{selectedState.state_type === "choice" && <PropertyRow label="条件">{selectedState.choices.length} 个</PropertyRow>}</dl>

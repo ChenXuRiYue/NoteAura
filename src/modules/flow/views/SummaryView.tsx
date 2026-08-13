@@ -11,6 +11,7 @@ import type {
   EventDefinition,
   FlowDetailViewMode,
   FlowCheckReport,
+  FlowGraphFocus,
   FlowNodeDefinition,
   FlowRecord,
   FlowRunReport,
@@ -100,6 +101,7 @@ export function SummaryView({
   isRunning,
   onViewModeChange,
   onEdit,
+  onEditNode,
   onEditYaml,
   onRun,
   onToggle,
@@ -114,6 +116,7 @@ export function SummaryView({
   isRunning: boolean;
   onViewModeChange: (mode: FlowDetailViewMode) => void;
   onEdit: () => void;
+  onEditNode: (focus: FlowGraphFocus) => void;
   onEditYaml: () => void;
   onRun: () => void;
   onToggle: (enabled: boolean) => void;
@@ -200,6 +203,7 @@ export function SummaryView({
                 events={events}
                 latestRun={latestRun}
                 diagnostics={checkReport?.diagnostics ?? []}
+                onRequestEdit={onEditNode}
               />
             </div>
           </div>

@@ -35,7 +35,7 @@ if (update) {
   writeFileSync(BASELINE_PATH, `${JSON.stringify(baseline, null, 2)}\n`);
   writeReport(current, baseline, evaluateSnapshot(current, baseline));
   process.stdout.write(`[quality] baseline updated: ${path.relative(ROOT, BASELINE_PATH)}\n`);
-  process.stdout.write(`[quality] ${current.totals.files} files / ${current.totals.lines} lines\n`);
+  process.stdout.write(`[quality] ${current.totals.files} files / ${current.totals.lines} physical lines / ${current.totals.codeLines} effective code lines\n`);
 } else {
   if (!existing) {
     process.stderr.write("[quality] baseline is missing; run npm run quality:baseline:update\n");
@@ -43,8 +43,8 @@ if (update) {
   }
   const evaluation = evaluateSnapshot(current, existing);
   writeReport(current, existing, evaluation);
-  process.stdout.write(`[quality] ${evaluation.status}: ${current.totals.files} files / ${current.totals.lines} lines`);
-  process.stdout.write(` (${formatDelta(evaluation.changes.files)} files / ${formatDelta(evaluation.changes.lines)} lines)\n`);
+  process.stdout.write(`[quality] ${evaluation.status}: ${current.totals.files} files / ${current.totals.lines} physical lines / ${current.totals.codeLines} effective code lines`);
+  process.stdout.write(` (${formatDelta(evaluation.changes.files)} files / ${formatDelta(evaluation.changes.lines)} physical lines)\n`);
   process.stdout.write(`[quality] report: ${path.relative(ROOT, path.join(REPORT_DIRECTORY, "report.md"))}\n`);
   for (const violation of evaluation.violations) {
     process.stderr.write(`[quality] ${violation.code}${violation.path ? ` ${violation.path}` : ""}: ${violation.message}\n`);

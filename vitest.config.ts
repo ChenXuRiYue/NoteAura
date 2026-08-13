@@ -10,7 +10,8 @@ export default defineConfig({
     allowOnly: false,
     restoreMocks: true,
     clearMocks: true,
-    maxWorkers: 4,
+    // Coverage-instrumented jsdom suites compete heavily on two-core CI runners.
+    maxWorkers: process.env.CI ? 2 : 4,
     pool: "threads",
     fileParallelism: true,
     coverage: {

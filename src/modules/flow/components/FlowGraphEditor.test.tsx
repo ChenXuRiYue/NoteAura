@@ -4,7 +4,7 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { createEmptyGraphDraft, graphDraftFromSummary, insertGraphState, validateGraphDraft } from "../graphState";
-import type { FlowGraphDraft, FlowNodeDefinition, FlowSummary } from "../types";
+import type { FlowGraphDraft, FlowGraphFocus, FlowNodeDefinition, FlowSummary } from "../types";
 import { FlowGraphEditor } from "./FlowGraphEditor";
 import { FlowGraphWorkspace } from "./FlowGraphWorkspace";
 import { FlowNodeLibrary } from "./FlowNodeLibrary";
@@ -23,9 +23,13 @@ const definition: FlowNodeDefinition = {
 function EditorHarness({
   initial,
   definitions = [definition],
+  initialFocus,
+  onDraftChange,
 }: {
   initial: FlowGraphDraft;
   definitions?: FlowNodeDefinition[];
+  initialFocus?: FlowGraphFocus;
+  onDraftChange?: (draft: FlowGraphDraft) => void;
 }) {
   const [draft, setDraft] = useState(initial);
   return (
@@ -38,7 +42,11 @@ function EditorHarness({
       isSaving={false}
       isExisting={false}
       draftSaveStatus="saved"
-      onChange={setDraft}
+      initialFocus={initialFocus}
+      onChange={(next) => {
+        setDraft(next);
+        onDraftChange?.(next);
+      }}
       onSaveDraft={vi.fn()}
       onPublish={vi.fn()}
       onLeave={vi.fn()}
@@ -89,6 +97,112 @@ describe("Flow graph editor", () => {
     expect(screen.getAllByText("待填写")).toHaveLength(4);
     expect(screen.queryByText("请填写包含内容。")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("节点需要修复")).not.toBeInTheDocument();
+  });
+
+  it("stores boolean controls as request-compatible strings", async () => {
+    const user = userEvent.setup();
+    const booleanDefinition: FlowNodeDefinition = {
+      ...definition,
+      uses: "example/run@v1",
+      name: "执行检查",
+      inputs_schema: { force: "boolean", dry_run: "boolean?" },
+    };
+    const initial = graphDraftFromSummary({
+      id: "flow.booleans",
+      name: "布尔参数",
+      enabled: true,
+      triggers: [{ kind: "workflow_dispatch", label: "手动运行", filters: {} }],
+      machine: {
+        start_at: "run",
+        states: [{
+          id: "run",
+          state_type: "task",
+          resource: booleanDefinition.uses,
+          arguments: { force: "false" },
+          end: true,
+        }],
+      },
+      state_count: 1,
+      task_count: 1,
+    }, "未分类");
+    const onDraftChange = vi.fn();
+    render(
+      <EditorHarness
+        initial={initial}
+        definitions={[booleanDefinition]}
+        initialFocus={{ kind: "state", runtimeScopeId: "main", stateId: "run" }}
+        onDraftChange={onDraftChange}
+      />,
+    );
+
+    // Component tests own control wiring; request serialization stays in graphValidation.test.ts.
+    await user.click(await screen.findByRole("switch", { name: "force" }));
+    await user.click(within(screen.getByRole("group", { name: "dry_run（可选）" }))
+      .getByRole("button", { name: "否" }));
+
+    const updated = onDraftChange.mock.lastCall![0] as FlowGraphDraft;
+    expect(updated.machine.states[0].arguments).toEqual({ force: "true", dry_run: "false" });
+  });
+
+  it("groups repeated diagnostics by node and focuses the selected problem", async () => {
+    const user = userEvent.setup();
+    const requiredDefinition: FlowNodeDefinition = {
+      ...definition,
+      uses: "dev.noteaura.site-publisher/build@v1",
+      name: "构建静态站点",
+      inputs_schema: {
+        include: "string",
+        output_dir: "string",
+        repo_path: "string",
+        site_title: "string",
+      },
+    };
+    const draft = graphDraftFromSummary({
+      id: "flow.diagnostics",
+      name: "诊断归组",
+      enabled: true,
+      triggers: [{ kind: "workflow_dispatch", label: "手动运行", filters: {} }],
+      machine: {
+        start_at: "parallel",
+        states: [
+          {
+            id: "parallel",
+            state_type: "parallel",
+            branches: [{ start_at: "", states: [] }],
+            next: "build-one",
+          },
+          {
+            id: "build-one",
+            state_type: "task",
+            resource: requiredDefinition.uses,
+            arguments: {},
+            next: "build-two",
+          },
+          {
+            id: "build-two",
+            state_type: "task",
+            resource: requiredDefinition.uses,
+            arguments: {},
+            end: true,
+          },
+        ],
+      },
+      state_count: 3,
+      task_count: 2,
+    }, "未分类");
+    const diagnostics = validateGraphDraft(draft, [requiredDefinition], []);
+
+    render(<div className="h-[640px]"><FlowGraphWorkspace draft={draft} definitions={[requiredDefinition]} events={[]} diagnostics={diagnostics} onChange={vi.fn()} /></div>);
+
+    expect(await screen.findByText("3 处需要处理")).toBeVisible();
+    expect(screen.queryByText("9 项需要处理")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "定位 parallel · 分支 1" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "定位 构建静态站点 · build-one" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "定位 构建静态站点 · build-two" })).toBeVisible();
+    expect(screen.getAllByText("待配置：包含内容、输出目录、仓库路径、站点名称。")).toHaveLength(2);
+
+    await user.click(screen.getByRole("button", { name: "定位 构建静态站点 · build-two" }));
+    expect(await screen.findByRole("button", { name: "编辑包含内容" })).toBeVisible();
   });
 
   it("selects a Parallel branch before entering it through the explicit control", async () => {

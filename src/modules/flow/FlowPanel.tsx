@@ -35,6 +35,7 @@ export function FlowPanel() {
     activeDraftId,
     draftSaveStatus,
     graphDraft,
+    graphEditorFocus,
     graphDiagnostics,
     editorYaml,
     editorStatus,
@@ -54,6 +55,7 @@ export function FlowPanel() {
     startCreate,
     startCreateYaml,
     startEdit,
+    startEditNode,
     startEditYaml,
     updateGraphDraft,
     setEditorYaml,
@@ -118,6 +120,7 @@ export function FlowPanel() {
                   isSaving={isSaving}
                   isExisting={Boolean(activeDraft?.publishedFlowId)}
                   draftSaveStatus={draftSaveStatus}
+                  initialFocus={graphEditorFocus}
                   onChange={updateGraphDraft}
                   onSaveDraft={() => void saveDraft()}
                   onPublish={() => void saveGraph()}
@@ -150,6 +153,7 @@ export function FlowPanel() {
                   isRunning={isRunningFlow}
                   onViewModeChange={setDetailViewMode}
                   onEdit={startEdit}
+                  onEditNode={startEditNode}
                   onEditYaml={startEditYaml}
                   onRun={() => void runSelectedFlow()}
                   onToggle={(enabled) => void toggleEnabled(enabled)}

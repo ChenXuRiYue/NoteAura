@@ -298,6 +298,7 @@ export function FlowCanvas({
   edges,
   selectedNodeId,
   onSelectedNodeIdChange,
+  onNodeDoubleClick,
   onEnterNested,
   onAddAt,
   onRequestDeleteNode,
@@ -313,6 +314,7 @@ export function FlowCanvas({
   edges: FlowTopologyEdge[];
   selectedNodeId: string | null;
   onSelectedNodeIdChange: (nodeId: string | null) => void;
+  onNodeDoubleClick?: (nodeId: string) => void;
   onEnterNested?: (nodeId: string) => void;
   onAddAt?: (point: FlowGraphInsertionPoint, anchor: { x: number; y: number }) => void;
   onRequestDeleteNode?: (nodeId: string) => void;
@@ -465,6 +467,7 @@ export function FlowCanvas({
         onReconnect={(edge, connection) => onReconnect?.(edge as FlowTopologyEdge, connection)}
         onEdgesDelete={(deleted) => deleted.forEach((edge) => onDeleteEdge?.(edge as FlowTopologyEdge))}
         onNodeClick={(_, node) => onSelectedNodeIdChange(node.id)}
+        onNodeDoubleClick={(_, node) => onNodeDoubleClick?.(node.id)}
         onPaneClick={() => onSelectedNodeIdChange(null)}
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="color-mix(in oklch, var(--muted-foreground) 22%, transparent)" />
