@@ -43,10 +43,18 @@ na-plugin-protocol = { path = "crates/na-plugin-protocol" }
 dirs-next = "2"
 chrono = { version = "0.4", features = ["serde"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow"] }
+
 [dev-dependencies]
 criterion = { version = "0.7", features = ["html_reports"] }
 tempfile = "3"
 
 [[bench]]
 name = "core_operations"
+harness = false
+
+[[test]]
+name = "native_titlebar"
 harness = false
