@@ -70,7 +70,7 @@ export function ExtensionFrame({
       bridgeRef.current?.dispose();
       bridgeRef.current = null;
       setLoading(false);
-        setError("插件页面发生了不允许的导航");
+      setError("插件页面发生了不允许的导航");
       return;
     }
     const frame = frameRef.current;
@@ -111,26 +111,24 @@ export function ExtensionFrame({
         onError={loadFailed}
       />
 
-      {loading && !error && (
-        <div className="absolute inset-0 flex items-center justify-center bg-background">
-          <div className="text-muted-foreground flex items-center gap-2 text-sm">
-            <LoaderCircle className="size-4 animate-spin" />
-            <span>正在加载 {contribution.title}</span>
-          </div>
-        </div>
-      )}
-
-      {error && (
+      {(loading || error) && (
         <div className="absolute inset-0 flex items-center justify-center bg-background p-6">
-          <div className="flex max-w-sm flex-col items-center text-center">
-            <AlertTriangle className="text-destructive mb-3 size-6" />
-            <h2 className="na-title-panel">插件暂时无法运行</h2>
-            <p className="text-muted-foreground na-body mt-2 break-words">{error}</p>
-            <Button className="mt-4" variant="outline" size="sm" onClick={retry}>
-              <RefreshCw />
-              重新加载
-            </Button>
-          </div>
+          {error ? (
+            <div role="alert" className="flex max-w-sm flex-col items-center text-center">
+              <AlertTriangle className="text-destructive mb-3 size-6" />
+              <h2 className="na-title-panel">插件暂时无法运行</h2>
+              <p className="text-muted-foreground na-body mt-2 break-words">{error}</p>
+              <Button className="mt-4" variant="outline" size="sm" onClick={retry}>
+                <RefreshCw />
+                重新加载
+              </Button>
+            </div>
+          ) : (
+            <div role="status" className="text-muted-foreground flex items-center gap-2 na-body">
+              <LoaderCircle className="size-4 animate-spin" />
+              <span>正在加载 {contribution.title}</span>
+            </div>
+          )}
         </div>
       )}
     </section>

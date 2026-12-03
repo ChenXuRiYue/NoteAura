@@ -28,8 +28,10 @@ interface IconNavProps {
   activeId: string;
   /** 选中回调 */
   onSelect: (id: string) => void;
-  /** 按钮尺寸,默认 "sm"(size-8),"md"(size-9) */
+  /** 按钮尺寸，默认 "sm"，可选 "md"。 */
   size?: "sm" | "md";
+  /** 一级导航使用中性选中态，融入应用包裹栏。 */
+  appearance?: "default" | "quiet";
   /** 额外 className */
   className?: string;
   /** 数据中心缓存 key；传入后会持久化「更多」展开态 */
@@ -76,6 +78,7 @@ export function IconNav({
   activeId,
   onSelect,
   size = "sm",
+  appearance = "default",
   className,
   moreStateKey,
   moreOpen: controlledMoreOpen,
@@ -89,7 +92,8 @@ export function IconNav({
   const pinnedItems = mainItems.filter((i) => i.pinned !== false);
   const overflowItems = mainItems.filter((i) => i.pinned === false);
 
-  const btnSize = size === "md" ? "size-9" : "size-8";
+  const quiet = appearance === "quiet";
+  const btnSize = size === "md" ? "size-9" : quiet ? "size-7" : "size-8";
   const iconSize = size === "md" ? "size-[18px]" : "size-4";
   const moreOpen = controlledMoreOpen ?? uncontrolledMoreOpen;
   const setMoreOpenState = onMoreOpenChange ?? setUncontrolledMoreOpen;
@@ -152,15 +156,18 @@ export function IconNav({
             type="button"
             onClick={() => { onSelect(item.id); }}
             aria-label={item.name}
+            aria-current={isActive ? "page" : undefined}
             className={cn(
-              "flex items-center justify-center rounded-lg transition-all",
+              "flex shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+              quiet ? "focus-visible:outline-offset-0" : "focus-visible:outline-offset-2",
               btnSize,
-              isActive
-                ? "bg-primary/10 text-primary shadow-sm"
+              isActive ? quiet
+                ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                : "bg-primary/10 text-primary shadow-sm"
                 : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
             )}
           >
-            <Icon className={iconSize} />
+            <Icon className={iconSize} aria-hidden="true" />
           </button>
         </TooltipTrigger>
         <TooltipContent side="right" className="text-xs">
@@ -171,48 +178,51 @@ export function IconNav({
   }
 
   return (
-    <nav className={cn("flex flex-col items-center gap-1", className)}>
-      {/* 固定展示区 */}
-      {pinnedItems.map((item) => (
-        <NavButton key={item.id} item={item} />
-      ))}
+    <nav className={cn("flex w-full flex-col items-center gap-1", className)}>
+      <div className={cn("flex w-full flex-col items-center gap-1", quiet && "min-h-0 flex-1 overflow-y-auto py-1")}>
+        {/* 固定展示区 */}
+        {pinnedItems.map((item) => (
+          <NavButton key={item.id} item={item} />
+        ))}
 
-      {/* 溢出折叠区 */}
-      {overflowItems.length > 0 && (
-        <>
-          <div className="my-1 h-px w-5 bg-border/50" />
-          <Tooltip disableHoverableContent>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={toggleMoreOpen}
-                aria-label="更多"
-                className={cn(
-                  "flex items-center justify-center rounded-lg transition-all",
-                  btnSize,
-                  moreOpen
-                    ? "bg-accent text-accent-foreground"
-                    : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-                )}
-              >
-                <MoreHorizontal className={iconSize} />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right" className="text-xs">
-              更多
-            </TooltipContent>
-          </Tooltip>
-          {moreOpen && overflowItems.map((item) => (
-            <NavButton key={item.id} item={item} />
-          ))}
-        </>
-      )}
+        {/* 溢出折叠区 */}
+        {overflowItems.length > 0 && (
+          <>
+            <div className={quiet ? "h-2 shrink-0" : "my-1 h-px w-5 shrink-0 bg-border/50"} />
+            <Tooltip disableHoverableContent>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={toggleMoreOpen}
+                  aria-label="更多"
+                  aria-expanded={moreOpen}
+                  className={cn(
+                    "flex shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                    btnSize,
+                    moreOpen
+                      ? "bg-accent text-accent-foreground"
+                      : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                  )}
+                >
+                  <MoreHorizontal className={iconSize} />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right" className="text-xs">
+                更多
+              </TooltipContent>
+            </Tooltip>
+            {moreOpen && overflowItems.map((item) => (
+              <NavButton key={item.id} item={item} />
+            ))}
+          </>
+        )}
+      </div>
 
       {/* 系统区(底部固定) */}
       {systemItems.length > 0 && (
         <>
           <div className="mt-auto" />
-          <div className="my-1 h-px w-5 bg-border/50" />
+          <div className={quiet ? "h-3 shrink-0" : "my-1 h-px w-5 shrink-0 bg-border/50"} />
           {systemItems.map((item) => (
             <NavButton key={item.id} item={item} />
           ))}

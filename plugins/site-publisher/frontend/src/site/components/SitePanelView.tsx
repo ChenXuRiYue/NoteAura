@@ -17,7 +17,7 @@ import { cn } from "@/shared/lib/utils";
 import { BuildResultPanel } from "../components/BuildResultPanel";
 import { CapturePanel } from "../components/CapturePanel";
 import { WorkspaceConfigPanel } from "../components/WorkspaceConfigPanel";
-import { isRunRecordInProgress, shortPath } from "../state";
+import { shortPath } from "../state";
 import { isSiteViewId, siteNavItems, SITE_MORE_STATE_KEY } from "../sitePanelModel";
 import { useSiteActions } from "../hooks/useSiteActions";
 import { useSiteCoreState } from "../hooks/useSiteCoreState";
@@ -43,7 +43,7 @@ export function SitePanelView({
     captureTree, selectedCaptureTree, captureList, rawCaptureList,
     selectedCount, selectedMarkdownCount, allCapturedSelected, documentScopeDirty,
     canBuild, activeBuildRunning, canPublish, activePublishRunning,
-    activeWorkspaceGroup, activeTaskRunning, publishCandidates, workspaceLabel,
+    activeWorkspaceGroup, publishCandidates, workspaceLabel,
     currentWorkspaceGroupId, workspacePathLabel, saveDocumentScope,
   } = workspace;
   const {
@@ -135,36 +135,11 @@ export function SitePanelView({
   const useFullCanvas = activeViewId === "workspace" || activeViewId === "capture" || activeViewId === "result";
   const activeDomainView = siteNavItems.find((item) => item.id === activeViewId) ?? siteNavItems[0];
   const domainTrailItems: DomainTrailItem[] = [
-    { id: "site", label: "发布" },
     {
       id: activeDomainView.id,
       label: activeDomainView.name,
     },
   ];
-  const configuredWorkspaceCount = workspaceGroups.filter((group) => (
-    Boolean(group.sourceRepoPath.trim()) && Boolean(group.target)
-  )).length;
-  const primaryDomainStats = `任务:${workspaceGroups.length} 已配:${configuredWorkspaceCount}`;
-  const secondaryDomainStats = (() => {
-    switch (activeViewId) {
-      case "workspace":
-        return `已配:${configuredWorkspaceCount}/${workspaceGroups.length}`;
-      case "capture":
-        return `候选:${rawCaptureList.length} 已选:${selectedCount} md:${selectedMarkdownCount}`;
-      case "result":
-        if (activeTaskRunning) {
-          const runningCount = activeWorkspaceGroup?.runHistory.filter(isRunRecordInProgress).length ?? 0;
-          return `运行中:${runningCount} 记录:${activeWorkspaceGroup?.runHistory.length ?? 0}`;
-        }
-        if (publishReport) return `页面:${publishReport.build.pageCount} 变更:${publishReport.changedCount}`;
-        if (buildReport) return `页面:${buildReport.pageCount} 资源:${buildReport.assetCount}`;
-        return `记录:${activeWorkspaceGroup?.runHistory.length ?? 0}`;
-      default:
-        return "-";
-    }
-  })();
-  const headerStats = [secondaryDomainStats, primaryDomainStats];
-
   const statusBanner = (message || error) ? (
     <div className={cn(
       "flex items-start gap-3 border-b px-5 py-3",
@@ -176,8 +151,8 @@ export function SitePanelView({
   ) : null;
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      <header className="border-border flex shrink-0 items-center gap-4 border-b px-5 py-2">
+    <div className="na-module-panel">
+      <div role="toolbar" aria-label="发布工作区" className="na-plugin-toolbar">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <DomainTrail items={domainTrailItems} />
           <span className="shrink-0 text-muted-foreground/60 na-body">/</span>
@@ -295,45 +270,39 @@ export function SitePanelView({
             )}
           </div>
         </div>
-        <div className="ml-auto hidden shrink-0 items-center gap-2 text-right md:flex">
-          {headerStats.map((stat, index) => (
-            <div key={`${index}.${stat}`} className="flex items-center gap-2">
-              {index > 0 && <span className="text-muted-foreground/40 na-caption">/</span>}
-              <span className="text-foreground na-caption font-medium">{stat}</span>
-            </div>
-          ))}
-        </div>
-      </header>
+      </div>
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className="flex w-10 shrink-0 flex-col items-center border-r border-border/50 py-2">
-          <IconNav
-            items={siteNavItems}
-            activeId={activeViewId}
-            onSelect={(id) => {
-              if (isSiteViewId(id)) selectSiteView(id);
-            }}
-            size="sm"
-            moreStateKey={SITE_MORE_STATE_KEY}
-          />
-        </div>
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          {useFullCanvas ? (
-            <>
-              {statusBanner}
-              <div className="min-h-0 flex-1 overflow-hidden">
-                {activePanel}
-              </div>
-            </>
-          ) : (
-            <ScrollArea className="w-full flex-1">
-              <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-7 py-6">
+      <div className="na-module-body">
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <div className="flex w-10 shrink-0 flex-col items-center border-r border-border/50 py-2">
+            <IconNav
+              items={siteNavItems}
+              activeId={activeViewId}
+              onSelect={(id) => {
+                if (isSiteViewId(id)) selectSiteView(id);
+              }}
+              size="sm"
+              moreStateKey={SITE_MORE_STATE_KEY}
+            />
+          </div>
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            {useFullCanvas ? (
+              <>
                 {statusBanner}
-                {activePanel}
-              </div>
-            </ScrollArea>
-          )}
-        </main>
+                <div className="min-h-0 flex-1 overflow-hidden">
+                  {activePanel}
+                </div>
+              </>
+            ) : (
+              <ScrollArea className="w-full flex-1">
+                <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-7 py-6">
+                  {statusBanner}
+                  {activePanel}
+                </div>
+              </ScrollArea>
+            )}
+          </main>
+        </div>
       </div>
     </div>
   );

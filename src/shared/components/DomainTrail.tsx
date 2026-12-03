@@ -25,7 +25,7 @@ export function DomainTrail({
     <nav
       aria-label={ariaLabel}
       className={cn(
-        "flex min-w-0 shrink-0 items-center gap-1.5",
+        "flex min-w-0 items-center gap-1.5",
         className,
       )}
       title={title}
@@ -43,8 +43,8 @@ export function DomainTrail({
               className={cn(
                 "truncate",
                 index === 0
-                  ? "max-w-[9rem] text-foreground na-title-panel"
-                  : "max-w-[8rem] text-muted-foreground na-title-section",
+                  ? "max-w-[9rem] text-foreground na-body-strong"
+                  : "max-w-[8rem] text-muted-foreground na-body",
               )}
               title={item.title ?? item.label}
             >

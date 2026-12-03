@@ -9,6 +9,10 @@
    ========================================================================= */
 :root {
   --radius: 0.625rem;
+  --na-shell-background: oklch(0.975 0 0);
+  --na-shell-inset: 36px;
+  --na-header-controls-height: 32px;
+  --na-native-controls-width: 72px;
 
   /* 基础表面 —— 干净的 macOS 浅色：内容区纯白 */
   --background: oklch(1 0 0);
@@ -48,6 +52,7 @@
 }
 
 .dark {
+  --na-shell-background: oklch(0.205 0 0);
   --background: oklch(0.18 0.008 256);
   --foreground: oklch(0.95 0.003 247);
   --card: oklch(0.22 0.009 256);
@@ -80,6 +85,157 @@
   --sidebar-accent-foreground: oklch(0.95 0.003 247);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.68 0.17 252);
+}
+
+/* 左栏与顶部共用一张底色，工作区通过边框和留白与窗口边缘分开。 */
+@layer components {
+  .na-app-shell {
+    display: flex;
+    width: 100%;
+    height: 100dvh;
+    overflow: hidden;
+    background: var(--na-shell-background);
+  }
+
+  .na-app-sidebar {
+    position: relative;
+    display: flex;
+    flex: 0 0 var(--na-shell-inset);
+    flex-direction: column;
+    align-items: center;
+    min-height: 0;
+    width: var(--na-shell-inset);
+    color: var(--muted-foreground);
+  }
+
+  .na-app-brand {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    color: var(--foreground);
+    transition: background-color 150ms;
+  }
+
+  .na-app-brand-row {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    height: var(--na-shell-inset);
+    padding-bottom: calc(var(--na-shell-inset) - var(--na-header-controls-height));
+  }
+
+  .na-app-brand:hover {
+    background: var(--sidebar-accent);
+  }
+
+  .na-app-brand:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  .na-workbench-panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+    background: var(--na-shell-background);
+  }
+
+  .na-app-main {
+    overflow: hidden;
+  }
+
+  .na-workbench-header {
+    --na-body-font-size: 12px;
+    --na-body-line-height: 16px;
+    position: relative;
+    z-index: 20;
+    display: flex;
+    flex: 0 0 var(--na-shell-inset);
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: var(--na-shell-inset);
+    /* Keep the controls centered on the native buttons at y=16. */
+    padding: 0 8px calc(var(--na-shell-inset) - var(--na-header-controls-height));
+    user-select: none;
+  }
+
+  /* macOS 原生窗口按钮覆盖在网页上；外围栏保持原生尺寸，内容区照常缩放。 */
+  [data-native-titlebar="overlay"] .na-app-sidebar,
+  [data-native-titlebar="overlay"] .na-workbench-header {
+    zoom: calc(1 / var(--na-page-zoom, 1));
+  }
+
+  [data-native-titlebar="overlay"] .na-workbench-header {
+    padding-left: max(8px, calc(var(--na-native-controls-width) - var(--na-shell-inset)));
+  }
+
+  /* 全屏横跨左栏；原生测量随按钮隐藏/出现调整左侧间距。 */
+  [data-native-titlebar="overlay"][data-native-fullscreen="true"] .na-app-main,
+  [data-native-titlebar="overlay"][data-native-fullscreen="true"] .na-workbench-panel {
+    overflow: visible;
+  }
+
+  [data-native-titlebar="overlay"][data-native-fullscreen="true"] .na-workbench-header {
+    margin-left: calc(-1 * var(--na-shell-inset));
+    padding-left: var(--na-native-controls-width);
+  }
+
+  .na-workbench-body {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    --na-workbench-radius: calc(14px / var(--na-page-zoom, 1));
+    margin-right: calc(8px / var(--na-page-zoom, 1));
+    border: calc(1px / var(--na-page-zoom, 1)) solid var(--border);
+    border-bottom: 0;
+    border-radius: var(--na-workbench-radius) var(--na-workbench-radius) 0 0;
+    background: var(--background);
+  }
+
+  .na-workbench-header:has(> [data-workbench-header-content]) > .na-workbench-title {
+    display: none;
+  }
+
+  .na-module-panel,
+  .na-module-body {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .na-module-panel {
+    height: 100%;
+  }
+
+  .na-module-body {
+    flex: 1;
+    background: var(--background);
+  }
+
+  .na-plugin-toolbar {
+    display: flex;
+    flex: 0 0 40px;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 0 12px;
+  }
 }
 
 /* 把 token 暴露给 Tailwind 的颜色工具类（bg-background / text-foreground 等） */
@@ -177,15 +333,15 @@
 }
 
 @utility na-body {
-  font-size: 0.8125rem;
-  line-height: 1.125rem;
+  font-size: var(--na-body-font-size, 0.8125rem);
+  line-height: var(--na-body-line-height, 1.125rem);
   font-weight: 400;
   letter-spacing: 0;
 }
 
 @utility na-body-strong {
-  font-size: 0.8125rem;
-  line-height: 1.125rem;
+  font-size: var(--na-body-font-size, 0.8125rem);
+  line-height: var(--na-body-line-height, 1.125rem);
   font-weight: 500;
   letter-spacing: 0;
 }

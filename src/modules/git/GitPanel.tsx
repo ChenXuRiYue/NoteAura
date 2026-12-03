@@ -1,3 +1,4 @@
+import { WorkbenchHeader } from "@/shared/components/Workbench";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, FolderOpen, GitBranch, RefreshCw } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
@@ -67,7 +68,7 @@ export function GitPanel() {
   const [overview, setOverview] = useState<RepoOverview | null>(null);
   const [recentRepos, setRecentRepos] = useState<string[]>([]);
   const [repoMenuOpen, setRepoMenuOpen] = useState(false);
-  const [statusCount, setStatusCount] = useState(0);
+  const [, setStatusCount] = useState(0);
   const [sessionGeneration, setSessionGeneration] = useState(0);
   const repoMenuRef = useRef<HTMLDivElement | null>(null);
   const requestGenerationRef = useRef(0);
@@ -213,21 +214,9 @@ export function GitPanel() {
   const repoSubLabel = overview?.path
     ? `${overview.current_branch} / ${shortPath(overview.path)}`
     : "未打开仓库";
-  const secondaryDomainStats = (() => {
-    switch (activeId) {
-      case "branches": return "按需加载分支";
-      case "history": return "按需加载历史";
-      case "changes":
-      default:
-        return `变更:${statusCount}`;
-    }
-  })();
-  const primaryDomainStats = `仓库:${recentRepos.length}`;
-  const headerStats = [secondaryDomainStats, primaryDomainStats];
-
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      <header className="border-border flex shrink-0 items-center gap-4 border-b px-5 py-2">
+    <div className="na-module-panel">
+      <WorkbenchHeader>
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <DomainTrail items={domainTrailItems} />
           <span className="shrink-0 text-muted-foreground/60 na-body">/</span>
@@ -329,40 +318,34 @@ export function GitPanel() {
             )}
           </div>
         </div>
-        <div className="ml-auto hidden shrink-0 items-center gap-2 text-right md:flex">
-          {headerStats.map((stat, index) => (
-            <div key={`${index}.${stat}`} className="flex items-center gap-2">
-              {index > 0 && <span className="text-muted-foreground/40 na-caption">/</span>}
-              <span className="text-foreground na-caption font-medium">{stat}</span>
-            </div>
-          ))}
-        </div>
-      </header>
+      </WorkbenchHeader>
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* 二级侧边栏 */}
-        <div className="flex w-10 shrink-0 flex-col items-center border-r border-border/50 py-2">
-          <IconNav
-            items={navItems}
-            activeId={activeId}
-            onSelect={selectView}
-            size="sm"
-            moreStateKey={GIT_MORE_STATE_KEY}
-          />
-        </div>
-
-        {/* 内容展示区 */}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          {ActiveView && (
-            <ActiveView
-              overview={overview}
-              recentRepos={recentRepos}
-              sessionGeneration={sessionGeneration}
-              openRepository={openRepoFromShell}
-              refreshRepository={refreshRepository}
-              onStatusCountChange={setStatusCount}
+      <div className="na-module-body">
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          {/* 二级侧边栏 */}
+          <div className="flex w-10 shrink-0 flex-col items-center border-r border-border/50 py-2">
+            <IconNav
+              items={navItems}
+              activeId={activeId}
+              onSelect={selectView}
+              size="sm"
+              moreStateKey={GIT_MORE_STATE_KEY}
             />
-          )}
+          </div>
+
+          {/* 内容展示区 */}
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            {ActiveView && (
+              <ActiveView
+                overview={overview}
+                recentRepos={recentRepos}
+                sessionGeneration={sessionGeneration}
+                openRepository={openRepoFromShell}
+                refreshRepository={refreshRepository}
+                onStatusCountChange={setStatusCount}
+              />
+            )}
+          </div>
         </div>
       </div>
     </div>
