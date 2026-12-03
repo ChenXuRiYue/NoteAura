@@ -26,6 +26,7 @@
     "test:types": "tsc --project tsconfig.test.json && npm run typecheck --workspaces --if-present",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
+    "test:e2e:titlebar": "playwright test e2e/nativeChrome.spec.ts",
     "test:e2e:install": "playwright install chromium",
     "test:report": "node scripts/test/run-report.mjs",
     "test:report:standard": "node scripts/test/run-report.mjs --profile standard",
