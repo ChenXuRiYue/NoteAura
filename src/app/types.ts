@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import type { LucideIcon } from "lucide-react";
+import type { Icon } from "@phosphor-icons/react";
 
 /** Core 模块分组：main = 主导航；system = 底部固定系统入口。 */
 export type CoreModuleGroup = "main" | "system";
@@ -13,8 +13,8 @@ export interface CoreModuleDescriptor {
   name: string;
   /** 简短描述，展示在面板顶部 */
   description: string;
-  /** 侧边栏图标（lucide 图标组件） */
-  icon: LucideIcon;
+  /** 侧边栏图标 */
+  icon: Icon;
   /** 右侧操作面板组件 */
   panel: ComponentType;
   /** 分区归属，缺省视为主导航模块。 */

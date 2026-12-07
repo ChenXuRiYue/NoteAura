@@ -1,4 +1,3 @@
-import { WorkbenchHeader } from "@/shared/components/Workbench";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -22,7 +21,6 @@ import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { ScrollArea } from "@/shared/ui/scroll-area";
-import { DomainTrail, type DomainTrailItem } from "@/shared/components/DomainTrail";
 import { resolveExtensionIcon } from "@/platform/extensions/icons";
 import { APP_DISPLAY_NAME } from "@/shared/brand";
 import { cn } from "@/shared/lib/utils";
@@ -85,7 +83,6 @@ export function PluginManagerPanel() {
     ?? null;
   const SelectedIcon = resolveExtensionIcon(selected?.icon, selected?.id);
   const installedCount = plugins.filter((plugin) => plugin.installedVersion !== null).length;
-  const trailItems: DomainTrailItem[] = [{ id: "plugins", label: "插件" }];
 
   const handleInstall = useCallback(async (plugin: MarketPlugin) => {
     const updating = isUpdateAvailable(plugin);
@@ -145,10 +142,6 @@ export function PluginManagerPanel() {
 
   return (
     <div className="na-module-panel">
-      <WorkbenchHeader>
-        <DomainTrail items={trailItems} />
-      </WorkbenchHeader>
-
       <div className="na-module-body">
         {error && (
           <div className="bg-destructive/8 text-destructive flex shrink-0 items-center gap-2 border-b px-4 py-2">
@@ -223,18 +216,13 @@ export function PluginManagerPanel() {
                       setSelectedId(plugin.id);
                       setDetailOpen(true);
                     }}
-                    className={cn(
-                      "flex w-full items-start gap-3 border-b border-border/30 px-3 py-2.5 text-left transition-colors",
-                      current ? "bg-primary/8 text-foreground" : "hover:bg-accent/45",
-                    )}
+                    className="flex w-full items-start gap-3 border-b border-border/30 px-3 py-2.5 text-left transition-colors hover:bg-[var(--na-nav-hover)]"
                   >
                     <div className={cn(
-                      "flex size-8 shrink-0 items-center justify-center rounded-md border",
-                      current
-                        ? "border-primary/30 bg-primary/10 text-primary"
-                        : "bg-background text-muted-foreground",
+                      "na-nav-icon-button rounded-[9px]",
+                      current ? "na-nav-selected" : "text-[var(--na-nav-muted)]",
                     )}>
-                      <PluginIcon className="size-4" />
+                      <PluginIcon className="size-[18px]" weight={current ? "fill" : "regular"} aria-hidden="true" />
                     </div>
                     <span className="min-w-0 flex-1">
                       <span className="flex min-w-0 items-center gap-2">
@@ -242,7 +230,7 @@ export function PluginManagerPanel() {
                         {updateAvailable ? (
                           <Badge variant="secondary" className="shrink-0">可更新</Badge>
                         ) : plugin.installedVersion !== null ? (
-                          <Check className="size-3.5 shrink-0 text-primary" />
+                          <Check className="size-3.5 shrink-0 text-muted-foreground" />
                         ) : null}
                       </span>
                       <span className="na-caption mt-0.5 block truncate text-muted-foreground">

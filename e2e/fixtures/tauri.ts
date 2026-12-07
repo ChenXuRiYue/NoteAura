@@ -67,7 +67,6 @@ async function installTauriHarness(page: Page) {
         device_id: "test-device",
         device_name: "Playwright",
       },
-      open_repo: overview,
       get_overview: overview,
       get_status: [
         { path: "README.md", kind: "Modified", staged: false },
@@ -218,6 +217,10 @@ async function installTauriHarness(page: Page) {
         }
         if (target.__NA_FAIL_REPO__ && ["get_workspace_info", "open_repo", "get_overview"].includes(command)) {
           throw new Error("repository unavailable");
+        }
+        if (command === "open_repo") {
+          overview.path = String(args.path);
+          return { ...overview };
         }
         if (command === "get_file_diff") {
           return { ...(responses[command] as object), path: String(args.path ?? "") };

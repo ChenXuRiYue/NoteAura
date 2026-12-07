@@ -86,36 +86,19 @@ export function WorkspaceConfigPanel({
 
   return (
     <section className="flex h-full min-h-0 w-full overflow-hidden bg-background">
-      <aside className="flex w-[300px] shrink-0 flex-col border-r border-border/60 bg-sidebar/70">
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/50 px-4 py-3">
-          <div className="min-w-0">
-            <div className="flex min-w-0 items-center gap-2">
-              <Settings2 className="size-4 shrink-0 text-muted-foreground" />
-              <div className="na-title-panel truncate">任务流</div>
-              <Badge variant="outline" className="h-5 shrink-0 px-1.5 na-caption">{groups.length}</Badge>
-            </div>
-            <p className="na-caption mt-1 truncate text-muted-foreground">源仓库、范围、目标仓库</p>
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <Button
-              size="icon"
-              variant="ghost"
-              className="size-8"
-              onClick={onRefreshRemoteConfigs}
-              title="刷新远程配置"
-            >
-              <RefreshCw className="size-3.5" />
-            </Button>
-            <Button
-              size="icon"
-              variant="secondary"
-              className="size-8"
-              onClick={handleCreateGroup}
-              title="新建任务"
-            >
-              <Plus className="size-3.5" />
-            </Button>
-          </div>
+      <aside aria-label="发布任务列表" className="flex w-44 shrink-0 flex-col border-r border-border/30 md:w-48 xl:w-52">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/30 px-2.5 py-1.5">
+          <h2 className="na-title-section truncate">发布任务</h2>
+          <Button
+            size="icon"
+            variant="ghost"
+            className="size-7 shrink-0"
+            onClick={handleCreateGroup}
+            aria-label="新建任务"
+            title="新建任务"
+          >
+            <Plus className="size-3.5" />
+          </Button>
         </div>
 
         <div className="na-thin-scroll min-h-0 flex-1 overflow-y-auto py-1">

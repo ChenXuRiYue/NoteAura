@@ -205,7 +205,7 @@ describe("Flow beginner journey", () => {
     await user.click(screen.getByRole("button", { name: "运行" }));
     expect(screen.queryByText("最近运行")).not.toBeInTheDocument();
     expect(await screen.findByText("路径存在")).toBeVisible();
-    expect(screen.getByRole("navigation", { name: "当前位置" })).toHaveTextContent("Flow/运行历史");
+    expect(screen.getByRole("button", { name: "运行历史" })).toHaveAttribute("aria-current", "page");
   }, 10_000);
 
   it("switches between the graph and raw YAML without starting editor work", async () => {
@@ -359,7 +359,7 @@ describe("Flow beginner journey", () => {
     // Coverage instrumentation can delay React commits on shared CI runners;
     // wait for each destination view instead of relying on click completion.
     await screen.findByRole("complementary", { name: "运行历史" }, { timeout: 3_000 });
-    expect(screen.getByRole("navigation", { name: "当前位置" })).toHaveTextContent("Flow/运行历史");
+    expect(screen.getByRole("button", { name: "运行历史" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByText("暂无运行记录")).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "任务流库" }));
@@ -382,9 +382,8 @@ describe("Flow beginner journey", () => {
   it("keeps creation actions in the sidebar", async () => {
     const user = userEvent.setup();
     render(<FlowPanel />);
-    const header = screen.getByRole("banner");
     const sidebar = screen.getByRole("complementary", { name: "Flow 列表" });
-    expect(within(header).queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByRole("banner")).not.toBeInTheDocument();
     expect(within(sidebar).getByRole("button", { name: "新建 Flow" })).toBeVisible();
     await user.click(within(sidebar).getByLabelText("更多新建方式"));
     await user.click(within(sidebar).getByRole("button", { name: "使用 YAML 新建" }));

@@ -1,4 +1,4 @@
-import type { LucideIcon } from "lucide-react";
+import type { Icon } from "@phosphor-icons/react";
 
 export const SIDEBAR_PREFERENCES_NAMESPACE = "ui-state";
 export const SIDEBAR_PREFERENCES_KEY = "app.sidebar.preferences";
@@ -11,7 +11,7 @@ export interface SidebarItemInfo {
   id: string;
   name: string;
   description: string;
-  icon: LucideIcon;
+  icon: Icon;
   group: SidebarItemGroup;
   kind: SidebarItemKind;
   canHide: boolean;

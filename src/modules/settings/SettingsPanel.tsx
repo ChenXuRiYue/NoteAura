@@ -1,4 +1,3 @@
-import { WorkbenchHeader } from "@/shared/components/Workbench";
 import { useMemo, useState } from "react";
 import {
   ArrowDown,
@@ -9,7 +8,6 @@ import {
 
 import { useSidebarPreferences } from "@/app/SidebarPreferencesContext";
 import type { SidebarItemInfo } from "@/app/sidebarPreferences";
-import { DomainTrail } from "@/shared/components/DomainTrail";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { ScrollArea } from "@/shared/ui/scroll-area";
@@ -43,12 +41,6 @@ const SETTINGS_NAV_GROUPS = [
     ],
   },
 ];
-
-const SETTINGS_NAV_ITEMS = SETTINGS_NAV_GROUPS.flatMap((group) => group.items.map((item) => ({
-  ...item,
-  groupId: group.id,
-  groupName: group.name,
-})));
 
 const KIND_LABELS: Record<SidebarItemInfo["kind"], string> = {
   core: "Core",
@@ -210,7 +202,6 @@ export function SettingsPanel() {
   const mainItems = useMemo(() => items.filter((item) => item.group === "main"), [items]);
   const systemItems = useMemo(() => items.filter((item) => item.group === "system"), [items]);
   const visibleCount = items.filter((item) => isVisible(item.id)).length;
-  const activeView = SETTINGS_NAV_ITEMS.find((item) => item.id === activeViewId) ?? SETTINGS_NAV_ITEMS[0];
 
   const selectView = (id: string) => {
     setActiveViewId(id);
@@ -227,14 +218,6 @@ export function SettingsPanel() {
 
   return (
     <div className="na-module-panel">
-      <WorkbenchHeader aria-label="设置页标题">
-        <DomainTrail items={[
-          { id: "settings", label: "设置" },
-          { id: activeView.groupId, label: activeView.groupName },
-          { id: activeView.id, label: activeView.name },
-        ]} />
-      </WorkbenchHeader>
-
       <div className="na-module-body">
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <aside className="w-36 shrink-0 border-r border-border/50 px-2 py-3">

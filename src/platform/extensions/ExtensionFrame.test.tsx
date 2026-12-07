@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { attachExtensionBridge, notifyExtensionReady } from "./bridge";
+import { attachExtensionBridge, notifyExtensionReady, type ExtensionBridgeOptions } from "./bridge";
 import { ExtensionFrame } from "./ExtensionFrame";
 import type { ExtensionViewContribution } from "./types";
 
@@ -26,20 +26,24 @@ const contribution: ExtensionViewContribution = {
 
 const readyCallbacks: Array<(() => void) | undefined> = [];
 const modalCallbacks: Array<((backdrop: "standard" | "immersive" | null) => void) | undefined> = [];
+const navigationCallbacks: Array<ExtensionBridgeOptions["onNavigationChange"]> = [];
 const disposers: ReturnType<typeof vi.fn>[] = [];
 
 beforeEach(() => {
   readyCallbacks.length = 0;
   modalCallbacks.length = 0;
+  navigationCallbacks.length = 0;
   disposers.length = 0;
   mockedAttachBridge.mockImplementation((_currentContribution, options) => {
     const dispose = vi.fn();
     readyCallbacks.push(options?.onReady);
     modalCallbacks.push(options?.onModalBackdropChange);
+    navigationCallbacks.push(options?.onNavigationChange);
     disposers.push(dispose);
     return {
       pluginPort: {} as MessagePort,
       sessionId: `session-${disposers.length}`,
+      selectNavigation: vi.fn(),
       dispose,
     };
   });
@@ -112,5 +116,38 @@ describe("ExtensionFrame lifecycle", () => {
 
     act(() => modalCallbacks[0]?.("immersive"));
     expect(onModalBackdropChange).toHaveBeenCalledWith("immersive");
+  });
+
+  it("shows secondary navigation for a ready plugin and blocks it while a modal is open", () => {
+    render(<ExtensionFrame contribution={contribution} />);
+    const frame = screen.getByTitle("Publisher: Site Publisher");
+    const navigation = {
+      activeId: "tasks",
+      items: [
+        { id: "tasks", name: "Tasks", icon: "phosphor:clipboard-text" },
+        { id: "scope", name: "Scope", icon: "phosphor:archive" },
+      ],
+    };
+    fireEvent.load(frame);
+    act(() => navigationCallbacks[0]?.(navigation));
+    expect(screen.queryByRole("button", { name: "Tasks" })).not.toBeInTheDocument();
+
+    act(() => readyCallbacks[0]?.());
+    const rail = screen.getByRole("complementary", { name: "Site Publisher 分类" });
+    expect(within(rail).getByRole("button", { name: "Tasks" })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(within(rail).getByRole("button", { name: "Scope" }));
+    expect(mockedAttachBridge.mock.results[0].value.selectNavigation).toHaveBeenCalledWith("scope");
+
+    for (const backdrop of ["standard", "immersive"] as const) {
+      act(() => modalCallbacks[0]?.(backdrop));
+      expect(rail).toHaveAttribute("inert");
+      expect(rail.querySelector(`[data-plugin-modal-backdrop="${backdrop}"]`)).toBeInTheDocument();
+    }
+    act(() => modalCallbacks[0]?.(null));
+    expect(rail).not.toHaveAttribute("inert");
+
+    fireEvent.load(frame);
+    expect(screen.getByRole("alert")).toHaveTextContent("插件页面发生了不允许的导航");
+    expect(rail).not.toBeInTheDocument();
   });
 });

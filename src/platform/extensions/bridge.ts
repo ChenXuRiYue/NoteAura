@@ -1,3 +1,10 @@
+import type {
+  HostNavigationSelectMessage,
+  PluginNavigationItem,
+  PluginNavigationMessage,
+  PluginNavigationState,
+} from "@/shared/pluginNavigation";
+
 import { callExtension, extensionErrorMessage } from "./api";
 import {
   EXTENSION_API_VERSION,
@@ -10,6 +17,29 @@ import {
 } from "./types";
 
 const MAX_PENDING_REQUESTS = 32;
+
+function isNavigationItem(item: unknown): item is PluginNavigationItem {
+  if (!item || typeof item !== "object") return false;
+  const { id, name, icon } = item as Partial<PluginNavigationItem>;
+  return typeof id === "string" && id.length > 0 && id.length <= 128
+    && typeof name === "string" && name.trim().length > 0 && name.length <= 80
+    && typeof icon === "string" && icon.length <= 64;
+}
+
+function isPluginNavigationMessage(value: unknown, sessionId: string): value is PluginNavigationMessage {
+  if (!value || typeof value !== "object") return false;
+  const message = value as Partial<PluginNavigationMessage>;
+  return message.type === "noteaura:navigation-state"
+    && message.apiVersion === EXTENSION_API_VERSION
+    && message.sessionId === sessionId
+    && Array.isArray(message.items)
+    && message.items.length <= 32
+    && Array.from(message.items).every(isNavigationItem)
+    && new Set(message.items.map((item) => item.id)).size === message.items.length
+    && (message.items.length === 0
+      ? message.activeId === ""
+      : message.items.some((item) => item.id === message.activeId));
+}
 
 function isBridgeRequest(value: unknown): value is ExtensionBridgeRequest {
   if (typeof value !== "object" || value === null) return false;
@@ -54,11 +84,13 @@ function currentTheme(): "light" | "dark" {
 export interface AttachedExtensionBridge {
   pluginPort: MessagePort;
   sessionId: string;
+  selectNavigation: (id: string) => void;
   dispose: () => void;
 }
 
 export interface ExtensionBridgeOptions {
   onReady?: () => void;
+  onNavigationChange?: (navigation: PluginNavigationState | null) => void;
   onModalBackdropChange?: (backdrop: ExtensionModalBackdrop | null) => void;
 }
 
@@ -72,6 +104,7 @@ export function attachExtensionBridge(
   let pending = 0;
   let disposed = false;
   let ready = false;
+  let navigation: PluginNavigationState | null = null;
   let modalBackdrop: ExtensionModalBackdrop | null = null;
 
   channel.port1.onmessage = (event: MessageEvent<unknown>) => {
@@ -89,6 +122,12 @@ export function attachExtensionBridge(
         modalBackdrop = nextBackdrop;
         options.onModalBackdropChange?.(modalBackdrop);
       }
+      return;
+    }
+    if (isPluginNavigationMessage(event.data, sessionId)) {
+      const { items, activeId } = event.data;
+      navigation = items.length > 0 ? { items, activeId } : null;
+      options.onNavigationChange?.(navigation);
       return;
     }
     if (!isBridgeRequest(event.data)) return;
@@ -135,9 +174,22 @@ export function attachExtensionBridge(
   return {
     pluginPort: channel.port2,
     sessionId,
+    selectNavigation: (id) => {
+      if (disposed || !ready || modalBackdrop || !navigation?.items.some((item) => item.id === id)) return;
+      channel.port1.postMessage({
+        type: "noteaura:navigation-select",
+        apiVersion: EXTENSION_API_VERSION,
+        sessionId,
+        id,
+      } satisfies HostNavigationSelectMessage);
+    },
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      if (navigation !== null) {
+        navigation = null;
+        options.onNavigationChange?.(null);
+      }
       if (modalBackdrop !== null) {
         modalBackdrop = null;
         options.onModalBackdropChange?.(null);
@@ -162,6 +214,7 @@ export function notifyExtensionReady(
     generation: contribution.generation,
     viewId: contribution.viewId,
     theme: currentTheme(),
+    navigation: true,
   };
   frame.contentWindow?.postMessage(message, "*", [port]);
 }

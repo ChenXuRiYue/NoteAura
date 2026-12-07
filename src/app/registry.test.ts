@@ -1,4 +1,4 @@
-import { Settings } from "lucide-react";
+import { GearSixIcon } from "@phosphor-icons/react";
 import { describe, expect, it } from "vitest";
 
 import { coreModules } from "./registry";
@@ -16,6 +16,6 @@ describe("core module registry", () => {
       canHide: false,
       fullHeight: true,
     });
-    expect(settings?.icon).toBe(Settings);
+    expect(settings?.icon).toBe(GearSixIcon);
   });
 });

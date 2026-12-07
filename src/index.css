@@ -11,8 +11,11 @@
   --radius: 0.625rem;
   --na-shell-background: oklch(0.975 0 0);
   --na-shell-inset: 36px;
-  --na-header-controls-height: 32px;
   --na-native-controls-width: 72px;
+  --na-nav-button-size: 28px;
+  --na-nav-muted: #595959;
+  --na-nav-selected: #000;
+  --na-nav-hover: rgb(0 0 0 / 7%);
 
   /* 基础表面 —— 干净的 macOS 浅色：内容区纯白 */
   --background: oklch(1 0 0);
@@ -53,6 +56,9 @@
 
 .dark {
   --na-shell-background: oklch(0.205 0 0);
+  --na-nav-muted: #bfbfbf;
+  --na-nav-selected: #fff;
+  --na-nav-hover: rgb(255 255 255 / 10%);
   --background: oklch(0.18 0.008 256);
   --foreground: oklch(0.95 0.003 247);
   --card: oklch(0.22 0.009 256);
@@ -108,16 +114,15 @@
     color: var(--muted-foreground);
   }
 
-  .na-app-brand {
+  .na-secondary-sidebar {
+    position: relative;
     display: flex;
-    align-items: center;
-    justify-content: center;
     flex-shrink: 0;
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
-    color: var(--foreground);
-    transition: background-color 150ms;
+    flex-direction: column;
+    align-items: center;
+    width: var(--na-shell-inset);
+    height: 100%;
+    padding-bottom: 4px;
   }
 
   .na-app-brand-row {
@@ -126,16 +131,42 @@
     align-items: center;
     justify-content: center;
     height: var(--na-shell-inset);
-    padding-bottom: calc(var(--na-shell-inset) - var(--na-header-controls-height));
   }
 
-  .na-app-brand:hover {
-    background: var(--sidebar-accent);
+  .na-nav-control {
+    border-radius: 9px;
+    color: var(--na-nav-muted);
+    transition: background-color 150ms, color 150ms;
   }
 
-  .na-app-brand:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
+  .na-nav-control:hover {
+    background: var(--na-nav-hover);
+  }
+
+  .na-nav-control:focus-visible {
+    outline: 1px solid var(--na-nav-selected);
+    outline-offset: 1px;
+  }
+
+  .na-nav-selected,
+  .na-nav-control[aria-checked="true"],
+  .na-nav-control[aria-current="page"],
+  .na-nav-control[aria-expanded="true"] {
+    background: transparent;
+    color: var(--na-nav-selected);
+  }
+
+  .na-nav-icon-button {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: var(--na-nav-button-size);
+    height: var(--na-nav-button-size);
+  }
+
+  .na-app-brand {
+    color: var(--na-nav-selected);
   }
 
   .na-workbench-panel {
@@ -155,6 +186,8 @@
   .na-workbench-header {
     --na-body-font-size: 12px;
     --na-body-line-height: 16px;
+    --na-header-offset: var(--na-shell-inset);
+    --na-workspace-gutter: var(--na-shell-inset);
     position: relative;
     z-index: 20;
     display: flex;
@@ -163,18 +196,19 @@
     gap: 6px;
     min-width: 0;
     height: var(--na-shell-inset);
-    /* Keep the controls centered on the native buttons at y=16. */
-    padding: 0 8px calc(var(--na-shell-inset) - var(--na-header-controls-height));
+    padding-inline: 8px;
     user-select: none;
   }
 
   /* macOS 原生窗口按钮覆盖在网页上；外围栏保持原生尺寸，内容区照常缩放。 */
   [data-native-titlebar="overlay"] .na-app-sidebar,
+  [data-native-titlebar="overlay"] .na-secondary-sidebar,
   [data-native-titlebar="overlay"] .na-workbench-header {
     zoom: calc(1 / var(--na-page-zoom, 1));
   }
 
   [data-native-titlebar="overlay"] .na-workbench-header {
+    --na-workspace-gutter: calc(var(--na-native-controls-width) + var(--na-shell-inset));
     padding-left: max(8px, calc(var(--na-native-controls-width) - var(--na-shell-inset)));
   }
 
@@ -185,15 +219,39 @@
   }
 
   [data-native-titlebar="overlay"][data-native-fullscreen="true"] .na-workbench-header {
+    --na-header-offset: 0px;
     margin-left: calc(-1 * var(--na-shell-inset));
     padding-left: var(--na-native-controls-width);
+  }
+
+  .na-app-workspace {
+    position: absolute;
+    inset-block: 0;
+    inset-inline: max(0px, calc(var(--na-workspace-gutter) - var(--na-header-offset))) var(--na-workspace-gutter);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+  }
+
+  .na-app-workspace > * {
+    pointer-events: auto;
+  }
+
+  .na-workbench-navigation {
+    display: flex;
+    /* Absorb the panel's top border so both icon rows start at the same height. */
+    margin-top: calc(-1px / var(--na-page-zoom, 1));
+  }
+
+  .na-workbench-navigation:empty {
+    display: none;
   }
 
   .na-workbench-body {
     position: relative;
     display: flex;
     flex: 1;
-    flex-direction: column;
     min-width: 0;
     min-height: 0;
     overflow: hidden;
@@ -203,10 +261,7 @@
     border-bottom: 0;
     border-radius: var(--na-workbench-radius) var(--na-workbench-radius) 0 0;
     background: var(--background);
-  }
-
-  .na-workbench-header:has(> [data-workbench-header-content]) > .na-workbench-title {
-    display: none;
+    box-shadow: 0 1px 5px rgb(0 0 0 / 6%);
   }
 
   .na-module-panel,
@@ -226,15 +281,6 @@
   .na-module-body {
     flex: 1;
     background: var(--background);
-  }
-
-  .na-plugin-toolbar {
-    display: flex;
-    flex: 0 0 40px;
-    align-items: center;
-    gap: 12px;
-    min-width: 0;
-    padding: 0 12px;
   }
 }
 

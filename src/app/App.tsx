@@ -1,9 +1,8 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
-import { NotebookPen, type LucideIcon } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 import { IconNav, type NavItem } from "@/shared/components/IconNav";
-import { Workbench, WorkbenchHeaderScope } from "@/shared/components/Workbench";
+import { Workbench } from "@/shared/components/Workbench";
 import { APP_DISPLAY_NAME } from "@/shared/brand";
 
 import { coreModules } from "./registry";
@@ -25,6 +24,8 @@ import { SidebarPreferencesProvider } from "./SidebarPreferencesContext";
 import type { SidebarItemKind } from "./sidebarPreferences";
 import { useSidebarPreferencesController } from "./useSidebarPreferencesController";
 import { useNativeWindowAppearance } from "./useNativeWindowAppearance";
+import { useWorkspaceRepository, WorkspaceRepositoryProvider } from "./WorkspaceRepository";
+import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 
 const PROJECT_REPO_URL = "https://github.com/ChenXuRiYue/NoteAura";
 const NAV_MORE_STATE_KEY = "app.nav.more.open";
@@ -33,7 +34,7 @@ interface WorkbenchItem {
   id: string;
   name: string;
   description: string;
-  icon: LucideIcon;
+  icon: NavItem["icon"];
   group: "main" | "system";
   fullHeight: boolean;
   pinned: boolean;
@@ -52,8 +53,10 @@ const registeredCoreItems: WorkbenchItem[] = coreModules.map(({ panel: Panel, ..
   content: <Panel />,
 }));
 
-function App() {
+function AppShell() {
   const nativeMac = useNativeWindowAppearance();
+  const { overview } = useWorkspaceRepository();
+  const workspacePath = overview?.path;
   const { contributions } = useExtensionContributions();
   const [extensionModalBackdrop, setExtensionModalBackdrop] = useState<ExtensionModalBackdrop | null>(null);
   const handleExtensionModalBackdropChange = useCallback((backdrop: ExtensionModalBackdrop | null) => {
@@ -73,12 +76,13 @@ function App() {
       canHide: true,
       content: (
         <ExtensionFrame
+          key={workspacePath}
           contribution={contribution}
           onModalBackdropChange={handleExtensionModalBackdropChange}
         />
       ),
     })),
-  ], [contributions, handleExtensionModalBackdropChange]);
+  ], [contributions, handleExtensionModalBackdropChange, workspacePath]);
   const {
     controller: sidebarPreferencesController,
     orderedItems: orderedWorkbenchItems,
@@ -115,14 +119,16 @@ function App() {
       <TooltipTrigger asChild>
         <button
           type="button"
-          aria-label={`${APP_DISPLAY_NAME} 项目仓库`}
+          aria-label={`${APP_DISPLAY_NAME} GitHub 项目仓库`}
           onClick={openProjectRepo}
-          className="na-app-brand"
+          className="na-app-brand na-nav-control na-nav-icon-button"
         >
-          <NotebookPen className="size-4" aria-hidden="true" />
+          <svg viewBox="0 0 16 16" fill="currentColor" className="size-4" aria-hidden="true">
+            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+          </svg>
         </button>
       </TooltipTrigger>
-      <TooltipContent side="right">{APP_DISPLAY_NAME}</TooltipContent>
+      <TooltipContent side={nativeMac ? "bottom" : "right"}>在 GitHub 上查看 {APP_DISPLAY_NAME}</TooltipContent>
     </Tooltip>
   );
 
@@ -145,8 +151,7 @@ function App() {
               items={navItems}
               activeId={activeId}
               onSelect={setActiveId}
-              size="sm"
-              appearance="quiet"
+              scrollable
               className="min-h-0 flex-1 pb-1"
               moreStateKey={NAV_MORE_STATE_KEY}
             />
@@ -165,7 +170,7 @@ function App() {
 
           {/* 右侧操作面板 */}
           <main data-testid="workbench-content" className="na-app-main flex min-h-0 min-w-0 flex-1 flex-col">
-            <Workbench title={active?.name ?? "Note Aura"} leading={nativeMac ? brandButton : undefined} headerBackdrop={extensionModalBackdrop}>
+            <Workbench leading={nativeMac ? brandButton : undefined} header={<WorkspaceSwitcher />}>
               {isFullHeightPanel ? (
                 <div className="h-full min-h-0 flex-1 overflow-hidden">
                   {persistentFullHeightItems.map((item) => (
@@ -174,9 +179,7 @@ function App() {
                       className={cn("h-full", active?.id !== item.id && "hidden")}
                       aria-hidden={active?.id !== item.id}
                     >
-                      <WorkbenchHeaderScope active={active?.id === item.id}>
-                        {item.content}
-                      </WorkbenchHeaderScope>
+                      {item.content}
                     </div>
                   ))}
                   {active && active.id !== "settings" && active.content}
@@ -196,4 +199,10 @@ function App() {
   );
 }
 
-export default App;
+export default function App() {
+  return (
+    <WorkspaceRepositoryProvider>
+      <AppShell />
+    </WorkspaceRepositoryProvider>
+  );
+}

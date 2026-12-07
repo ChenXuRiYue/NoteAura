@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { MoreHorizontal } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { DotsThreeCircleIcon, type Icon } from "@phosphor-icons/react";
 import { invoke } from "@tauri-apps/api/core";
 
 import {
@@ -14,7 +13,7 @@ import { cn } from "@/shared/lib/utils";
 export interface NavItem {
   id: string;
   name: string;
-  icon: LucideIcon;
+  icon: Icon;
   /** false → 归入 ... 折叠区。默认 true */
   pinned?: boolean;
   /** "system" → 固定在底部系统区。默认 "main" */
@@ -28,10 +27,8 @@ interface IconNavProps {
   activeId: string;
   /** 选中回调 */
   onSelect: (id: string) => void;
-  /** 按钮尺寸，默认 "sm"，可选 "md"。 */
-  size?: "sm" | "md";
-  /** 一级导航使用中性选中态，融入应用包裹栏。 */
-  appearance?: "default" | "quiet";
+  /** 主导航项在空间不足时可独立滚动。 */
+  scrollable?: boolean;
   /** 额外 className */
   className?: string;
   /** 数据中心缓存 key；传入后会持久化「更多」展开态 */
@@ -77,8 +74,7 @@ export function IconNav({
   items,
   activeId,
   onSelect,
-  size = "sm",
-  appearance = "default",
+  scrollable = false,
   className,
   moreStateKey,
   moreOpen: controlledMoreOpen,
@@ -92,9 +88,6 @@ export function IconNav({
   const pinnedItems = mainItems.filter((i) => i.pinned !== false);
   const overflowItems = mainItems.filter((i) => i.pinned === false);
 
-  const quiet = appearance === "quiet";
-  const btnSize = size === "md" ? "size-9" : quiet ? "size-7" : "size-8";
-  const iconSize = size === "md" ? "size-[18px]" : "size-4";
   const moreOpen = controlledMoreOpen ?? uncontrolledMoreOpen;
   const setMoreOpenState = onMoreOpenChange ?? setUncontrolledMoreOpen;
 
@@ -157,17 +150,9 @@ export function IconNav({
             onClick={() => { onSelect(item.id); }}
             aria-label={item.name}
             aria-current={isActive ? "page" : undefined}
-            className={cn(
-              "flex shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-              quiet ? "focus-visible:outline-offset-0" : "focus-visible:outline-offset-2",
-              btnSize,
-              isActive ? quiet
-                ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                : "bg-primary/10 text-primary shadow-sm"
-                : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-            )}
+            className="na-nav-control na-nav-icon-button"
           >
-            <Icon className={iconSize} aria-hidden="true" />
+            <Icon className="size-[18px]" weight={isActive ? "fill" : "regular"} aria-hidden="true" />
           </button>
         </TooltipTrigger>
         <TooltipContent side="right" className="text-xs">
@@ -179,7 +164,7 @@ export function IconNav({
 
   return (
     <nav className={cn("flex w-full flex-col items-center gap-1", className)}>
-      <div className={cn("flex w-full flex-col items-center gap-1", quiet && "min-h-0 flex-1 overflow-y-auto py-1")}>
+      <div className={cn("flex w-full flex-col items-center gap-1", scrollable && "min-h-0 flex-1 overflow-y-auto py-1")}>
         {/* 固定展示区 */}
         {pinnedItems.map((item) => (
           <NavButton key={item.id} item={item} />
@@ -188,7 +173,7 @@ export function IconNav({
         {/* 溢出折叠区 */}
         {overflowItems.length > 0 && (
           <>
-            <div className={quiet ? "h-2 shrink-0" : "my-1 h-px w-5 shrink-0 bg-border/50"} />
+            <div aria-hidden="true" className="h-2 shrink-0" />
             <Tooltip disableHoverableContent>
               <TooltipTrigger asChild>
                 <button
@@ -196,15 +181,9 @@ export function IconNav({
                   onClick={toggleMoreOpen}
                   aria-label="更多"
                   aria-expanded={moreOpen}
-                  className={cn(
-                    "flex shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                    btnSize,
-                    moreOpen
-                      ? "bg-accent text-accent-foreground"
-                      : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-                  )}
+                  className="na-nav-control na-nav-icon-button"
                 >
-                  <MoreHorizontal className={iconSize} />
+                  <DotsThreeCircleIcon className="size-[18px]" weight={moreOpen ? "fill" : "regular"} aria-hidden="true" />
                 </button>
               </TooltipTrigger>
               <TooltipContent side="right" className="text-xs">
@@ -222,7 +201,7 @@ export function IconNav({
       {systemItems.length > 0 && (
         <>
           <div className="mt-auto" />
-          <div className={quiet ? "h-3 shrink-0" : "my-1 h-px w-5 shrink-0 bg-border/50"} />
+          <div className="h-3 shrink-0" />
           {systemItems.map((item) => (
             <NavButton key={item.id} item={item} />
           ))}

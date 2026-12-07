@@ -14,7 +14,7 @@
       {
         "title": "Note Aura",
         "titleBarStyle": "Overlay",
-        "trafficLightPosition": { "x": 8, "y": 18 },
+        "trafficLightPosition": { "x": 8, "y": 22 },
         "hiddenTitle": true,
         "backgroundColor": "#f7f7f7",
         "width": 800,

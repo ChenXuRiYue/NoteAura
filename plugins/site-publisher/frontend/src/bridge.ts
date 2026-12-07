@@ -1,3 +1,5 @@
+import { connectPluginNavigation } from "@/shared/components/PluginNavigation";
+
 let hostPort: MessagePort | null = null;
 let hostSessionId: string | null = null;
 let resolveHostPort: ((port: MessagePort) => void) | null = null;
@@ -29,6 +31,7 @@ window.addEventListener("message", (event: MessageEvent) => {
   document.documentElement.classList.toggle("dark", event.data.theme === "dark");
   hostPort = event.ports[0];
   hostSessionId = event.data.sessionId;
+  if (event.data.navigation === true) connectPluginNavigation(hostPort, event.data.sessionId);
   hostPort.start();
   resolveHostPort?.(hostPort);
   resolveHostPort = null;

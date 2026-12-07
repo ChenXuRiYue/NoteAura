@@ -1,8 +1,7 @@
-import { WorkbenchHeader } from "@/shared/components/Workbench";
-import { BookOpenText, History, LibraryBig } from "lucide-react";
+import { ArchiveIcon, BookOpenTextIcon, ClockIcon } from "@phosphor-icons/react";
 
-import { DomainTrail } from "@/shared/components/DomainTrail";
-import { IconNav, type NavItem } from "@/shared/components/IconNav";
+import type { NavItem } from "@/shared/components/IconNav";
+import { SecondaryNavigation } from "@/shared/components/SecondaryNavigation";
 import { FlowGraphEditor } from "./components/FlowGraphEditor";
 import { FlowList } from "./components/FlowList";
 import { EmptyState } from "./components/shared";
@@ -13,9 +12,9 @@ import { SummaryView } from "./views/SummaryView";
 import { YamlEditor } from "./views/YamlEditor";
 
 const flowSections: NavItem[] = [
-  { id: "library", name: "任务流库", icon: LibraryBig },
-  { id: "history", name: "运行历史", icon: History },
-  { id: "dictionary", name: "字典", icon: BookOpenText },
+  { id: "library", name: "任务流库", icon: ArchiveIcon },
+  { id: "history", name: "运行历史", icon: ClockIcon },
+  { id: "dictionary", name: "字典", icon: BookOpenTextIcon },
 ];
 
 export function FlowPanel() {
@@ -71,20 +70,12 @@ export function FlowPanel() {
   } = useFlowPanel();
 
   const activeDraft = drafts.find((draft) => draft.id === activeDraftId) ?? null;
-  const activeSectionName = flowSections.find((section) => section.id === activeSection)?.name ?? "任务流库";
   const latestSelectedRun = selectedRecord
     ? runHistory.find((run) => run.flow_id === selectedRecord.summary.id) ?? null
     : null;
 
   return (
     <div className="na-module-panel">
-      <WorkbenchHeader aria-label="Flow 页标题">
-        <DomainTrail items={[
-          { id: "flow", label: "Flow" },
-          { id: activeSection, label: activeSectionName },
-        ]} />
-      </WorkbenchHeader>
-
       <div className="na-module-body">
         {loadError && (
           <div role="alert" className="absolute inset-x-4 bottom-4 z-40 mx-auto max-h-24 max-w-xl overflow-auto break-words rounded-lg border border-destructive/20 bg-background px-4 py-3 text-destructive shadow-sm na-body">
@@ -93,14 +84,12 @@ export function FlowPanel() {
         )}
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <aside aria-label="Flow 分类" className="flex w-10 shrink-0 flex-col items-center border-r border-border/50 py-2">
-            <IconNav
-              items={flowSections}
-              activeId={activeSection}
-              onSelect={(id) => selectSection(id === "history" || id === "dictionary" ? id : "library")}
-              size="sm"
-            />
-          </aside>
+          <SecondaryNavigation
+            label="Flow 分类"
+            items={flowSections}
+            activeId={activeSection}
+            onSelect={(id) => selectSection(id === "history" || id === "dictionary" ? id : "library")}
+          />
 
           {activeSection === "library" ? (
             <>

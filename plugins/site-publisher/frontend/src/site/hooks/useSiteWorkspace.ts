@@ -55,10 +55,10 @@ export function useSiteWorkspace(core: ReturnType<typeof useSiteCoreState>) {
     captureViewMode, setCaptureViewMode, captureFilters, setCaptureFilters, openCapturePaths,
     setOpenCapturePaths, setBuildReport, setPublishReport, remoteConfigs,
     workspaceGroups, setWorkspaceGroups, activeWorkspaceGroupId,
-    setActiveWorkspaceGroupId, workspaceMenuOpen, setWorkspaceMenuOpen,
+    setActiveWorkspaceGroupId,
     setMessage, setError,
     hydratedRepoRef, defaultWorkspaceCreatedRef, workspaceRestoredRef,
-    restoredWorkspaceGroupCountRef, workspaceMenuRef, loadRemoteConfigs,
+    restoredWorkspaceGroupCountRef, loadRemoteConfigs,
     persistWorkspaceConfig, applyWorkspaceGroups, updateWorkspaceGroup,
   } = core;
   const selectedCount = selectedPaths.size;
@@ -143,9 +143,6 @@ export function useSiteWorkspace(core: ReturnType<typeof useSiteCoreState>) {
     () => buildPublishCandidates(remoteConfigs, activeWorkspaceGroup?.sourceRepoPath || repoPath, savedTarget?.targetRepoId),
     [activeWorkspaceGroup?.sourceRepoPath, remoteConfigs, repoPath, savedTarget?.targetRepoId],
   );
-  const workspaceLabel = activeWorkspaceGroup?.name.trim() || (repoPath ? defaultTitleFromRepo(repoPath) : "未选择任务");
-  const currentWorkspaceGroupId = activeWorkspaceGroup?.id ?? null;
-  const workspacePathLabel = activeWorkspaceGroup?.sourceRepoPath.trim() || repoPath.trim();
 
   const persistActiveRepo = useCallback(async (path: string) => {
     if (!path.trim()) return;
@@ -378,26 +375,6 @@ export function useSiteWorkspace(core: ReturnType<typeof useSiteCoreState>) {
   }, [activeViewId, loadRemoteConfigs]);
 
   useEffect(() => {
-    if (!workspaceMenuOpen) return;
-
-    const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (!workspaceMenuRef.current?.contains(event.target as Node)) {
-        setWorkspaceMenuOpen(false);
-      }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setWorkspaceMenuOpen(false);
-    };
-
-    document.addEventListener("pointerdown", closeOnOutsidePointer);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOnOutsidePointer);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [workspaceMenuOpen]);
-
-  useEffect(() => {
     if (!workspaceRestoredRef.current) return;
     const sourcePath = (scanReport?.repoPath || repoPath).trim();
     if (
@@ -456,8 +433,7 @@ export function useSiteWorkspace(core: ReturnType<typeof useSiteCoreState>) {
     selectedCount, buildConfig, rawCaptureList, captureTree, captureList,
     selectedCaptureTree, selectedMarkdownCount, knownOpenPaths, allCapturedSelected,
     activeWorkspaceGroup, savedTarget, activeBuildRunning, activePublishRunning,
-    activeTaskRunning, canBuild, canPublish, publishCandidates, workspaceLabel,
-    currentWorkspaceGroupId, workspacePathLabel, persistActiveRepo, persistConfig,
+    activeTaskRunning, canBuild, canPublish, publishCandidates, persistActiveRepo, persistConfig,
     restoreConfig, applyDocumentScope, scanRepo, documentScopeDirty, saveDocumentScope,
   };
 }

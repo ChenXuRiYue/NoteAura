@@ -20,7 +20,6 @@ import type {
   SiteBuildReport,
   SitePublishReport,
   SiteRunRecord,
-  SiteWorkspaceGroup,
 } from "../types";
 import { useSiteCoreState } from "./useSiteCoreState";
 import { useSiteWorkspace } from "./useSiteWorkspace";
@@ -34,7 +33,7 @@ export function useSiteActions(
     setScanReport, selectedPaths, setSelectedPaths, captureViewMode, captureFilters,
     openCapturePaths, setOpenCapturePaths, buildReport, setBuildReport, remoteConfigs,
     setPublishReport, workspaceGroups, activeWorkspaceGroupId,
-    setActiveWorkspaceGroupId, setWorkspaceMenuOpen, setMessage, setError,
+    setActiveWorkspaceGroupId, setMessage, setError,
     activeWorkspaceGroupIdRef, runningWorkspaceGroupIdsRef,
     defaultWorkspaceCreatedRef, selectSiteView,
     persistWorkspaceConfig, applyWorkspaceGroups, updateWorkspaceGroup,
@@ -42,7 +41,7 @@ export function useSiteActions(
   const {
     buildConfig, captureList, knownOpenPaths, allCapturedSelected, savedTarget,
     canBuild, canPublish, persistActiveRepo, persistConfig, scanRepo,
-    documentScopeDirty,
+    documentScopeDirty, applyDocumentScope,
   } = workspace;
   const toggleCandidate = (path: string) => {
     setSelectedPaths((current) => {
@@ -246,23 +245,28 @@ export function useSiteActions(
   };
 
   const selectWorkspaceGroup = (id: string) => {
-    if (id !== activeWorkspaceGroupId && documentScopeDirty) {
+    const group = workspaceGroups.find((item) => item.id === id);
+    if (!group || id === activeWorkspaceGroupId) return;
+    if (documentScopeDirty) {
       const confirmed = window.confirm("当前任务的文档范围还有未保存的改动，切换任务会丢弃这些改动。确定要切换吗？");
       if (!confirmed) return;
     }
     setActiveWorkspaceGroupId(id);
     persistWorkspaceConfig(workspaceGroups, id);
-    const group = workspaceGroups.find((item) => item.id === id);
-    const sourcePath = group?.sourceRepoPath.trim();
-    if (sourcePath && sourcePath !== repoPath.trim()) {
+    const sourcePath = group.sourceRepoPath.trim();
+    if (sourcePath && scanReport?.repoPath.trim() === sourcePath) {
+      applyDocumentScope(group.documentScope, scanReport);
+      setBuildReport(null);
+      setPublishReport(null);
+    } else if (sourcePath) {
       setRepoPath(sourcePath);
       setSiteTitle(defaultTitleFromRepo(sourcePath));
       void persistActiveRepo(sourcePath);
-      void scanRepo(sourcePath, group?.documentScope);
+      void scanRepo(sourcePath, group.documentScope);
     }
   };
 
-  const createWorkspaceGroup = (activate = false) => {
+  const createWorkspaceGroup = () => {
     const firstConfiguredRepo = remoteConfigs.find((remote) => remote.repo_path?.trim())?.repo_path?.trim() ?? "";
     const sourcePath = repoPath.trim() && (
       remoteConfigs.some((remote) => remote.repo_path === repoPath)
@@ -283,7 +287,7 @@ export function useSiteActions(
       ? Array.from(selectedPaths)
       : [];
     const nextGroup = makeWorkspaceGroup(sourcePath, target, undefined, initialScope);
-    const nextActiveId = activate || !activeWorkspaceGroupId ? nextGroup.id : activeWorkspaceGroupId;
+    const nextActiveId = activeWorkspaceGroupId ?? nextGroup.id;
     applyWorkspaceGroups([...workspaceGroups, nextGroup], nextActiveId);
     if (nextActiveId === nextGroup.id && cleanSourcePath && cleanSourcePath !== repoPath.trim()) {
       setRepoPath(cleanSourcePath);
@@ -326,38 +330,6 @@ export function useSiteActions(
     }
   };
 
-  const applyWorkspaceGroup = async (group: SiteWorkspaceGroup) => {
-    const sourcePath = group.sourceRepoPath.trim();
-    if (!sourcePath) {
-      setError("请先为发布任务选择源仓库。");
-      return;
-    }
-    if (group.id !== activeWorkspaceGroupId && documentScopeDirty) {
-      const confirmed = window.confirm("当前任务的文档范围还有未保存的改动，切换任务会丢弃这些改动。确定要切换吗？");
-      if (!confirmed) return;
-    }
-    setActiveWorkspaceGroupId(group.id);
-    persistWorkspaceConfig(workspaceGroups, group.id);
-    setRepoPath(sourcePath);
-    setSiteTitle(defaultTitleFromRepo(sourcePath));
-    void persistActiveRepo(sourcePath);
-    void scanRepo(sourcePath, group.documentScope);
-    setMessage(`已应用发布任务: ${group.name || defaultTitleFromRepo(sourcePath)}`);
-    setError(null);
-  };
-
-  const selectWorkspaceFromMenu = (group: SiteWorkspaceGroup) => {
-    setWorkspaceMenuOpen(false);
-    const sourcePath = group.sourceRepoPath.trim();
-    if (!sourcePath) {
-      selectWorkspaceGroup(group.id);
-      selectSiteView("workspace");
-      setError("请先为发布任务选择源仓库。");
-      return;
-    }
-    void applyWorkspaceGroup(group);
-  };
-
   const openIndex = async () => {
     if (!buildReport?.indexHtml) return;
     try {
@@ -381,6 +353,6 @@ export function useSiteActions(
     toggleCandidate, toggleAllSelection, selectDefaults, toggleCapturePathOpen,
     currentCaptureUiState, upsertWorkspaceRunRecord, makeRunRecord, runBuild,
     runPublish, selectWorkspaceGroup, createWorkspaceGroup, deleteWorkspaceGroup,
-    applyWorkspaceGroup, selectWorkspaceFromMenu, openIndex, revealOutput,
+    openIndex, revealOutput,
   };
 }

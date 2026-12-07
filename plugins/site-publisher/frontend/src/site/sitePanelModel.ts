@@ -1,7 +1,6 @@
-import { CheckCircle2, FolderTree, Settings2 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 
-import type { NavItem } from "@/shared/components/IconNav";
+import type { PluginNavigationItem } from "@/shared/pluginNavigation";
 import { isPluginHostRuntime } from "../bridge";
 import {
   defaultTitleFromRepo,
@@ -27,13 +26,12 @@ export interface SiteViewUiState {
 
 export const SITE_VIEW_STATE_NS = "plugin.dev.noteaura.site-publisher.ui";
 export const SITE_VIEW_STATE_KEY = "site.view.active";
-export const SITE_MORE_STATE_KEY = "site.nav.more.open";
 export const SITE_VIEW_STATE_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 
-export const siteNavItems: NavItem[] = [
-  { id: "workspace", name: "任务", icon: Settings2 },
-  { id: "capture", name: "范围", icon: FolderTree },
-  { id: "result", name: "执行", icon: CheckCircle2 },
+export const siteNavItems: PluginNavigationItem[] = [
+  { id: "workspace", name: "任务", icon: "phosphor:clipboard-text" },
+  { id: "capture", name: "范围", icon: "phosphor:archive" },
+  { id: "result", name: "执行", icon: "phosphor:check-circle" },
 ];
 
 export const DEFAULT_CAPTURE_FILTERS: CaptureFilterState = {

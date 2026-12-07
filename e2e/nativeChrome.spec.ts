@@ -16,7 +16,7 @@ test.describe("@titlebar-regression", () => {
           await titlebar.check(`cycle ${cycle + 1}, zoom ${zoom}, ${module}`);
         }
         await page.getByTestId("primary-sidebar").getByRole("button", { name: "Git", exact: true }).click();
-        const repository = page.getByRole("button", { name: /切换 Git 仓库/ });
+        const repository = page.getByRole("button", { name: /切换项目空间/ });
         await repository.click();
         await expect(page.getByRole("menu")).toBeVisible();
         await repository.click();

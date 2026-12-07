@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CloudUpload, Globe2, Images, LoaderCircle, RefreshCw, ScanSearch } from "lucide-react";
+import { AlertTriangle, LoaderCircle, RefreshCw } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 
-import { DomainTrail } from "@/shared/components/DomainTrail";
-import { IconNav } from "@/shared/components/IconNav";
+import { PluginNavigation } from "@/shared/components/PluginNavigation";
 import { ResizeHandle } from "@/shared/components/ResizeHandle";
-import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 
 import { PAGE_SIZE } from "./components/Pagination";
@@ -27,7 +25,6 @@ import {
   attachmentErrorMessage,
   canPreviewAttachment,
   canPreviewImage,
-  repositoryLabel,
 } from "./lib/attachment";
 import {
   getCachedAttachmentPreview,
@@ -44,10 +41,10 @@ import type { AttachmentModule } from "./ui-state";
 import { useAttachmentControls, useAttachmentUiPersistence } from "./useAttachmentUiState";
 
 const modules = [
-  { id: "inventory", name: "扫描盘点", icon: ScanSearch },
-  { id: "domains", name: "域名统计", icon: Globe2 },
-  { id: "gallery", name: "图库配置", icon: Images },
-  { id: "migration", name: "附件迁移", icon: CloudUpload },
+  { id: "inventory", name: "扫描盘点", icon: "phosphor:scan" },
+  { id: "domains", name: "域名统计", icon: "phosphor:globe" },
+  { id: "gallery", name: "图库配置", icon: "phosphor:image-square" },
+  { id: "migration", name: "附件迁移", icon: "phosphor:cloud-arrow-up" },
 ];
 
 const EMPTY_ATTACHMENTS: AttachmentItem[] = [];
@@ -211,17 +208,6 @@ export function App() {
     setDetailWidth(Math.min(value, 480, Math.max(240, available)));
   }, [activeModule, inventoryWidth]);
 
-  const moduleLabel = activeModule === "inventory"
-    ? "扫描盘点"
-    : activeModule === "domains"
-      ? "域名统计"
-      : activeModule === "gallery"
-        ? "图库配置"
-        : "附件迁移";
-  const trailItems = [
-    { id: activeModule, label: moduleLabel },
-  ];
-
   const selectedPreviewKey = selected && report ? previewKey(report.repoPath, selected) : "";
   const selectedPreview = (selectedPreviewKey ? getCachedAttachmentPreview(selectedPreviewKey) : null)
     ?? (detailPreview.key === selectedPreviewKey ? detailPreview.preview : null);
@@ -232,29 +218,8 @@ export function App() {
 
   return (
     <div className="na-module-panel">
-      <div role="toolbar" aria-label="附件工作区" className="na-plugin-toolbar">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <DomainTrail items={trailItems} />
-          <span className="text-muted-foreground/60 na-body shrink-0">/</span>
-          <span className="text-muted-foreground na-body min-w-0 truncate" title={report?.repoPath}>
-            {repositoryLabel(report?.repoPath)}
-          </span>
-        </div>
-        <div className="ml-auto flex shrink-0 items-center gap-2 text-right">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="ml-1 size-7"
-            onClick={() => void scan()}
-            disabled={loading}
-            title="重新扫描"
-          >
-            <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
-          </Button>
-        </div>
-      </div>
-
-      <div className="na-module-body">
+      <div className="na-module-body flex-row">
+        <PluginNavigation label="附件分类" items={modules} activeId={activeModule} onSelect={selectModule} />
         {error && activeModule !== "gallery" ? (
           <div className="flex min-h-0 flex-1 items-center justify-center p-6">
             <div className="flex max-w-sm flex-col items-center text-center">
@@ -269,10 +234,6 @@ export function App() {
           </div>
         ) : (
           <div className="relative flex min-h-0 flex-1 overflow-hidden">
-            <aside className="border-border/50 flex w-10 shrink-0 flex-col items-center border-r py-2">
-              <IconNav items={modules} activeId={activeModule} onSelect={selectModule} size="sm" />
-            </aside>
-
             {activeModule === "inventory" && (
               <>
                 <InventorySidebar
@@ -313,6 +274,7 @@ export function App() {
                   selectedPath={selectedPath}
                   page={inventoryPage}
                   pageCount={inventoryPageCount}
+                  onRescan={() => void scan()}
                   onQueryChange={setQuery}
                   onLinkFilterChange={setLinkFilter}
                   onSortChange={setSortMode}

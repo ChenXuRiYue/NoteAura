@@ -27,8 +27,8 @@ export function FlowList({
   onCreateYaml: () => void;
 }) {
   return (
-    <aside aria-label="Flow 列表" className="flex h-full w-44 shrink-0 flex-col border-r bg-muted/10 md:w-48 xl:w-52">
-      <div className="flex h-10 shrink-0 items-center justify-between gap-1 border-b px-2.5">
+    <aside aria-label="Flow 列表" className="flex h-full w-44 shrink-0 flex-col border-r border-border/30 md:w-48 xl:w-52">
+      <div className="flex h-10 shrink-0 items-center justify-between gap-1 border-b border-border/30 px-2.5">
         <span className="na-body-strong">任务流</span>
         <div className="flex shrink-0 items-center">
           <Button type="button" variant="ghost" size="icon" className="size-7" title="新建 Flow" aria-label="新建 Flow" onClick={onCreate}>

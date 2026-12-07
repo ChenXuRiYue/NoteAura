@@ -65,13 +65,13 @@ export const test = base.extend<{ titlebar: TitlebarHarness }>({
     const config = JSON.parse(await readFile(new URL("../../src-tauri/tauri.conf.json", import.meta.url), "utf8"));
     const windowConfig = config.app.windows[0];
     expect(windowConfig.titleBarStyle).toBe("Overlay");
-    expect(windowConfig.trafficLightPosition).toEqual({ x: 8, y: 18 });
+    expect(windowConfig.trafficLightPosition).toEqual({ x: 8, y: 22 });
     // Independent of --na-page-zoom: native buttons must not follow an erroneous
     // app measurement. Their fixed logical geometry matches the macOS config.
     await page.evaluate(() => {
       const controls = document.createElement("div");
       controls.dataset.testNativeControls = "";
-      controls.style.cssText = "position:fixed;left:8px;top:9px;display:flex;gap:6px;z-index:2147483647;transform-origin:top left";
+      controls.style.cssText = "position:fixed;left:8px;top:11px;display:flex;gap:6px;z-index:2147483647;transform-origin:top left";
       for (const color of ["#ff5f57", "#febc2e", "#28c840"]) {
         const button = document.createElement("span");
         button.style.cssText = `width:14px;height:14px;border-radius:50%;background:${color}`;
@@ -83,7 +83,7 @@ export const test = base.extend<{ titlebar: TitlebarHarness }>({
       await page.locator("[data-test-native-controls]").evaluate((element, factor) => {
         const style = (element as HTMLElement).style;
         style.left = `${8 / factor}px`;
-        style.top = `${9 / factor}px`;
+        style.top = `${11 / factor}px`;
         style.transform = `scale(${1 / factor})`;
       }, zoom);
     };
@@ -154,9 +154,10 @@ export const test = base.extend<{ titlebar: TitlebarHarness }>({
         close(sample.brand.height, 28);
         close(sample.icon.width, 16);
         close(sample.fontSize, 12);
-        close(sample.brand.y + sample.brand.height / 2, 16);
+        const headerCenter = sample.header.y + sample.header.height / 2;
+        close(sample.brand.y + sample.brand.height / 2, headerCenter);
         // Browser subpixel rounding may differ by <0.5 logical px at 80%.
-        for (const [key, value] of Object.entries({ x: 8, y: 9, width: 54, height: 14 })) {
+        for (const [key, value] of Object.entries({ x: 8, y: 11, width: 54, height: 14 })) {
           expect(sample.controls[key as keyof typeof sample.controls], label).toBeCloseTo(value, 0);
         }
         // Both limits matter: no overlap, and no new oversized leading gap.
@@ -166,12 +167,21 @@ export const test = base.extend<{ titlebar: TitlebarHarness }>({
         } else {
           close(sample.brand.x, 6);
         }
-        close(sample.content.x - sample.brand.x - sample.brand.width, 6);
+        close(sample.workspace.x + sample.workspace.width / 2, state.width / 2);
+        close(sample.workspace.y + sample.workspace.height / 2, headerCenter);
+        close(sample.primaryButton.width, sample.workspace.height);
+        if (sample.secondary && sample.secondaryButton) {
+          close(sample.secondary.x, sample.body.x + 1);
+          close(sample.secondary.width, sample.header.height);
+          close(sample.secondaryButton.y, sample.primaryButton.y);
+          close(sample.secondaryButton.height, sample.primaryButton.height);
+        }
+        expect(sample.workspace.x, label).toBeGreaterThan(sample.brand.x + sample.brand.width);
         expect(sample.scrolls, label).toBe(false);
         expect(sample.hitBrand, label).toBe(true);
         const header = page.locator(".na-workbench-header");
         await expect(header).toHaveCount(1);
-        await header.getByRole("button", { name: "Note Aura 项目仓库" }).click();
+        await header.getByRole("button", { name: "Note Aura GitHub 项目仓库" }).click();
         await expect(page.getByTestId("primary-sidebar").getByRole("button", { name: "设置", exact: true })).toBeInViewport();
         expect(errors, label).toEqual([]);
       },
@@ -215,13 +225,17 @@ async function measure(page: Page, zoom: number) {
     };
     const header = required(".na-workbench-header");
     const brand = required(".na-workbench-header .na-app-brand");
+    const secondary = document.querySelector(".na-secondary-sidebar");
     const bounds = brand.getBoundingClientRect();
     return {
       header: rect(header), brand: rect(brand), icon: rect(required(".na-workbench-header .na-app-brand svg")),
       body: rect(required(".na-workbench-body")), sidebar: rect(required(".na-app-sidebar")),
+      primaryButton: rect(required('.na-app-sidebar nav button[aria-label="Git"]')),
+      secondary: secondary && rect(secondary),
+      secondaryButton: secondary && rect(required(".na-secondary-sidebar nav button")),
       controls: rect(required("[data-test-native-controls]")),
-      content: rect(required("[data-workbench-header-content]")),
-      fontSize: parseFloat(getComputedStyle(required('.na-workbench-header [aria-current="page"]')).fontSize)
+      workspace: rect(required(".na-app-workspace button")),
+      fontSize: parseFloat(getComputedStyle(required(".na-app-workspace .na-body-strong")).fontSize)
         * parseFloat(getComputedStyle(header).zoom) * zoom,
       hitBrand: brand.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)),
       scrolls: header.scrollWidth > header.clientWidth || document.documentElement.scrollWidth > innerWidth,

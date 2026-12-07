@@ -193,7 +193,7 @@ test("keeps the editable Flow canvas and inspector within stable page bounds", a
 test("configures primary sidebar visibility from settings", async ({ page, tauri }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "设置" }).click();
-  await expect(page.getByRole("navigation", { name: "当前位置" })).toContainText("设置");
+  await expect(page.getByRole("button", { name: "切换项目空间：notes" })).toBeVisible();
   const settingsNavigation = page.getByRole("navigation", { name: "设置分类" });
   await expect(settingsNavigation.getByRole("button", { name: "侧边栏" })).toBeVisible();
   await expect(settingsNavigation.locator("svg")).toHaveCount(0);

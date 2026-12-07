@@ -3,8 +3,11 @@ import { AlertTriangle, LoaderCircle, RefreshCw } from "lucide-react";
 
 import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/lib/utils";
+import { SecondaryNavigation } from "@/shared/components/SecondaryNavigation";
+import type { PluginNavigationState } from "@/shared/pluginNavigation";
 
 import { attachExtensionBridge, notifyExtensionReady } from "./bridge";
+import { resolveExtensionIcon } from "./icons";
 import type { ExtensionModalBackdrop, ExtensionViewContribution } from "./types";
 
 const EXTENSION_STARTUP_TIMEOUT_MS = 5_000;
@@ -27,6 +30,8 @@ export function ExtensionFrame({
   const [frameKey, setFrameKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [navigation, setNavigation] = useState<PluginNavigationState | null>(null);
+  const [modalBackdrop, setModalBackdrop] = useState<ExtensionModalBackdrop | null>(null);
   const sessionKey = `${contribution.pluginId}:${contribution.generation}:${contribution.viewId}:${contribution.entryUrl}`;
 
   const clearStartupTimer = useCallback(() => {
@@ -45,7 +50,11 @@ export function ExtensionFrame({
         setLoading(false);
         setError(null);
       },
-      onModalBackdropChange,
+      onNavigationChange: setNavigation,
+      onModalBackdropChange: (backdrop) => {
+        setModalBackdrop(backdrop);
+        onModalBackdropChange?.(backdrop);
+      },
     });
     bridgeRef.current = bridge;
     return () => {
@@ -99,6 +108,26 @@ export function ExtensionFrame({
 
   return (
     <section className={cn("relative h-full min-h-0 overflow-hidden bg-background", className)}>
+      {!loading && !error && navigation && (
+        <SecondaryNavigation
+          label={`${contribution.title} 分类`}
+          items={navigation.items.map((item) => ({ ...item, icon: resolveExtensionIcon(item.icon) }))}
+          activeId={navigation.activeId}
+          onSelect={(id) => bridgeRef.current?.selectNavigation(id)}
+          blocked={modalBackdrop !== null}
+        >
+          {modalBackdrop && (
+            <div
+              aria-hidden="true"
+              data-plugin-modal-backdrop={modalBackdrop}
+              className={cn(
+                "absolute inset-0 z-[100]",
+                modalBackdrop === "immersive" ? "bg-black/60" : "bg-black/55",
+              )}
+            />
+          )}
+        </SecondaryNavigation>
+      )}
       <iframe
         key={`${sessionKey}:${frameKey}`}
         ref={frameRef}

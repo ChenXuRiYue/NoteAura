@@ -47,26 +47,26 @@ describe("application shell primary sidebar", () => {
 
     expect(sidebar.getByRole("button", { name: "附件" })).toBeVisible();
     expect(sidebar.queryByRole("button", { name: /^(展开|收起)$/ })).not.toBeInTheDocument();
-    fireEvent.click(sidebar.getByRole("button", { name: "Note Aura 项目仓库" }));
+    fireEvent.click(sidebar.getByRole("button", { name: "Note Aura GitHub 项目仓库" }));
     expect(openUrl).toHaveBeenCalledWith("https://github.com/ChenXuRiYue/NoteAura");
   });
 
-  it("dims and disables the primary sidebar until the plugin preview closes", () => {
+  it("keeps the workspace switcher available while the plugin preview dims the sidebar", () => {
     render(<App />);
     const sidebar = screen.getByTestId("primary-sidebar");
 
     fireEvent.click(screen.getByRole("button", { name: "打开图片预览" }));
-    const header = screen.getByTestId("workbench-content").querySelector("header");
-    expect(header).toHaveAttribute("inert");
-    expect(header).toHaveAttribute("aria-hidden", "true");
+    const workspace = screen.getByRole("button", { name: /切换项目空间/ });
+    fireEvent.click(workspace);
+    expect(screen.getByRole("menu", { name: "项目空间" })).toBeVisible();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     expect(sidebar).toHaveAttribute("inert");
     expect(sidebar).toHaveAttribute("aria-hidden", "true");
     const backdrop = sidebar.querySelector('[data-plugin-modal-backdrop="immersive"]');
     expect(backdrop).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "关闭图片预览" }));
-    expect(header).not.toHaveAttribute("inert");
-    expect(header).not.toHaveAttribute("aria-hidden");
+    expect(workspace).toBeVisible();
     expect(sidebar).not.toHaveAttribute("inert");
     expect(sidebar).not.toHaveAttribute("aria-hidden");
     expect(sidebar.querySelector("[data-plugin-modal-backdrop]")).toBeNull();
