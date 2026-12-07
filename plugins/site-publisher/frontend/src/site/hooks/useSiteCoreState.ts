@@ -42,7 +42,6 @@ export function useSiteCoreState() {
   const [publishReport, setPublishReport] = useState<SitePublishReport | null>(null);
   const [workspaceGroups, setWorkspaceGroups] = useState<SiteWorkspaceGroup[]>([]);
   const [activeWorkspaceGroupId, setActiveWorkspaceGroupId] = useState<string | null>(null);
-  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const activeWorkspaceGroupIdRef = useRef<string | null>(null);
@@ -51,7 +50,6 @@ export function useSiteCoreState() {
   const defaultWorkspaceCreatedRef = useRef(false);
   const workspaceRestoredRef = useRef(false);
   const restoredWorkspaceGroupCountRef = useRef(0);
-  const workspaceMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     activeWorkspaceGroupIdRef.current = activeWorkspaceGroupId;
@@ -144,10 +142,10 @@ export function useSiteCoreState() {
     openCapturePaths, setOpenCapturePaths, buildReport, setBuildReport,
     remoteConfigs, setRemoteConfigs, publishReport, setPublishReport,
     workspaceGroups, setWorkspaceGroups, activeWorkspaceGroupId, setActiveWorkspaceGroupId,
-    workspaceMenuOpen, setWorkspaceMenuOpen, message, setMessage, error, setError,
+    message, setMessage, error, setError,
     activeWorkspaceGroupIdRef, runningWorkspaceGroupIdsRef, hydratedRepoRef,
     defaultWorkspaceCreatedRef, workspaceRestoredRef, restoredWorkspaceGroupCountRef,
-    workspaceMenuRef, loadRemoteConfigs, selectSiteView, persistWorkspaceConfig,
+    loadRemoteConfigs, selectSiteView, persistWorkspaceConfig,
     applyWorkspaceGroups, updateWorkspaceGroup,
   };
 }

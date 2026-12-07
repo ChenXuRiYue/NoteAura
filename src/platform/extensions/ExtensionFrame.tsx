@@ -3,8 +3,11 @@ import { AlertTriangle, LoaderCircle, RefreshCw } from "lucide-react";
 
 import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/lib/utils";
+import { SecondaryNavigation } from "@/shared/components/SecondaryNavigation";
+import type { PluginNavigationState } from "@/shared/pluginNavigation";
 
 import { attachExtensionBridge, notifyExtensionReady } from "./bridge";
+import { resolveExtensionIcon } from "./icons";
 import type { ExtensionModalBackdrop, ExtensionViewContribution } from "./types";
 
 const EXTENSION_STARTUP_TIMEOUT_MS = 5_000;
@@ -27,6 +30,8 @@ export function ExtensionFrame({
   const [frameKey, setFrameKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [navigation, setNavigation] = useState<PluginNavigationState | null>(null);
+  const [modalBackdrop, setModalBackdrop] = useState<ExtensionModalBackdrop | null>(null);
   const sessionKey = `${contribution.pluginId}:${contribution.generation}:${contribution.viewId}:${contribution.entryUrl}`;
 
   const clearStartupTimer = useCallback(() => {
@@ -45,7 +50,11 @@ export function ExtensionFrame({
         setLoading(false);
         setError(null);
       },
-      onModalBackdropChange,
+      onNavigationChange: setNavigation,
+      onModalBackdropChange: (backdrop) => {
+        setModalBackdrop(backdrop);
+        onModalBackdropChange?.(backdrop);
+      },
     });
     bridgeRef.current = bridge;
     return () => {
@@ -70,7 +79,7 @@ export function ExtensionFrame({
       bridgeRef.current?.dispose();
       bridgeRef.current = null;
       setLoading(false);
-        setError("插件页面发生了不允许的导航");
+      setError("插件页面发生了不允许的导航");
       return;
     }
     const frame = frameRef.current;
@@ -99,6 +108,26 @@ export function ExtensionFrame({
 
   return (
     <section className={cn("relative h-full min-h-0 overflow-hidden bg-background", className)}>
+      {!loading && !error && navigation && (
+        <SecondaryNavigation
+          label={`${contribution.title} 分类`}
+          items={navigation.items.map((item) => ({ ...item, icon: resolveExtensionIcon(item.icon) }))}
+          activeId={navigation.activeId}
+          onSelect={(id) => bridgeRef.current?.selectNavigation(id)}
+          blocked={modalBackdrop !== null}
+        >
+          {modalBackdrop && (
+            <div
+              aria-hidden="true"
+              data-plugin-modal-backdrop={modalBackdrop}
+              className={cn(
+                "absolute inset-0 z-[100]",
+                modalBackdrop === "immersive" ? "bg-black/60" : "bg-black/55",
+              )}
+            />
+          )}
+        </SecondaryNavigation>
+      )}
       <iframe
         key={`${sessionKey}:${frameKey}`}
         ref={frameRef}
@@ -111,26 +140,24 @@ export function ExtensionFrame({
         onError={loadFailed}
       />
 
-      {loading && !error && (
-        <div className="absolute inset-0 flex items-center justify-center bg-background">
-          <div className="text-muted-foreground flex items-center gap-2 text-sm">
-            <LoaderCircle className="size-4 animate-spin" />
-            <span>正在加载 {contribution.title}</span>
-          </div>
-        </div>
-      )}
-
-      {error && (
+      {(loading || error) && (
         <div className="absolute inset-0 flex items-center justify-center bg-background p-6">
-          <div className="flex max-w-sm flex-col items-center text-center">
-            <AlertTriangle className="text-destructive mb-3 size-6" />
-            <h2 className="na-title-panel">插件暂时无法运行</h2>
-            <p className="text-muted-foreground na-body mt-2 break-words">{error}</p>
-            <Button className="mt-4" variant="outline" size="sm" onClick={retry}>
-              <RefreshCw />
-              重新加载
-            </Button>
-          </div>
+          {error ? (
+            <div role="alert" className="flex max-w-sm flex-col items-center text-center">
+              <AlertTriangle className="text-destructive mb-3 size-6" />
+              <h2 className="na-title-panel">插件暂时无法运行</h2>
+              <p className="text-muted-foreground na-body mt-2 break-words">{error}</p>
+              <Button className="mt-4" variant="outline" size="sm" onClick={retry}>
+                <RefreshCw />
+                重新加载
+              </Button>
+            </div>
+          ) : (
+            <div role="status" className="text-muted-foreground flex items-center gap-2 na-body">
+              <LoaderCircle className="size-4 animate-spin" />
+              <span>正在加载 {contribution.title}</span>
+            </div>
+          )}
         </div>
       )}
     </section>

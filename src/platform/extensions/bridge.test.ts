@@ -88,6 +88,68 @@ describe("extension MessageChannel bridge", () => {
     bridge.dispose();
   });
 
+  it("only exposes valid navigation and forwards selections for the active view", async () => {
+    const onReady = vi.fn();
+    const onNavigationChange = vi.fn();
+    const onModalBackdropChange = vi.fn();
+    const bridge = attachExtensionBridge(contribution, { onReady, onNavigationChange, onModalBackdropChange });
+    const { pluginPort, sessionId } = bridge;
+    const items = [
+      { id: "tasks", name: "Tasks", icon: "phosphor:clipboard-text" },
+      { id: "scope", name: "Scope", icon: "phosphor:archive" },
+    ];
+    const activeId = "tasks";
+    const envelope = { apiVersion: EXTENSION_API_VERSION, sessionId };
+    const state = { ...envelope, type: "noteaura:navigation-state", items, activeId };
+
+    try {
+      for (const invalid of [
+        { sessionId: "old-session" },
+        { apiVersion: EXTENSION_API_VERSION + 1 },
+        { items: null },
+        { items: Array(33).fill(items[0]) },
+        { items: [null] },
+        { items: [{ ...items[0], id: "" }] },
+        { items: [{ ...items[0], name: " " }] },
+        { items: [{ ...items[0], icon: 42 }] },
+        { items: [items[0], items[0]] },
+        { items: [] },
+        { activeId: "missing" },
+      ]) {
+        pluginPort.postMessage({ ...state, ...invalid });
+      }
+      pluginPort.postMessage(state);
+      await vi.waitFor(() => expect(onNavigationChange).toHaveBeenCalledWith({ items, activeId }));
+      expect(onNavigationChange).toHaveBeenCalledOnce();
+
+      const received = nextMessage(pluginPort);
+      bridge.selectNavigation("tasks");
+      pluginPort.postMessage({ ...envelope, type: "noteaura:plugin-ready" });
+      await vi.waitFor(() => expect(onReady).toHaveBeenCalledOnce());
+      bridge.selectNavigation("missing");
+
+      const modal = { ...envelope, type: "noteaura:modal-state", backdrop: "standard" };
+      pluginPort.postMessage({ ...modal, open: true });
+      await vi.waitFor(() => expect(onModalBackdropChange).toHaveBeenLastCalledWith("standard"));
+      bridge.selectNavigation("tasks");
+      pluginPort.postMessage({ ...modal, open: false });
+      await vi.waitFor(() => expect(onModalBackdropChange).toHaveBeenLastCalledWith(null));
+      bridge.selectNavigation("scope");
+      await expect(received).resolves.toEqual({
+        ...envelope, type: "noteaura:navigation-select", id: "scope",
+      });
+
+      pluginPort.postMessage({ ...state, items: [], activeId: "" });
+      await vi.waitFor(() => expect(onNavigationChange).toHaveBeenLastCalledWith(null));
+      pluginPort.postMessage(state);
+      await vi.waitFor(() => expect(onNavigationChange).toHaveBeenLastCalledWith({ items, activeId }));
+    } finally {
+      bridge.dispose();
+    }
+    expect(onNavigationChange).toHaveBeenLastCalledWith(null);
+    bridge.selectNavigation("scope");
+  });
+
   it("forwards modal backdrop state only for the active bridge session", async () => {
     const onModalBackdropChange = vi.fn();
     const bridge = attachExtensionBridge(contribution, { onModalBackdropChange });
@@ -233,6 +295,7 @@ describe("extension host handshake", () => {
       generation: contribution.generation,
       viewId: contribution.viewId,
       theme: "dark",
+      navigation: true,
     });
     expect(targetOrigin).toBe("*");
     expect(transferred).toHaveLength(1);

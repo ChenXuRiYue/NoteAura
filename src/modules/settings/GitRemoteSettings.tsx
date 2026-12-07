@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useMemo } from "react";
 import { ChevronDown, FolderOpen, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
 
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { cn } from "@/shared/lib/utils";
-import type { RepoOverview } from "@/modules/git/types";
+import { useWorkspaceRepository } from "@/app/WorkspaceRepository";
 import {
   credentialLabel,
   remoteKey,
@@ -17,11 +16,6 @@ import {
   usageLabels,
   verifyLabel,
 } from "@/modules/git/hooks/useRemoteView";
-
-interface WorkspaceInfo {
-  active_repo: string | null;
-  recent_repos: string[];
-}
 
 const compactButtonClass = "h-8 gap-1.5 px-2.5 text-xs [&_svg]:size-3.5";
 
@@ -57,47 +51,7 @@ function groupRemotesByRepository(remotes: RemoteInfo[]): RepositoryRemoteGroup[
 }
 
 export function GitRemoteSettings() {
-  const [overview, setOverview] = useState<RepoOverview | null>(null);
-  const [recentRepos, setRecentRepos] = useState<string[]>([]);
-  const [sessionGeneration, setSessionGeneration] = useState(0);
-
-  const openRepository = useCallback(async (path: string) => {
-    const nextOverview = await invoke<RepoOverview>("open_repo", { path });
-    setOverview(nextOverview);
-    setRecentRepos((current) => Array.from(new Set([nextOverview.path, ...current])).slice(0, 10));
-    setSessionGeneration((generation) => generation + 1);
-  }, []);
-
-  const refreshRepository = useCallback(async () => {
-    try {
-      const nextOverview = await invoke<RepoOverview>("get_overview");
-      setOverview(nextOverview);
-    } catch {
-      setOverview(null);
-    } finally {
-      setSessionGeneration((generation) => generation + 1);
-    }
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    void invoke<WorkspaceInfo>("get_workspace_info").then(async (workspace) => {
-      if (cancelled) return;
-      setRecentRepos(workspace.recent_repos ?? []);
-      if (!workspace.active_repo) {
-        setSessionGeneration((generation) => generation + 1);
-        return;
-      }
-      const nextOverview = await invoke<RepoOverview>("open_repo", { path: workspace.active_repo });
-      if (cancelled) return;
-      setOverview(nextOverview);
-      setRecentRepos((current) => Array.from(new Set([nextOverview.path, ...current])).slice(0, 10));
-      setSessionGeneration((generation) => generation + 1);
-    }).catch(() => {
-      if (!cancelled) setSessionGeneration((generation) => generation + 1);
-    });
-    return () => { cancelled = true; };
-  }, []);
+  const { overview, recentRepos, sessionGeneration, openRepository, refreshRepository } = useWorkspaceRepository();
 
   const {
     remotes,

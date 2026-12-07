@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CloudUpload, Globe2, Images, LoaderCircle, RefreshCw, ScanSearch } from "lucide-react";
+import { AlertTriangle, LoaderCircle, RefreshCw } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 
-import { DomainTrail } from "@/shared/components/DomainTrail";
-import { IconNav } from "@/shared/components/IconNav";
+import { PluginNavigation } from "@/shared/components/PluginNavigation";
 import { ResizeHandle } from "@/shared/components/ResizeHandle";
-import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 
 import { PAGE_SIZE } from "./components/Pagination";
@@ -27,7 +25,6 @@ import {
   attachmentErrorMessage,
   canPreviewAttachment,
   canPreviewImage,
-  repositoryLabel,
 } from "./lib/attachment";
 import {
   getCachedAttachmentPreview,
@@ -44,10 +41,10 @@ import type { AttachmentModule } from "./ui-state";
 import { useAttachmentControls, useAttachmentUiPersistence } from "./useAttachmentUiState";
 
 const modules = [
-  { id: "inventory", name: "扫描盘点", icon: ScanSearch },
-  { id: "domains", name: "域名统计", icon: Globe2 },
-  { id: "gallery", name: "图库配置", icon: Images },
-  { id: "migration", name: "附件迁移", icon: CloudUpload },
+  { id: "inventory", name: "扫描盘点", icon: "phosphor:scan" },
+  { id: "domains", name: "域名统计", icon: "phosphor:globe" },
+  { id: "gallery", name: "图库配置", icon: "phosphor:image-square" },
+  { id: "migration", name: "附件迁移", icon: "phosphor:cloud-arrow-up" },
 ];
 
 const EMPTY_ATTACHMENTS: AttachmentItem[] = [];
@@ -211,24 +208,6 @@ export function App() {
     setDetailWidth(Math.min(value, 480, Math.max(240, available)));
   }, [activeModule, inventoryWidth]);
 
-  const moduleLabel = activeModule === "inventory"
-    ? "扫描盘点"
-    : activeModule === "domains"
-      ? "域名统计"
-      : activeModule === "gallery"
-        ? "图库配置"
-        : "附件迁移";
-  const domainResourceCount = domainStats.reduce((sum, item) => sum + item.total, 0);
-  const headerStats = activeModule === "inventory"
-    ? [`附件:${attachments.length}`, `笔记:${report?.notesScanned ?? 0}`]
-    : activeModule === "domains"
-      ? [`域名:${domainStats.length}`, `资源:${domainResourceCount}`]
-      : [];
-  const trailItems = [
-    { id: "attachments", label: "附件" },
-    { id: activeModule, label: moduleLabel },
-  ];
-
   const selectedPreviewKey = selected && report ? previewKey(report.repoPath, selected) : "";
   const selectedPreview = (selectedPreviewKey ? getCachedAttachmentPreview(selectedPreviewKey) : null)
     ?? (detailPreview.key === selectedPreviewKey ? detailPreview.preview : null);
@@ -238,182 +217,152 @@ export function App() {
     && !selectedPreviewError;
 
   return (
-    <div className="bg-background text-foreground flex h-full min-h-0 flex-col overflow-hidden">
-      <header className="border-border flex shrink-0 items-center gap-4 border-b px-5 py-2">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <DomainTrail items={trailItems} />
-          <span className="text-muted-foreground/60 na-body shrink-0">/</span>
-          <span className="text-muted-foreground na-body min-w-0 truncate" title={report?.repoPath}>
-            {repositoryLabel(report?.repoPath)}
-          </span>
-        </div>
-        <div className="ml-auto flex shrink-0 items-center gap-2 text-right">
-          <div className="hidden items-center gap-2 md:flex">
-            {headerStats.map((stat, index) => (
-              <div key={stat} className="flex items-center gap-2">
-                {index > 0 && <span className="text-muted-foreground/40 na-caption">/</span>}
-                <span className="text-foreground na-caption font-medium">{stat}</span>
-              </div>
-            ))}
+    <div className="na-module-panel">
+      <div className="na-module-body flex-row">
+        <PluginNavigation label="附件分类" items={modules} activeId={activeModule} onSelect={selectModule} />
+        {error && activeModule !== "gallery" ? (
+          <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+            <div className="flex max-w-sm flex-col items-center text-center">
+              <AlertTriangle className="text-destructive mb-3 size-6" />
+              <h2 className="na-title-panel">无法读取附件</h2>
+              <p className="text-muted-foreground na-body mt-2 break-words">{error}</p>
+              <Button className="mt-4" variant="outline" size="sm" onClick={() => void scan()}>
+                <RefreshCw />
+                重试
+              </Button>
+            </div>
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="ml-1 size-7"
-            onClick={() => void scan()}
-            disabled={loading}
-            title="重新扫描"
-          >
-            <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
-          </Button>
-        </div>
-      </header>
-
-      {error && activeModule !== "gallery" ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-          <div className="flex max-w-sm flex-col items-center text-center">
-            <AlertTriangle className="text-destructive mb-3 size-6" />
-            <h2 className="na-title-panel">无法读取附件</h2>
-            <p className="text-muted-foreground na-body mt-2 break-words">{error}</p>
-            <Button className="mt-4" variant="outline" size="sm" onClick={() => void scan()}>
-              <RefreshCw />
-              重试
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="relative flex min-h-0 flex-1 overflow-hidden">
-          <aside className="border-border/50 flex w-10 shrink-0 flex-col items-center border-r py-2">
-            <IconNav items={modules} activeId={activeModule} onSelect={selectModule} size="sm" />
-          </aside>
-
-          {activeModule === "inventory" && (
-            <>
-              <InventorySidebar
-                report={report}
-                filter={filter}
-                counts={counts}
-                width={inventoryWidth}
-                onFilterChange={(next) => {
-                  setFilter(next);
-                  if (next !== "link") setLinkFilter("all");
-                }}
-              />
-              <ResizeHandle
-                direction="horizontal"
-                size={inventoryWidth}
-                onResize={resizeInventory}
-                minSize={160}
-                snapTo={208}
-                ariaLabel="调整类型栏宽度"
-                className="max-[900px]:hidden"
-              />
-            </>
-          )}
-
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            {activeModule === "inventory" ? (
-              <InventoryPanel
-                report={report}
-                loading={loading}
-                filter={filter}
-                linkFilter={linkFilter}
-                linkCounts={linkCounts}
-                query={query}
-                sort={sortMode}
-                view={viewMode}
-                items={pagedAttachments}
-                totalItems={visibleAttachments.length}
-                selectedPath={selectedPath}
-                page={inventoryPage}
-                pageCount={inventoryPageCount}
-                onQueryChange={setQuery}
-                onLinkFilterChange={setLinkFilter}
-                onSortChange={setSortMode}
-                onViewChange={setViewMode}
-                onSelect={setInventorySelectedPath}
-                onPageChange={setInventoryPage}
-              />
-            ) : (
-              <div className="na-thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 [scrollbar-gutter:stable]">
-                {activeModule === "gallery" ? (
-                  <GitHubImagePanel />
-                ) : activeModule === "migration" ? (
-                  <AttachmentMigrationPanel
-                    report={report}
-                    workspace={migrationWorkspace}
-                    selectedTaskId={migrationSelectedTaskId}
-                    onSelectedTaskIdChange={setMigrationSelectedTaskId}
-                    selectedPaths={migrationSelectedPaths}
-                    onSelectedPathsChange={setMigrationSelectedPaths}
-                    query={migrationQuery}
-                    onQueryChange={setMigrationQuery}
-                    expandedFiles={migrationExpandedFiles}
-                    onExpandedFilesChange={setMigrationExpandedFiles}
-                    onOpenSettings={() => selectModule("gallery")}
-                  />
-                ) : loading && !report ? (
-                  <div className="text-muted-foreground flex h-full items-center justify-center gap-2">
-                    <LoaderCircle className="size-4 animate-spin" />
-                    <span className="na-body">正在扫描附件</span>
-                  </div>
-                ) : (
-                  <DomainPanel
-                    domains={visibleDomains}
-                    allDomains={domainStats}
-                    query={domainQuery}
-                    onQueryChange={setDomainQuery}
-                    sort={domainSort}
-                    onSortChange={setDomainSort}
-                    domainPage={domainPage}
-                    onDomainPageChange={setDomainPage}
-                    resourcePage={domainResourcePage}
-                    onResourcePageChange={setDomainResourcePage}
-                    resourceKind={domainResourceKind}
-                    onResourceKindChange={setDomainResourceKind}
-                    selectedDomain={activeDomainStats}
-                    selectedPath={selectedPath}
-                    onSelectDomain={(domain) => {
-                      setSelectedDomain(domain);
-                      setDomainSelectedPath(null);
-                    }}
-                    onClearDomain={() => {
-                      setSelectedDomain(null);
-                      setDomainSelectedPath(null);
-                    }}
-                    onSelectAttachment={setDomainSelectedPath}
-                  />
-                )}
-              </div>
+        ) : (
+          <div className="relative flex min-h-0 flex-1 overflow-hidden">
+            {activeModule === "inventory" && (
+              <>
+                <InventorySidebar
+                  report={report}
+                  filter={filter}
+                  counts={counts}
+                  width={inventoryWidth}
+                  onFilterChange={(next) => {
+                    setFilter(next);
+                    if (next !== "link") setLinkFilter("all");
+                  }}
+                />
+                <ResizeHandle
+                  direction="horizontal"
+                  size={inventoryWidth}
+                  onResize={resizeInventory}
+                  minSize={160}
+                  snapTo={208}
+                  ariaLabel="调整类型栏宽度"
+                  className="max-[900px]:hidden"
+                />
+              </>
             )}
-          </main>
 
-          {selected && report && (
-            <AttachmentDetailPanel
-              item={selected}
-              repoPath={report.repoPath}
-              preview={selectedPreview}
-              previewLoading={selectedPreviewLoading}
-              previewError={selectedPreviewError}
-              width={detailWidth}
-              onResize={resizeDetail}
-              onClose={() => {
-                if (activeModule === "inventory") setInventorySelectedPath(null);
-                if (activeModule === "domains") setDomainSelectedPath(null);
-              }}
-              onExpand={() => setPreviewOpen(true)}
-            />
-          )}
-        </div>
-      )}
+            <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+              {activeModule === "inventory" ? (
+                <InventoryPanel
+                  report={report}
+                  loading={loading}
+                  filter={filter}
+                  linkFilter={linkFilter}
+                  linkCounts={linkCounts}
+                  query={query}
+                  sort={sortMode}
+                  view={viewMode}
+                  items={pagedAttachments}
+                  totalItems={visibleAttachments.length}
+                  selectedPath={selectedPath}
+                  page={inventoryPage}
+                  pageCount={inventoryPageCount}
+                  onRescan={() => void scan()}
+                  onQueryChange={setQuery}
+                  onLinkFilterChange={setLinkFilter}
+                  onSortChange={setSortMode}
+                  onViewChange={setViewMode}
+                  onSelect={setInventorySelectedPath}
+                  onPageChange={setInventoryPage}
+                />
+              ) : (
+                <div className="na-thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 [scrollbar-gutter:stable]">
+                  {activeModule === "gallery" ? (
+                    <GitHubImagePanel />
+                  ) : activeModule === "migration" ? (
+                    <AttachmentMigrationPanel
+                      report={report}
+                      workspace={migrationWorkspace}
+                      selectedTaskId={migrationSelectedTaskId}
+                      onSelectedTaskIdChange={setMigrationSelectedTaskId}
+                      selectedPaths={migrationSelectedPaths}
+                      onSelectedPathsChange={setMigrationSelectedPaths}
+                      query={migrationQuery}
+                      onQueryChange={setMigrationQuery}
+                      expandedFiles={migrationExpandedFiles}
+                      onExpandedFilesChange={setMigrationExpandedFiles}
+                      onOpenSettings={() => selectModule("gallery")}
+                    />
+                  ) : loading && !report ? (
+                    <div className="text-muted-foreground flex h-full items-center justify-center gap-2">
+                      <LoaderCircle className="size-4 animate-spin" />
+                      <span className="na-body">正在扫描附件</span>
+                    </div>
+                  ) : (
+                    <DomainPanel
+                      domains={visibleDomains}
+                      allDomains={domainStats}
+                      query={domainQuery}
+                      onQueryChange={setDomainQuery}
+                      sort={domainSort}
+                      onSortChange={setDomainSort}
+                      domainPage={domainPage}
+                      onDomainPageChange={setDomainPage}
+                      resourcePage={domainResourcePage}
+                      onResourcePageChange={setDomainResourcePage}
+                      resourceKind={domainResourceKind}
+                      onResourceKindChange={setDomainResourceKind}
+                      selectedDomain={activeDomainStats}
+                      selectedPath={selectedPath}
+                      onSelectDomain={(domain) => {
+                        setSelectedDomain(domain);
+                        setDomainSelectedPath(null);
+                      }}
+                      onClearDomain={() => {
+                        setSelectedDomain(null);
+                        setDomainSelectedPath(null);
+                      }}
+                      onSelectAttachment={setDomainSelectedPath}
+                    />
+                  )}
+                </div>
+              )}
+            </main>
 
-      {previewOpen && selected && selectedPreview && canPreviewImage(selected, selectedPreview.mimeType) && (
-        <ImagePreviewDialog
-          item={selected}
-          preview={selectedPreview}
-          onClose={() => setPreviewOpen(false)}
-        />
-      )}
+            {selected && report && (
+              <AttachmentDetailPanel
+                item={selected}
+                repoPath={report.repoPath}
+                preview={selectedPreview}
+                previewLoading={selectedPreviewLoading}
+                previewError={selectedPreviewError}
+                width={detailWidth}
+                onResize={resizeDetail}
+                onClose={() => {
+                  if (activeModule === "inventory") setInventorySelectedPath(null);
+                  if (activeModule === "domains") setDomainSelectedPath(null);
+                }}
+                onExpand={() => setPreviewOpen(true)}
+              />
+            )}
+          </div>
+        )}
+
+        {previewOpen && selected && selectedPreview && canPreviewImage(selected, selectedPreview.mimeType) && (
+          <ImagePreviewDialog
+            item={selected}
+            preview={selectedPreview}
+            onClose={() => setPreviewOpen(false)}
+          />
+        )}
+      </div>
     </div>
   );
 }

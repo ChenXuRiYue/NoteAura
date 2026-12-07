@@ -9,6 +9,13 @@
    ========================================================================= */
 :root {
   --radius: 0.625rem;
+  --na-shell-background: oklch(0.975 0 0);
+  --na-shell-inset: 36px;
+  --na-native-controls-width: 72px;
+  --na-nav-button-size: 28px;
+  --na-nav-muted: #595959;
+  --na-nav-selected: #000;
+  --na-nav-hover: rgb(0 0 0 / 7%);
 
   /* 基础表面 —— 干净的 macOS 浅色：内容区纯白 */
   --background: oklch(1 0 0);
@@ -48,6 +55,10 @@
 }
 
 .dark {
+  --na-shell-background: oklch(0.205 0 0);
+  --na-nav-muted: #bfbfbf;
+  --na-nav-selected: #fff;
+  --na-nav-hover: rgb(255 255 255 / 10%);
   --background: oklch(0.18 0.008 256);
   --foreground: oklch(0.95 0.003 247);
   --card: oklch(0.22 0.009 256);
@@ -80,6 +91,197 @@
   --sidebar-accent-foreground: oklch(0.95 0.003 247);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.68 0.17 252);
+}
+
+/* 左栏与顶部共用一张底色，工作区通过边框和留白与窗口边缘分开。 */
+@layer components {
+  .na-app-shell {
+    display: flex;
+    width: 100%;
+    height: 100dvh;
+    overflow: hidden;
+    background: var(--na-shell-background);
+  }
+
+  .na-app-sidebar {
+    position: relative;
+    display: flex;
+    flex: 0 0 var(--na-shell-inset);
+    flex-direction: column;
+    align-items: center;
+    min-height: 0;
+    width: var(--na-shell-inset);
+    color: var(--muted-foreground);
+  }
+
+  .na-secondary-sidebar {
+    position: relative;
+    display: flex;
+    flex-shrink: 0;
+    flex-direction: column;
+    align-items: center;
+    width: var(--na-shell-inset);
+    height: 100%;
+    padding-bottom: 4px;
+  }
+
+  .na-app-brand-row {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    height: var(--na-shell-inset);
+  }
+
+  .na-nav-control {
+    border-radius: 9px;
+    color: var(--na-nav-muted);
+    transition: background-color 150ms, color 150ms;
+  }
+
+  .na-nav-control:hover {
+    background: var(--na-nav-hover);
+  }
+
+  .na-nav-control:focus-visible {
+    outline: 1px solid var(--na-nav-selected);
+    outline-offset: 1px;
+  }
+
+  .na-nav-selected,
+  .na-nav-control[aria-checked="true"],
+  .na-nav-control[aria-current="page"],
+  .na-nav-control[aria-expanded="true"] {
+    background: transparent;
+    color: var(--na-nav-selected);
+  }
+
+  .na-nav-icon-button {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: var(--na-nav-button-size);
+    height: var(--na-nav-button-size);
+  }
+
+  .na-app-brand {
+    color: var(--na-nav-selected);
+  }
+
+  .na-workbench-panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+    background: var(--na-shell-background);
+  }
+
+  .na-app-main {
+    overflow: hidden;
+  }
+
+  .na-workbench-header {
+    --na-body-font-size: 12px;
+    --na-body-line-height: 16px;
+    --na-header-offset: var(--na-shell-inset);
+    --na-workspace-gutter: var(--na-shell-inset);
+    position: relative;
+    z-index: 20;
+    display: flex;
+    flex: 0 0 var(--na-shell-inset);
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: var(--na-shell-inset);
+    padding-inline: 8px;
+    user-select: none;
+  }
+
+  /* macOS 原生窗口按钮覆盖在网页上；外围栏保持原生尺寸，内容区照常缩放。 */
+  [data-native-titlebar="overlay"] .na-app-sidebar,
+  [data-native-titlebar="overlay"] .na-secondary-sidebar,
+  [data-native-titlebar="overlay"] .na-workbench-header {
+    zoom: calc(1 / var(--na-page-zoom, 1));
+  }
+
+  [data-native-titlebar="overlay"] .na-workbench-header {
+    --na-workspace-gutter: calc(var(--na-native-controls-width) + var(--na-shell-inset));
+    padding-left: max(8px, calc(var(--na-native-controls-width) - var(--na-shell-inset)));
+  }
+
+  /* 全屏横跨左栏；原生测量随按钮隐藏/出现调整左侧间距。 */
+  [data-native-titlebar="overlay"][data-native-fullscreen="true"] .na-app-main,
+  [data-native-titlebar="overlay"][data-native-fullscreen="true"] .na-workbench-panel {
+    overflow: visible;
+  }
+
+  [data-native-titlebar="overlay"][data-native-fullscreen="true"] .na-workbench-header {
+    --na-header-offset: 0px;
+    margin-left: calc(-1 * var(--na-shell-inset));
+    padding-left: var(--na-native-controls-width);
+  }
+
+  .na-app-workspace {
+    position: absolute;
+    inset-block: 0;
+    inset-inline: max(0px, calc(var(--na-workspace-gutter) - var(--na-header-offset))) var(--na-workspace-gutter);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+  }
+
+  .na-app-workspace > * {
+    pointer-events: auto;
+  }
+
+  .na-workbench-navigation {
+    display: flex;
+    /* Absorb the panel's top border so both icon rows start at the same height. */
+    margin-top: calc(-1px / var(--na-page-zoom, 1));
+  }
+
+  .na-workbench-navigation:empty {
+    display: none;
+  }
+
+  .na-workbench-body {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    --na-workbench-radius: calc(14px / var(--na-page-zoom, 1));
+    margin-right: calc(8px / var(--na-page-zoom, 1));
+    border: calc(1px / var(--na-page-zoom, 1)) solid var(--border);
+    border-bottom: 0;
+    border-radius: var(--na-workbench-radius) var(--na-workbench-radius) 0 0;
+    background: var(--background);
+    box-shadow: 0 1px 5px rgb(0 0 0 / 6%);
+  }
+
+  .na-module-panel,
+  .na-module-body {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .na-module-panel {
+    height: 100%;
+  }
+
+  .na-module-body {
+    flex: 1;
+    background: var(--background);
+  }
 }
 
 /* 把 token 暴露给 Tailwind 的颜色工具类（bg-background / text-foreground 等） */
@@ -177,15 +379,15 @@
 }
 
 @utility na-body {
-  font-size: 0.8125rem;
-  line-height: 1.125rem;
+  font-size: var(--na-body-font-size, 0.8125rem);
+  line-height: var(--na-body-line-height, 1.125rem);
   font-weight: 400;
   letter-spacing: 0;
 }
 
 @utility na-body-strong {
-  font-size: 0.8125rem;
-  line-height: 1.125rem;
+  font-size: var(--na-body-font-size, 0.8125rem);
+  line-height: var(--na-body-line-height, 1.125rem);
   font-weight: 500;
   letter-spacing: 0;
 }

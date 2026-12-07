@@ -8,6 +8,7 @@ if (process.env.CI) reporters.push(["html", { open: "never" }]);
 
 export default defineConfig({
   testDir: "./e2e",
+  globalSetup: "./e2e/fixtures/buildPlugins.mjs",
   fullyParallel: true,
   forbidOnly: true,
   retries: process.env.CI ? 2 : 0,

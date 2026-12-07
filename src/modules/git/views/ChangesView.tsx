@@ -176,12 +176,20 @@ export function ChangesView({
     void persistCheckedSelection(selectionStateKeyRef.current, nextChecked);
   }, [persistCheckedSelection]);
 
+  const selectRepository = async (path: string) => {
+    setShowRecent(false);
+    try {
+      await openRepository(path);
+    } catch (cause) {
+      setError(String(cause));
+    }
+  };
+
   // 通过文件选择器打开新仓库
   const openFromDialog = async () => {
     const selected = await open({ directory: true, multiple: false });
     if (!selected) return;
-    setShowRecent(false);
-    await openRepository(selected as string);
+    await selectRepository(selected as string);
   };
 
   useEffect(() => {
@@ -233,7 +241,7 @@ export function ChangesView({
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       {/* 顶部:仓库信息 + 提交操作 */}
-      <div className="flex shrink-0 flex-col gap-2 border-b border-border/50 px-3 py-2.5">
+      <div className="flex shrink-0 flex-col gap-2 border-b border-border/30 px-3 py-2.5">
         {/* 仓库选择行 */}
         <div className="flex items-center gap-2">
           {overview ? (
@@ -266,7 +274,7 @@ export function ChangesView({
                   <button
                     key={repo}
                     type="button"
-                    onClick={() => openRepository(repo)}
+                    onClick={() => void selectRepository(repo)}
                     className={cn(
                       "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-accent",
                       overview?.path === repo && "bg-accent font-medium",
@@ -339,7 +347,7 @@ export function ChangesView({
           <p className="text-sm">打开一个 Git 仓库开始工作</p>
           <div className="flex gap-2">
             {recentRepos.length > 0 && (
-              <Button variant="outline" size="sm" onClick={() => openRepository(recentRepos[0])}>
+              <Button variant="outline" size="sm" onClick={() => void selectRepository(recentRepos[0])}>
                 <Clock className="size-3.5" /> 打开最近: {shortPath(recentRepos[0])}
               </Button>
             )}

@@ -124,13 +124,13 @@ describe("Flow workspace persistence", () => {
     await screen.findByRole("heading", { name: "还没有 Flow" });
     expect(screen.getByRole("complementary", { name: "Flow 分类" })).toBeVisible();
     expect(screen.getByRole("complementary", { name: "Flow 列表" })).toBeVisible();
-    expect(screen.getByRole("navigation", { name: "当前位置" })).toHaveTextContent("Flow/任务流库");
+    expect(screen.getByRole("button", { name: "任务流库" })).toHaveAttribute("aria-current", "page");
     await user.click(screen.getByRole("button", { name: "运行历史" }));
     expect(screen.queryByRole("complementary", { name: "Flow 列表" })).not.toBeInTheDocument();
     expect(screen.getByText("暂无运行记录")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "任务流库" }));
     await user.click(screen.getByRole("button", { name: "字典" }));
-    expect(screen.getByRole("navigation", { name: "当前位置" })).toHaveTextContent("Flow/字典");
+    expect(screen.getByRole("button", { name: "字典" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("complementary", { name: "字典索引" })).toBeVisible();
   });
 

@@ -2519,6 +2519,8 @@ dependencies = [
  "na-flow",
  "na-git",
  "na-plugin-protocol",
+ "objc2",
+ "objc2-app-kit",
  "semver",
  "serde",
  "serde_json",

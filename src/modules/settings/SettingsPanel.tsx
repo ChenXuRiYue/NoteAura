@@ -8,7 +8,6 @@ import {
 
 import { useSidebarPreferences } from "@/app/SidebarPreferencesContext";
 import type { SidebarItemInfo } from "@/app/sidebarPreferences";
-import { DomainTrail } from "@/shared/components/DomainTrail";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { ScrollArea } from "@/shared/ui/scroll-area";
@@ -42,12 +41,6 @@ const SETTINGS_NAV_GROUPS = [
     ],
   },
 ];
-
-const SETTINGS_NAV_ITEMS = SETTINGS_NAV_GROUPS.flatMap((group) => group.items.map((item) => ({
-  ...item,
-  groupId: group.id,
-  groupName: group.name,
-})));
 
 const KIND_LABELS: Record<SidebarItemInfo["kind"], string> = {
   core: "Core",
@@ -209,7 +202,6 @@ export function SettingsPanel() {
   const mainItems = useMemo(() => items.filter((item) => item.group === "main"), [items]);
   const systemItems = useMemo(() => items.filter((item) => item.group === "system"), [items]);
   const visibleCount = items.filter((item) => isVisible(item.id)).length;
-  const activeView = SETTINGS_NAV_ITEMS.find((item) => item.id === activeViewId) ?? SETTINGS_NAV_ITEMS[0];
 
   const selectView = (id: string) => {
     setActiveViewId(id);
@@ -225,113 +217,101 @@ export function SettingsPanel() {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
-      <header
-        aria-label="设置页标题"
-        className="flex h-11 shrink-0 items-center gap-3 border-b border-border px-5"
-      >
-        <DomainTrail items={[
-          { id: "settings", label: "设置" },
-          { id: activeView.groupId, label: activeView.groupName },
-          { id: activeView.id, label: activeView.name },
-        ]} />
-        <p className="min-w-0 truncate na-caption text-muted-foreground" title={activeView.description}>
-          {activeView.description}
-        </p>
-      </header>
-
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <aside className="w-36 shrink-0 border-r border-border/50 px-2 py-3">
-          <nav aria-label="设置分类" className="flex flex-col gap-4">
-            {SETTINGS_NAV_GROUPS.map((group) => (
-              <div
-                key={group.id}
-                role="group"
-                aria-labelledby={`settings-group-${group.id}`}
-              >
+    <div className="na-module-panel">
+      <div className="na-module-body">
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <aside className="w-36 shrink-0 border-r border-border/50 px-2 py-3">
+            <nav aria-label="设置分类" className="flex flex-col gap-4">
+              {SETTINGS_NAV_GROUPS.map((group) => (
                 <div
-                  id={`settings-group-${group.id}`}
-                  className="mb-1 flex h-5 items-center px-1.5 na-label text-muted-foreground/70"
+                  key={group.id}
+                  role="group"
+                  aria-labelledby={`settings-group-${group.id}`}
                 >
-                  {group.name}
+                  <div
+                    id={`settings-group-${group.id}`}
+                    className="mb-1 flex h-5 items-center px-1.5 na-label text-muted-foreground/70"
+                  >
+                    {group.name}
+                  </div>
+                  <div className="ml-2 flex flex-col gap-0.5">
+                    {group.items.map((item) => {
+                      const isActive = item.id === activeViewId;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-label={item.name}
+                          aria-current={isActive ? "page" : undefined}
+                          onClick={() => selectView(item.id)}
+                          className={cn(
+                            "flex h-8 w-full items-center rounded-md px-2.5 text-left na-body-strong transition-colors",
+                            isActive
+                              ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
+                              : "text-foreground/70 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
+                          )}
+                        >
+                          <span className="truncate">{item.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="ml-2 flex flex-col gap-0.5">
-                  {group.items.map((item) => {
-                    const isActive = item.id === activeViewId;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        aria-label={item.name}
-                        aria-current={isActive ? "page" : undefined}
-                        onClick={() => selectView(item.id)}
-                        className={cn(
-                          "flex h-8 w-full items-center rounded-md px-2.5 text-left na-body-strong transition-colors",
-                          isActive
-                            ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
-                            : "text-foreground/70 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
-                        )}
-                      >
-                        <span className="truncate">{item.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </nav>
-        </aside>
+              ))}
+            </nav>
+          </aside>
 
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          {visitedViewIds.has("software-data") && (
-            <div className={cn("min-h-0 flex-1", activeViewId !== "software-data" && "hidden")} aria-hidden={activeViewId !== "software-data"}>
-              <SoftwareDataSettings />
-            </div>
-          )}
-          {visitedViewIds.has("git-repositories") && (
-            <div className={cn("min-h-0 flex-1", activeViewId !== "git-repositories" && "hidden")} aria-hidden={activeViewId !== "git-repositories"}>
-              <GitRemoteSettings />
-            </div>
-          )}
-          {visitedViewIds.has("git-config") && (
-            <div className={cn("min-h-0 flex-1", activeViewId !== "git-config" && "hidden")} aria-hidden={activeViewId !== "git-config"}>
-              <GitSettings />
-            </div>
-          )}
-          {visitedViewIds.has("sidebar") && (
-            <div className={cn("min-h-0 flex-1 flex-col", activeViewId !== "sidebar" && "hidden")} aria-hidden={activeViewId !== "sidebar"}>
-              <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border/50 px-4">
-                <span className="na-caption text-muted-foreground">
-                  显示:{visibleCount} / {items.length}
-                </span>
-                <Button type="button" variant="ghost" size="sm" onClick={reset}>
-                  <RotateCcw className="size-3.5" />
-                  恢复默认
-                </Button>
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            {visitedViewIds.has("software-data") && (
+              <div className={cn("min-h-0 flex-1", activeViewId !== "software-data" && "hidden")} aria-hidden={activeViewId !== "software-data"}>
+                <SoftwareDataSettings />
               </div>
-
-              <ScrollArea className="min-h-0 flex-1">
-                <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-5 sm:px-6">
-                  <SidebarItemSection
-                    title="主导航"
-                    items={mainItems}
-                    draggedId={draggedId}
-                    onDragStart={setDraggedId}
-                    onDragEnd={() => setDraggedId(null)}
-                    onDrop={handleDrop}
-                  />
-                  <SidebarItemSection
-                    title="底部功能"
-                    items={systemItems}
-                    draggedId={draggedId}
-                    onDragStart={setDraggedId}
-                    onDragEnd={() => setDraggedId(null)}
-                    onDrop={handleDrop}
-                  />
+            )}
+            {visitedViewIds.has("git-repositories") && (
+              <div className={cn("min-h-0 flex-1", activeViewId !== "git-repositories" && "hidden")} aria-hidden={activeViewId !== "git-repositories"}>
+                <GitRemoteSettings />
+              </div>
+            )}
+            {visitedViewIds.has("git-config") && (
+              <div className={cn("min-h-0 flex-1", activeViewId !== "git-config" && "hidden")} aria-hidden={activeViewId !== "git-config"}>
+                <GitSettings />
+              </div>
+            )}
+            {visitedViewIds.has("sidebar") && (
+              <div className={cn("min-h-0 flex-1 flex-col", activeViewId !== "sidebar" && "hidden")} aria-hidden={activeViewId !== "sidebar"}>
+                <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border/50 px-4">
+                  <span className="na-caption text-muted-foreground">
+                    显示:{visibleCount} / {items.length}
+                  </span>
+                  <Button type="button" variant="ghost" size="sm" onClick={reset}>
+                    <RotateCcw className="size-3.5" />
+                    恢复默认
+                  </Button>
                 </div>
-              </ScrollArea>
-            </div>
-          )}
+
+                <ScrollArea className="min-h-0 flex-1">
+                  <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-5 sm:px-6">
+                    <SidebarItemSection
+                      title="主导航"
+                      items={mainItems}
+                      draggedId={draggedId}
+                      onDragStart={setDraggedId}
+                      onDragEnd={() => setDraggedId(null)}
+                      onDrop={handleDrop}
+                    />
+                    <SidebarItemSection
+                      title="底部功能"
+                      items={systemItems}
+                      draggedId={draggedId}
+                      onDragStart={setDraggedId}
+                      onDragEnd={() => setDraggedId(null)}
+                      onDrop={handleDrop}
+                    />
+                  </div>
+                </ScrollArea>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

@@ -367,7 +367,7 @@ export function DiffPanel({ files, fetchDiff, checkable = false, checked, onChec
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       {/* 左:文件列表 */}
-      <div className="flex min-h-0 shrink-0 flex-col border-r border-border/50" style={{ width: `${leftWidth}px` }}>
+      <div className="flex min-h-0 shrink-0 flex-col border-r border-border/30" style={{ width: `${leftWidth}px` }}>
         <div className="flex items-center gap-2 border-b border-border/30 px-2 py-1.5">
           {checkable && (
             <>

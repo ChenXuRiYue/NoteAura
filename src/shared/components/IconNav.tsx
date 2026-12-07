@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { MoreHorizontal } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { DotsThreeCircleIcon, type Icon } from "@phosphor-icons/react";
 import { invoke } from "@tauri-apps/api/core";
 
 import {
@@ -14,7 +13,7 @@ import { cn } from "@/shared/lib/utils";
 export interface NavItem {
   id: string;
   name: string;
-  icon: LucideIcon;
+  icon: Icon;
   /** false → 归入 ... 折叠区。默认 true */
   pinned?: boolean;
   /** "system" → 固定在底部系统区。默认 "main" */
@@ -28,8 +27,8 @@ interface IconNavProps {
   activeId: string;
   /** 选中回调 */
   onSelect: (id: string) => void;
-  /** 按钮尺寸,默认 "sm"(size-8),"md"(size-9) */
-  size?: "sm" | "md";
+  /** 主导航项在空间不足时可独立滚动。 */
+  scrollable?: boolean;
   /** 额外 className */
   className?: string;
   /** 数据中心缓存 key；传入后会持久化「更多」展开态 */
@@ -75,7 +74,7 @@ export function IconNav({
   items,
   activeId,
   onSelect,
-  size = "sm",
+  scrollable = false,
   className,
   moreStateKey,
   moreOpen: controlledMoreOpen,
@@ -89,8 +88,6 @@ export function IconNav({
   const pinnedItems = mainItems.filter((i) => i.pinned !== false);
   const overflowItems = mainItems.filter((i) => i.pinned === false);
 
-  const btnSize = size === "md" ? "size-9" : "size-8";
-  const iconSize = size === "md" ? "size-[18px]" : "size-4";
   const moreOpen = controlledMoreOpen ?? uncontrolledMoreOpen;
   const setMoreOpenState = onMoreOpenChange ?? setUncontrolledMoreOpen;
 
@@ -152,15 +149,10 @@ export function IconNav({
             type="button"
             onClick={() => { onSelect(item.id); }}
             aria-label={item.name}
-            className={cn(
-              "flex items-center justify-center rounded-lg transition-all",
-              btnSize,
-              isActive
-                ? "bg-primary/10 text-primary shadow-sm"
-                : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-            )}
+            aria-current={isActive ? "page" : undefined}
+            className="na-nav-control na-nav-icon-button"
           >
-            <Icon className={iconSize} />
+            <Icon className="size-[18px]" weight={isActive ? "fill" : "regular"} aria-hidden="true" />
           </button>
         </TooltipTrigger>
         <TooltipContent side="right" className="text-xs">
@@ -171,48 +163,45 @@ export function IconNav({
   }
 
   return (
-    <nav className={cn("flex flex-col items-center gap-1", className)}>
-      {/* 固定展示区 */}
-      {pinnedItems.map((item) => (
-        <NavButton key={item.id} item={item} />
-      ))}
+    <nav className={cn("flex w-full flex-col items-center gap-1", className)}>
+      <div className={cn("flex w-full flex-col items-center gap-1", scrollable && "min-h-0 flex-1 overflow-y-auto py-1")}>
+        {/* 固定展示区 */}
+        {pinnedItems.map((item) => (
+          <NavButton key={item.id} item={item} />
+        ))}
 
-      {/* 溢出折叠区 */}
-      {overflowItems.length > 0 && (
-        <>
-          <div className="my-1 h-px w-5 bg-border/50" />
-          <Tooltip disableHoverableContent>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={toggleMoreOpen}
-                aria-label="更多"
-                className={cn(
-                  "flex items-center justify-center rounded-lg transition-all",
-                  btnSize,
-                  moreOpen
-                    ? "bg-accent text-accent-foreground"
-                    : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-                )}
-              >
-                <MoreHorizontal className={iconSize} />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right" className="text-xs">
-              更多
-            </TooltipContent>
-          </Tooltip>
-          {moreOpen && overflowItems.map((item) => (
-            <NavButton key={item.id} item={item} />
-          ))}
-        </>
-      )}
+        {/* 溢出折叠区 */}
+        {overflowItems.length > 0 && (
+          <>
+            <div aria-hidden="true" className="h-2 shrink-0" />
+            <Tooltip disableHoverableContent>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={toggleMoreOpen}
+                  aria-label="更多"
+                  aria-expanded={moreOpen}
+                  className="na-nav-control na-nav-icon-button"
+                >
+                  <DotsThreeCircleIcon className="size-[18px]" weight={moreOpen ? "fill" : "regular"} aria-hidden="true" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right" className="text-xs">
+                更多
+              </TooltipContent>
+            </Tooltip>
+            {moreOpen && overflowItems.map((item) => (
+              <NavButton key={item.id} item={item} />
+            ))}
+          </>
+        )}
+      </div>
 
       {/* 系统区(底部固定) */}
       {systemItems.length > 0 && (
         <>
           <div className="mt-auto" />
-          <div className="my-1 h-px w-5 bg-border/50" />
+          <div className="h-3 shrink-0" />
           {systemItems.map((item) => (
             <NavButton key={item.id} item={item} />
           ))}

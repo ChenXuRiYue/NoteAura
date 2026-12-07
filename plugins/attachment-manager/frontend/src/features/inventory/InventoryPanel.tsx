@@ -1,6 +1,7 @@
-import { File, Grid2X2, List, LoaderCircle, Search } from "lucide-react";
+import { File, Grid2X2, List, LoaderCircle, RefreshCw, Search } from "lucide-react";
 
 import { cn } from "@/shared/lib/utils";
+import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 
 import { Pagination } from "../../components/Pagination";
@@ -24,6 +25,7 @@ export function InventoryPanel({
   selectedPath,
   page,
   pageCount,
+  onRescan,
   onQueryChange,
   onLinkFilterChange,
   onSortChange,
@@ -44,6 +46,7 @@ export function InventoryPanel({
   selectedPath: string | null;
   page: number;
   pageCount: number;
+  onRescan: () => void;
   onQueryChange: (value: string) => void;
   onLinkFilterChange: (value: LinkFilter) => void;
   onSortChange: (value: SortMode) => void;
@@ -111,6 +114,17 @@ export function InventoryPanel({
           {loading ? "正在扫描" : `${totalItems} 项 · ${formatBytes(report?.totalSize ?? 0)}`}
           {!loading && report && report.skippedEntries > 0 ? ` · 跳过 ${report.skippedEntries}` : ""}
         </span>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-7 shrink-0"
+          onClick={onRescan}
+          disabled={loading}
+          aria-label="重新扫描附件"
+          title="重新扫描附件"
+        >
+          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
+        </Button>
       </div>
 
       <div className="na-thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 [scrollbar-gutter:stable]">

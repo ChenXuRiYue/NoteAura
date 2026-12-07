@@ -46,6 +46,7 @@ export interface ExtensionHostReadyMessage {
   generation: number;
   viewId: string;
   theme: "light" | "dark";
+  navigation: true;
 }
 
 export interface ExtensionPluginReadyMessage {

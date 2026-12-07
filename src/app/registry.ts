@@ -1,4 +1,4 @@
-import { Blocks, GitBranch, Settings, Workflow } from "lucide-react";
+import { CirclesThreeIcon, GearSixIcon, GitCommitIcon, StackSimpleIcon } from "@phosphor-icons/react";
 
 import type { CoreModuleDescriptor } from "./types";
 import { FlowPanel } from "@/modules/flow/FlowPanel";
@@ -12,7 +12,7 @@ export const coreModules: CoreModuleDescriptor[] = [
     id: "git",
     name: "Git",
     description: "状态、差异、提交、分支与远端。",
-    icon: GitBranch,
+    icon: GitCommitIcon,
     panel: GitPanel,
     fullHeight: true,
   },
@@ -20,7 +20,7 @@ export const coreModules: CoreModuleDescriptor[] = [
     id: "flow",
     name: "Flow",
     description: "事件、节点与任务编排。",
-    icon: Workflow,
+    icon: CirclesThreeIcon,
     panel: FlowPanel,
     fullHeight: true,
   },
@@ -28,7 +28,7 @@ export const coreModules: CoreModuleDescriptor[] = [
     id: "plugins",
     name: "插件",
     description: "安装、更新和管理随应用提供的插件。",
-    icon: Blocks,
+    icon: StackSimpleIcon,
     panel: PluginManagerPanel,
     group: "system",
     navigationKind: "function",
@@ -38,7 +38,7 @@ export const coreModules: CoreModuleDescriptor[] = [
     id: "settings",
     name: "设置",
     description: "管理数据空间与 Git 配置、界面。",
-    icon: Settings,
+    icon: GearSixIcon,
     panel: SettingsPanel,
     group: "system",
     navigationKind: "function",

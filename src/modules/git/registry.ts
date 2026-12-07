@@ -1,8 +1,4 @@
-import {
-  FileStack,
-  GitBranch,
-  History,
-} from "lucide-react";
+import { ClipboardIcon, ClockIcon, GitForkIcon } from "@phosphor-icons/react";
 
 import type { GitViewDescriptor } from "./types";
 import { ChangesView } from "./views/ChangesView";
@@ -18,21 +14,21 @@ export const gitViews: GitViewDescriptor[] = [
   {
     id: "changes",
     name: "变更",
-    icon: FileStack,
+    icon: ClipboardIcon,
     panel: ChangesView,
     pinned: true,
   },
   {
     id: "branches",
     name: "分支",
-    icon: GitBranch,
+    icon: GitForkIcon,
     panel: BranchesView,
     pinned: false,
   },
   {
     id: "history",
     name: "历史",
-    icon: History,
+    icon: ClockIcon,
     panel: HistoryView,
     pinned: true,
   },

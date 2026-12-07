@@ -9,6 +9,7 @@ import {
   type SidebarPreferencesController,
 } from "@/app/SidebarPreferencesContext";
 import type { SidebarItemInfo } from "@/app/sidebarPreferences";
+import { WorkspaceRepositoryProvider } from "@/app/WorkspaceRepository";
 import { SettingsPanel } from "./SettingsPanel";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -91,7 +92,9 @@ function renderSettingsPanel() {
   };
   const result = render(
     <SidebarPreferencesProvider value={controller}>
-      <SettingsPanel />
+      <WorkspaceRepositoryProvider>
+        <SettingsPanel />
+      </WorkspaceRepositoryProvider>
     </SidebarPreferencesProvider>,
   );
   return { ...result, controller };
@@ -100,11 +103,6 @@ function renderSettingsPanel() {
 describe("SettingsPanel", () => {
   it("groups settings by data space and Git purpose", async () => {
     renderSettingsPanel();
-
-    const trail = screen.getByRole("navigation", { name: "当前位置" });
-    expect(within(trail).getByText("软件数据")).toHaveAttribute("aria-current", "page");
-    const pageTitle = screen.getByRole("banner", { name: "设置页标题" });
-    expect(within(pageTitle).getByText("位置 · 远程仓库 · 同步策略")).toBeVisible();
 
     const settingsNavigation = screen.getByRole("navigation", { name: "设置分类" });
     const dataGroup = within(settingsNavigation).getByRole("group", { name: "数据空间" });
@@ -142,8 +140,7 @@ describe("SettingsPanel", () => {
     expect(screen.queryByRole("switch", { name: "自动同步软件数据" })).toBeNull();
 
     await userEvent.click(within(settingsNavigation).getByRole("button", { name: "侧边栏" }));
-    expect(within(trail).getByText("侧边栏")).toHaveAttribute("aria-current", "page");
-    expect(within(pageTitle).getByText("入口顺序与显示")).toBeVisible();
+    expect(within(settingsNavigation).getByRole("button", { name: "侧边栏" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByText("显示:3 / 4")).toBeVisible();
 
     const mainSection = screen.getByRole("heading", { name: "主导航" }).closest("section");
@@ -165,11 +162,7 @@ describe("SettingsPanel", () => {
     const settingsNavigation = screen.getByRole("navigation", { name: "设置分类" });
     await user.click(within(settingsNavigation).getByRole("button", { name: "全局提交身份" }));
 
-    const trail = screen.getByRole("navigation", { name: "当前位置" });
-    expect(within(trail).getByText("Git")).toBeVisible();
-    expect(within(trail).getByText("全局提交身份")).toHaveAttribute("aria-current", "page");
-    expect(within(screen.getByRole("banner", { name: "设置页标题" }))
-      .getByText("用户名 · 邮箱 · 默认访问")).toBeVisible();
+    expect(within(settingsNavigation).getByRole("button", { name: "全局提交身份" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("heading", { name: "全局提交身份" })).toBeVisible();
     expect(screen.getByText("未设置仓库提交身份时使用")).toBeVisible();
 
@@ -298,9 +291,7 @@ describe("SettingsPanel", () => {
     const settingsNavigation = screen.getByRole("navigation", { name: "设置分类" });
     await user.click(within(settingsNavigation).getByRole("button", { name: "已打开仓库" }));
 
-    expect(within(screen.getByRole("banner", { name: "设置页标题" }))
-      .getByText("远端 · 仓库提交身份 · 凭据")).toBeVisible();
-    expect(within(screen.getByRole("navigation", { name: "当前位置" })).getByText("Git")).toBeVisible();
+    expect(within(settingsNavigation).getByRole("button", { name: "已打开仓库" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("heading", { name: "已打开仓库" })).toBeVisible();
 
     expect((await screen.findAllByText("使用情况"))).toHaveLength(2);

@@ -26,6 +26,7 @@
     "test:types": "tsc --project tsconfig.test.json && npm run typecheck --workspaces --if-present",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
+    "test:e2e:titlebar": "playwright test e2e/nativeChrome.spec.ts",
     "test:e2e:install": "playwright install chromium",
     "test:report": "node scripts/test/run-report.mjs",
     "test:report:standard": "node scripts/test/run-report.mjs --profile standard",
@@ -60,6 +61,7 @@
     "perf:ci": "node scripts/perf/run-all.mjs"
   },
   "dependencies": {
+    "@phosphor-icons/react": "^2.1.10",
     "@radix-ui/react-scroll-area": "^1.2.12",
     "@radix-ui/react-separator": "^1.1.10",
     "@radix-ui/react-slot": "^1.3.0",
