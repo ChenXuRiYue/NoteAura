@@ -6,7 +6,7 @@
 ![GitHub repo size](https://img.shields.io/github/repo-size/ChenXuRiYue/NoteAura?style=flat-square)
 ![GitHub last commit](https://img.shields.io/github/last-commit/ChenXuRiYue/NoteAura?style=flat-square)
 
-NoteAura is a desktop companion for **Git-backed Markdown note repositories**. It does not try to replace your editor. Instead, it works beside your repository and turns Git history, GitHub backup, Pages publishing, automation Flow, and the local data center into a modern workspace for long-lived notes.
+NoteAura is a desktop companion for **Git-backed Markdown note repositories**. It does not try to replace your editor. Instead, it works beside your repository and turns Git history, GitHub backup, Pages publishing, and the local data center into a modern workspace for long-lived notes.
 
 If you enjoy writing with Typora, Vim, VS Code, or a plain text editor, but want your notes to grow into history, websites, intelligent analysis, long-term memory, and self-motivation, NoteAura is built for that workflow.
 
@@ -31,7 +31,6 @@ Many note apps put the editor, database, sync, publishing, and AI assistant insi
 - **Editor-friendly**: keep using your preferred Markdown editor and folder structure.
 - **Git log as a growth record**: commits, diffs, branches, and remotes become writing traces, review material, and future Agent context.
 - **GitHub as backup and publishing infrastructure**: remote repositories support device migration, while Pages repositories host public note sites.
-- **Automation through Flow**: build, sync, commit, push, and other actions can be composed as ASL state machines.
 - **Long-term configuration in the data center**: credentials, environments, profiles, publishing tasks, and sync state are managed centrally for future memory and personalization features.
 
 ## First Release Capabilities
@@ -40,7 +39,6 @@ Many note apps put the editor, database, sync, publishing, and AI assistant insi
 | --- | --- | --- |
 | Git | Give every note change a clear trace, with selective commits, history browsing, and diffs. | Open repositories, status, file diff, commit, history, branches, remotes, credentials. |
 | Publishing | Build a Markdown note repository into static HTML and publish it to a GitHub Pages repository. | Publishing tasks, document scope scanning, build results, one-click build/copy/commit/push. |
-| Flow | Turn repeated note operations into reusable automation and prepare the path for Agents and scheduled jobs. | YAML Flow, event catalog, node catalog, enable/disable, save, delete, manual run. |
 | Data | Manage NoteAura's own configuration, environments, and cross-device sync data. | Namespace browsing, KV search/delete/compact, profiles/environments, remote sync configuration. |
 
 ## Module Tour
@@ -94,34 +92,6 @@ Scan README, doc, docs, notes, and other Markdown areas, then choose what should
 Build or publish manually, then review page count, link checks, commit/push results, and recent runs.
 
 <a href="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705142812106.png"><img src="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705142812106.png" alt="Publishing execution history" width="920"></a>
-
-### Flow: Automate Repeated Note Operations
-
-Flow is NoteAura's automation module. It uses ASL YAML with a controlled JSONata subset to connect events, state nodes, and execution results, including choices, parallel branches, maps, loops, retries, and catches. Flows can be managed, inspected in the event/node dictionary, and reviewed or adjusted through graph and YAML views.
-
-#### Flow Management
-
-Create, save, enable, disable, delete, and run flows in a folder-based view.
-
-<a href="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705141851518.png"><img src="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705141851518.png" alt="Flow management view" width="920"></a>
-
-#### YAML Draft
-
-Generate or edit Flow YAML from events and nodes, useful for publishing, sync, commit, and push pipelines.
-
-<a href="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705141831839.png"><img src="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705141831839.png" alt="Flow YAML draft view" width="920"></a>
-
-#### Event Catalog
-
-Inspect events exposed by Git, Store, Flow, and other modules to decide what should trigger automation.
-
-<a href="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705142048762.png"><img src="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705142048762.png" alt="Flow event catalog" width="920"></a>
-
-#### Node Catalog
-
-Inspect available action nodes, such as note building, directory sync, Git commit/push, and data-center sync.
-
-<a href="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705142100564.png"><img src="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705142100564.png" alt="Flow node catalog" width="920"></a>
 
 ### Data: Save Context for a Long-Term Note Assistant
 

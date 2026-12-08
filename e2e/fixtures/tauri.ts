@@ -1,4 +1,5 @@
 import { test as base, type Page } from "@playwright/test";
+import type { SidebarPreferences } from "../../src/app/sidebarPreferences";
 
 interface InvokeCall {
   cmd: string;
@@ -23,7 +24,7 @@ export type MockWindow = Window & {
   __NA_FAIL_REPO__?: boolean;
   __NA_PICKED_FOLDER__?: string;
   __NA_ENABLE_HISTORY__?: boolean;
-  __NA_FAIL_FLOW__?: boolean;
+  __NA_SIDEBAR_PREFERENCES__?: SidebarPreferences;
   __NA_EXTENSIONS__?: Record<string, unknown>[];
   __NA_EXTENSION_RESPONSES__?: Record<string, unknown>;
   __NA_NATIVE_WIDTH__?: number;
@@ -88,30 +89,6 @@ async function installTauriHarness(page: Page) {
         email: "author@example.test",
         time: "2026-07-21T00:00:00Z",
       },
-      flow_list: [],
-      flow_list_folders: [],
-      flow_run_list: [],
-      flow_event_catalog: [{
-        type: "git.commit.created",
-        source: "noteaura://na-git",
-        domain: "git",
-        summary: "版本已保存",
-        description: "笔记库保存了新版本。",
-        trigger_description: "通过 NoteAura 保存版本后触发。",
-        stability: "stable",
-        filters: ["repositories", "branches"],
-        data_schema: { repo: "string", branch: "string", commit: "string" },
-      }],
-      flow_node_catalog: [{
-        uses: "noteaura/store/sync-now@v1",
-        name: "同步数据中心",
-        node_type: "sync",
-        summary: "立即同步数据中心配置仓库",
-        description: "执行一次完整同步。",
-        inputs_schema: {},
-        outputs_schema: { message: "string" },
-        source: { kind: "core", id: null, name: "Core", version: null },
-      }],
       store_namespaces: [{ name: "settings", count: 2, visibility: "public" }],
       store_list_environments: ["default"],
       store_active_environment: "default",
@@ -162,9 +139,6 @@ async function installTauriHarness(page: Page) {
       get_log: [],
     };
 
-    let savedFlow: Record<string, any> | null = null;
-    let builtDraft: Record<string, any> | null = null;
-
     let callbackId = 0;
     const callbacks = new Map<number, (event: unknown) => void>();
     const listeners = new Map<number, { event: string; handler: number }>();
@@ -212,6 +186,9 @@ async function installTauriHarness(page: Page) {
           height: window.innerHeight * (target.__NA_NATIVE_SCALE__ ?? 2),
         };
         if (command === "extension_list") return target.__NA_EXTENSIONS__ ?? [];
+        if (command === "store_get" && args.namespace === "ui-state" && args.key === "app.sidebar.preferences") {
+          return target.__NA_SIDEBAR_PREFERENCES__ ?? null;
+        }
         if (command === "extension_call") {
           const method = args.method === "backend.invoke"
             ? String((args.payload as Record<string, unknown>).method)
@@ -247,93 +224,6 @@ async function installTauriHarness(page: Page) {
         }
         if (command === "commit_all") {
           return { ...(responses.commit_all as object), message: String(args.message ?? "") };
-        }
-        if (command === "flow_list") {
-          if (target.__NA_FAIL_FLOW__) throw new Error("Flow 加载失败，请检查配置");
-          if (!savedFlow) return [];
-          return [{
-            id: savedFlow.summary.id,
-            key: `workflow.${savedFlow.summary.id}`,
-            summary: savedFlow.summary,
-            enabled: savedFlow.enabled,
-            valid: true,
-            folder: savedFlow.folder,
-            created_at: savedFlow.created_at,
-            updated_at: savedFlow.updated_at,
-          }];
-        }
-        if (command === "flow_get") return savedFlow;
-        if (command === "flow_check_saved") {
-          if (!savedFlow) throw new Error("missing flow");
-          return { valid: true, diagnostics: [] };
-        }
-        if (command === "flow_build_draft") {
-          const request = args.request as Record<string, any>;
-          const machine = request.machine as Record<string, any>;
-          const states = machine.states as Record<string, any>[];
-          const firstState = states.find((state) => state.id === machine.start_at)!;
-          const stateId = firstState.id || "sync-now";
-          const stateYaml = states.map((state) => {
-            const type = String(state.state_type || "task");
-            const stateType = type.charAt(0).toUpperCase() + type.slice(1);
-            const lines = [`  ${state.id}:`, `    Type: ${stateType}`];
-            if (state.resource) lines.push(`    Resource: ${state.resource}`);
-            if (state.next) lines.push(`    Next: ${state.next}`);
-            else if (state.end) lines.push("    End: true");
-            return lines.join("\n");
-          }).join("\n");
-          const summary = {
-            id: request.id, name: request.name,
-            description: request.description ?? null, enabled: request.enabled,
-            triggers: [{ kind: request.trigger.kind, label: "手动运行", filters: request.trigger.filters }],
-            machine,
-            state_count: states.length,
-            task_count: states.filter((state) => state.state_type === "task").length,
-          };
-          builtDraft = { raw_yaml: `Comment: ${request.name}\nQueryLanguage: JSONata\nStartAt: ${stateId}\nStates:\n${stateYaml}\n`,
-            summary, nodes: [], diagnostics: [] };
-          return builtDraft;
-        }
-        if (command === "flow_save") {
-          if (!builtDraft) throw new Error("missing draft");
-          savedFlow = {
-            raw_yaml: builtDraft.raw_yaml,
-            summary: builtDraft.summary,
-            enabled: builtDraft.summary.enabled,
-            folder: (args.request as Record<string, any>).folder,
-            graph_layout: (args.request as Record<string, any>).graph_layout ?? null,
-            created_at: "2026-07-28T00:00:00Z",
-            updated_at: "2026-07-28T00:00:00Z",
-          };
-          return savedFlow;
-        }
-        if (command === "flow_run") {
-          if (!savedFlow) throw new Error("missing flow");
-          return {
-            run_id: "run-e2e",
-            flow_id: savedFlow.summary.id,
-            flow_name: savedFlow.summary.name,
-            status: "succeeded",
-            trigger: "workflow_dispatch",
-            reason: "manual_run",
-            started_at: "2026-07-28T00:00:00Z",
-            finished_at: "2026-07-28T00:00:01Z",
-            jobs: [{
-              run_id: "run-e2e",
-              flow_id: savedFlow.summary.id,
-              job_id: "main",
-              status: "succeeded",
-              nodes: [{
-                run_id: "run-e2e",
-                flow_id: savedFlow.summary.id,
-                job_id: "main",
-                node_id: "sync-now",
-                uses: "noteaura/store/sync-now@v1",
-                status: "succeeded",
-                message: "同步完成",
-              }],
-            }],
-          };
         }
         return responses[command] ?? null;
       },

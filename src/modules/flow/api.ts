@@ -17,6 +17,7 @@ import type {
   FlowSummary,
 } from "./types";
 
+/** @deprecated 旧 Flow 页面专用的前端 Tauri 客户端。 */
 export const flowApi = {
   list: () => invoke<FlowListItem[]>("flow_list"),
   listFolders: () => invoke<string[]>("flow_list_folders"),

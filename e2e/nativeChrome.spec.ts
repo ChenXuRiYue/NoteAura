@@ -11,7 +11,7 @@ test.describe("@titlebar-regression", () => {
       await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), cycle % 2 === 1);
       for (const zoom of [1, 0.8, 1.25, 1.5, 2, 1.5, 1, 0.8, 1]) {
         await titlebar.zoom(zoom);
-        for (const module of ["笔记库", "Flow", "插件", "设置"]) {
+        for (const module of ["笔记库", "插件", "设置"]) {
           await page.getByTestId("primary-sidebar").getByRole("button", { name: module, exact: true }).click();
           await titlebar.check(`cycle ${cycle + 1}, zoom ${zoom}, ${module}`);
         }

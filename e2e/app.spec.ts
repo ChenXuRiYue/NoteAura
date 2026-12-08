@@ -1,11 +1,6 @@
 import { expect } from "@playwright/test";
 import { test, type MockWindow } from "./fixtures/tauri";
-import {
-  createSavedTwoNodeFlow,
-  editSavedFlowGraph,
-  expectFlowGraphCleanlyLaidOut,
-  expectFlowGraphOpticallyPlaced,
-} from "./flowGraphJourney";
+
 
 test("opens the note library without showing the current branch", async ({ page, tauri }) => {
   const runtimeErrors: string[] = [];
@@ -95,24 +90,9 @@ test("loads version history in the library and branches in settings", async ({ p
   expect(await tauri.callsFor("get_branches")).toHaveLength(1);
 });
 
-test("navigates across Flow, software data, opened repositories, and plugin management", async ({ page, tauri }) => {
+test("navigates across software data, opened repositories, and plugin management", async ({ page, tauri }) => {
   await page.goto("/");
 
-  await page.getByRole("button", { name: "Flow" }).click();
-  await expect(page.getByRole("button", { name: "任务流库" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "运行历史" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "字典" })).toBeVisible();
-  await expect(page.getByText("任务流", { exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "还没有 Flow" })).toBeVisible();
-  await page.getByRole("button", { name: "字典" }).click();
-  const dictionaryIndex = page.getByRole("complementary", { name: "字典索引" });
-  await expect(dictionaryIndex).toBeVisible();
-  await expect(page.getByRole("region", { name: "字典关系总览" })).toContainText("1 个事件 · 1 个节点");
-  await dictionaryIndex.getByRole("button", { name: "事件" }).click();
-  await dictionaryIndex.getByRole("button", { name: "筛选字典" }).click();
-  await dictionaryIndex.getByRole("combobox", { name: "领域" }).selectOption("git");
-  await page.getByRole("button", { name: "版本已保存 git.commit.created" }).click();
-  await expect(page.getByRole("article", { name: "版本已保存 词条" })).toContainText("repositories");
   await page.getByRole("button", { name: "设置" }).click();
   const settingsNavigation = page.getByRole("navigation", { name: "设置分类" });
   await expect(settingsNavigation.getByRole("group", { name: "数据空间" })).toBeVisible();
@@ -137,94 +117,18 @@ test("navigates across Flow, software data, opened repositories, and plugin mana
   await expect(page.getByPlaceholder("搜索插件")).toBeVisible();
   await expect(page.getByText("没有符合条件的插件。", { exact: true })).toBeVisible();
 });
-test("creates and runs a beginner Flow", async ({ page, tauri }) => {
+test("configures sidebar visibility with preferences saved before Flow was removed", async ({ page, tauri }) => {
+  await page.addInitScript(() => {
+    (window as unknown as MockWindow).__NA_SIDEBAR_PREFERENCES__ = {
+      version: 1,
+      order: ["flow", "git", "plugins", "settings"],
+      hidden: ["plugins"],
+    };
+  });
   await page.goto("/");
-  await page.getByRole("button", { name: "Flow" }).click();
-  await createSavedTwoNodeFlow(page);
-  await expect(page.getByRole("heading", { name: "同步笔记数据" })).toBeVisible();
-  await expect(page.getByRole("tabpanel", { name: "图" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "工作流图" })).toBeVisible();
-  await expect(page.getByRole("group", { name: "动作 同步数据中心" }).first()).toBeVisible();
-  await expectFlowGraphCleanlyLaidOut(page);
-  await expectFlowGraphOpticallyPlaced(page);
-  await expect(page.getByRole("complementary", { name: "焦点属性" })).toContainText("流程概览");
-  await expect(page.getByRole("button", { name: "缩小" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "放大" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "适应视图" })).toBeVisible();
-
-  await editSavedFlowGraph(page, tauri);
-
-  await page.getByRole("tab", { name: "YAML" }).click();
-  await expect(page.getByRole("tabpanel", { name: "YAML" })).toContainText("Comment: 同步笔记数据");
-  await expect(page.getByRole("tabpanel", { name: "YAML" })).toContainText("noteaura/store/sync-now@v1");
-  await page.getByRole("tab", { name: "图" }).click();
-  await page.getByRole("button", { name: "运行", exact: true }).click();
-  await expect(page.getByText("最近运行")).toHaveCount(0);
-  await expect(page.getByRole("complementary", { name: "运行历史" })).toBeVisible();
-  await expect(page.getByRole("article", { name: "同步笔记数据 运行详情" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "运行详情" })).toContainText("同步完成");
-  await page.getByRole("button", { name: "打开任务流" }).click();
-  const focusPanel = page.getByRole("complementary", { name: "焦点属性" });
-  await expect(focusPanel).toContainText("成功");
-  await page.getByRole("group", { name: "动作 同步数据中心" }).first().click();
-  await expect(focusPanel).toContainText("节点属性");
-  await expect(focusPanel).toContainText("noteaura/store/sync-now@v1");
-  await expect(focusPanel).toContainText("最近状态成功");
-  expect(await page.evaluate(() => ({
-    vertical: document.documentElement.scrollHeight <= document.documentElement.clientHeight,
-    horizontal: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-  }))).toEqual({ vertical: true, horizontal: true });
-  expect((await tauri.callsFor("flow_build_draft")).length).toBeGreaterThanOrEqual(1);
-  const [saveCall] = await tauri.callsFor("flow_save");
-  const saveRequest = saveCall.args.request as Record<string, unknown>;
-  expect(saveRequest.workflow).toContain("QueryLanguage: JSONata");
-  expect(saveRequest.workflow).toContain("Resource: noteaura/store/sync-now@v1");
-  for (const field of ["\non:", "\njobs:", "runs-on:", "timezone:"]) expect(saveRequest.workflow).not.toContain(field);
-  expect(saveRequest).toEqual(expect.objectContaining({ enabled: true, description: null,
-    trigger: { kind: "workflow_dispatch", filters: {} },
-  }));
-  expect(await tauri.callsFor("flow_run")).toHaveLength(1);
-});
-test("keeps the editable Flow canvas and inspector within stable page bounds", async ({ page, tauri }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Flow" }).click();
-  await expect.poll(async () => (await tauri.callsFor("flow_node_catalog")).length).toBeGreaterThanOrEqual(1);
-  await page.getByRole("complementary", { name: "Flow 列表" }).getByRole("button", { name: "新建 Flow" }).click();
-  for (let index = 0; index < 10; index += 1) {
-    await page.getByRole("button", { name: "添加节点" }).last().click();
-    const nodeLibrary = page.getByRole("dialog", { name: "添加节点" });
-    await expect(nodeLibrary).toBeVisible();
-    const bounds = await nodeLibrary.boundingBox();
-    const viewport = page.viewportSize();
-    expect(bounds).not.toBeNull();
-    expect(bounds!.x).toBeGreaterThanOrEqual(0);
-    expect(bounds!.y).toBeGreaterThanOrEqual(0);
-    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport!.width);
-    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(viewport!.height);
-    await nodeLibrary.getByRole("option", { name: /同步数据中心/ }).click();
-  }
-  const flowRegion = page.getByRole("region", { name: "流程" });
-  const canvas = page.getByRole("region", { name: "工作流画布" });
-  const inspector = page.getByRole("complementary", { name: "焦点属性" });
-  const currentStep = page.getByRole("group", { name: "编辑动作 sync-now-10" });
-  await expect(flowRegion).toBeVisible();
-  await expect(canvas).toBeVisible();
-  await expect(inspector).toContainText("节点设置 · 执行动作");
-  await expect(currentStep).toHaveClass(/selected/);
-  await page.getByRole("button", { name: "优化排版" }).click();
-  await expectFlowGraphCleanlyLaidOut(page);
-  expect(await canvas.evaluate((element) => ({
-    vertical: element.scrollHeight <= element.clientHeight,
-    horizontal: element.scrollWidth <= element.clientWidth,
-  }))).toEqual({ vertical: true, horizontal: true });
-  expect(await page.evaluate(() => ({
-    vertical: document.documentElement.scrollHeight <= document.documentElement.clientHeight,
-    horizontal: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-  }))).toEqual({ vertical: true, horizontal: true });
-});
-test("configures primary sidebar visibility from settings", async ({ page, tauri }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "设置" }).click();
+  const sidebar = page.getByTestId("primary-sidebar");
+  await expect(page.getByRole("heading", { name: "待记录" })).toBeVisible();
+  await sidebar.getByRole("button", { name: "设置", exact: true }).click();
   await expect(page.getByRole("button", { name: "切换笔记库：notes" })).toBeVisible();
   const settingsNavigation = page.getByRole("navigation", { name: "设置分类" });
   await expect(settingsNavigation.getByRole("button", { name: "侧边栏" })).toBeVisible();
@@ -233,14 +137,19 @@ test("configures primary sidebar visibility from settings", async ({ page, tauri
   await expect(page.getByText("主导航", { exact: true })).toBeVisible();
   await expect(page.getByText("底部功能", { exact: true })).toBeVisible();
 
-  await page.getByRole("switch", { name: "隐藏 Flow" }).click();
-  await expect(page.getByTestId("primary-sidebar").getByRole("button", { name: "Flow" })).toHaveCount(0);
+  const showPlugins = page.getByRole("switch", { name: "显示 插件", exact: true });
+  await expect(showPlugins).toBeVisible();
+  await expect(sidebar.getByRole("button", { name: "Flow", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("switch", { name: /Flow/ })).toHaveCount(0);
+  await expect(sidebar.getByRole("button", { name: "插件", exact: true })).toHaveCount(0);
+  await showPlugins.click();
+  await expect(sidebar.getByRole("button", { name: "插件", exact: true })).toBeVisible();
   await expect.poll(async () => (
     await tauri.callsFor("store_set")
   ).some((call) => call.args.key === "app.sidebar.preferences")).toBe(true);
 
-  await page.getByRole("switch", { name: "显示 Flow" }).click();
-  await expect(page.getByTestId("primary-sidebar").getByRole("button", { name: "Flow" })).toBeVisible();
+  await page.getByRole("switch", { name: "隐藏 插件", exact: true }).click();
+  await expect(sidebar.getByRole("button", { name: "插件", exact: true })).toHaveCount(0);
   await expect(page.getByRole("switch", { name: "隐藏 设置" })).toBeDisabled();
 });
 

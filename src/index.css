@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@source not "./modules/flow";
 
 @custom-variant dark (&:is(.dark *));
 

@@ -6,7 +6,7 @@
 ![GitHub repo size](https://img.shields.io/github/repo-size/ChenXuRiYue/NoteAura?style=flat-square)
 ![GitHub last commit](https://img.shields.io/github/last-commit/ChenXuRiYue/NoteAura?style=flat-square)
 
-NoteAura 是一个面向 **Git + Markdown 笔记仓库** 的桌面增强工具。它不替代你喜欢的编辑器，而是站在仓库旁边，把 Git 留痕、GitHub 备份、Pages 发布、自动化 Flow 和本地数据中心组织成一套更现代的笔记工作台。
+NoteAura 是一个面向 **Git + Markdown 笔记仓库** 的桌面增强工具。它不替代你喜欢的编辑器，而是站在仓库旁边，把 Git 留痕、GitHub 备份、Pages 发布和本地数据中心组织成一套更现代的笔记工作台。
 
 如果你喜欢用 Typora、Vim、VS Code 或普通文本编辑器写笔记，又希望笔记能自然沉淀出历史、发布站点、智能分析、长期记忆和自我激励，NoteAura 就是为这类工作流准备的。
 
@@ -31,7 +31,6 @@ NoteAura 是一个面向 **Git + Markdown 笔记仓库** 的桌面增强工具�
 - **不侵入编辑器**：继续使用你喜欢的 Markdown 编辑器和目录结构。
 - **把 Git log 变成笔记的生长记录**：提交、diff、分支和远端不只是工程工具，也可以成为创作轨迹、复盘素材和未来 Agent 的上下文。
 - **把 GitHub 变成备份与发布底座**：远程仓库负责跨设备迁移，Pages 仓库负责把笔记发布成可浏览的网站。
-- **把自动化留给 Flow**：用 ASL 状态机把构建、同步、提交、推送等动作组织成可复用流程。
 - **把长期配置沉入数据中心**：凭据、环境、Profile、发布任务和同步状态集中管理，为后续记忆与个性化助手打基础。
 
 ## 首版能力
@@ -40,7 +39,6 @@ NoteAura 是一个面向 **Git + Markdown 笔记仓库** 的桌面增强工具�
 | --- | --- | --- |
 | Git | 让每次笔记修改都有清晰留痕，可选择性提交、查看历史和 diff。 | 仓库打开、状态、文件 diff、提交、历史、分支、远端、凭据。 |
 | 发布 | 把 Markdown 笔记库构建成静态 HTML，并发布到 GitHub Pages 仓库。 | 发布任务、文档范围扫描、构建结果、一键构建/复制/commit/push。 |
-| Flow | 把重复动作沉淀成自动化流程，为后续 Agent 和定时任务留出接口。 | YAML Flow、事件目录、节点目录、启停、保存、删除、手动运行。 |
 | 数据 | 管理 NoteAura 自身的配置、环境和跨设备同步数据。 | 命名空间浏览、KV 搜索/删除/compact、Profile/环境、远程同步配置。 |
 
 ## 模块导览
@@ -98,34 +96,6 @@ Git 模块是整个应用的基础。它把笔记仓库的变更、提交、历�
 当前发布的构建结果如下（[NoteAura 文档发布 Demo](https://chenxuriyue.github.io/na-site-demo/pages/README.html)）
 
 <a href="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705152741858.png"><img src="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705152741858.png" alt="NoteAura published documentation demo" width="920"></a>
-
-### Flow：把重复的笔记动作自动化
-
-Flow 是 NoteAura 的自动化模块。它采用 ASL YAML 和受控 JSONata 子集，把事件、状态节点和执行结果连接起来，支持条件、并行、迭代、循环、重试与失败分支。当前可以管理 Flow、浏览事件/节点词典，并通过图或 YAML 查看和微调流程。
-
-#### Flow 管理
-
-在文件夹视图中创建、保存、启停、删除和运行 Flow，让常用流程可复用。
-
-<a href="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705141851518.png"><img src="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705141851518.png" alt="Flow management view" width="920"></a>
-
-#### YAML 草稿
-
-基于事件和节点生成或编辑 Flow YAML，适合把发布、同步、提交串成流程。
-
-<a href="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705141831839.png"><img src="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705141831839.png" alt="Flow YAML draft view" width="920"></a>
-
-#### 事件目录
-
-查看 Git、Store、Flow 等模块暴露的事件，为“发生什么时触发流程”提供入口。
-
-<a href="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705142048762.png"><img src="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705142048762.png" alt="Flow event catalog" width="920"></a>
-
-#### 节点目录
-
-查看可用 action 节点，例如构建笔记、同步目录、Git commit/push、数据中心同步。
-
-<a href="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705142100564.png"><img src="https://raw.githubusercontent.com/ChenXuRiYue/image-cloud/main/global/image-20260705142100564.png" alt="Flow node catalog" width="920"></a>
 
 ### 数据：为长期笔记助手保存上下文
 

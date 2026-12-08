@@ -1,7 +1,6 @@
-import { BooksIcon, CirclesThreeIcon, GearSixIcon, StackSimpleIcon } from "@phosphor-icons/react";
+import { BooksIcon, GearSixIcon, StackSimpleIcon } from "@phosphor-icons/react";
 
 import type { CoreModuleDescriptor } from "./types";
-import { FlowPanel } from "@/modules/flow/FlowPanel";
 import { GitPanel } from "@/modules/git/GitPanel";
 import { PluginManagerPanel } from "@/modules/plugin-manager/PluginManagerPanel";
 import { SettingsPanel } from "@/modules/settings/SettingsPanel";
@@ -14,14 +13,6 @@ export const coreModules: CoreModuleDescriptor[] = [
     description: "查看文件改动、保存版本和浏览版本历史。",
     icon: BooksIcon,
     panel: GitPanel,
-    fullHeight: true,
-  },
-  {
-    id: "flow",
-    name: "Flow",
-    description: "事件、节点与任务编排。",
-    icon: CirclesThreeIcon,
-    panel: FlowPanel,
     fullHeight: true,
   },
   {
