@@ -50,7 +50,7 @@ export function GitHubImagePanel() {
     return (
       <div className="text-muted-foreground flex min-h-48 items-center justify-center gap-2">
         <LoaderCircle className="size-4 animate-spin" />
-        <span className="na-body">正在读取图库与 Git 远程</span>
+        <span className="na-body">正在读取图库设置</span>
       </div>
     );
   }

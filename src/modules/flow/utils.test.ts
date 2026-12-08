@@ -27,7 +27,7 @@ describe("flow folder helpers", () => {
     ["schedule", "定时"],
     ["workflow_dispatch", "手动"],
     ["file_watch", "监听"],
-    ["git.commit.created", "Git 事件"],
+    ["git.commit.created", "笔记库事件"],
     ["store_changed", "事件"],
   ])("maps trigger %s to folder %s", (trigger, folder) => {
     expect(defaultFlowFolder(summary(trigger))).toBe(folder);

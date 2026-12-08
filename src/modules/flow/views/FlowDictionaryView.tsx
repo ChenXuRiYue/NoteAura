@@ -22,15 +22,15 @@ import {
 const domainNames: Record<string, string> = {
   app: "应用",
   ui: "界面",
-  git: "Git",
+  git: "笔记库",
   store: "数据",
   flow: "Flow",
 };
 
 const nodeTypeNames: Record<string, string> = {
   action: "动作",
-  commit: "提交",
-  git: "Git",
+  commit: "版本记录",
+  git: "笔记库",
   sync: "同步",
   validate: "校验",
 };

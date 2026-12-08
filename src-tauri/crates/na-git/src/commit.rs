@@ -41,19 +41,52 @@ impl GitRepo {
     /// 暂存指定文件(路径相对于仓库根目录)。
     pub fn stage_files(&self, paths: &[impl AsRef<Path>]) -> Result<()> {
         let mut index = self.repo.index()?;
-        for path in paths {
-            let p = path.as_ref();
-            // 如果文件已删除则从 index 移除,否则添加
-            let workdir = self.repo.workdir().unwrap_or(Path::new("."));
-            let full_path = workdir.join(p);
-            if full_path.exists() {
-                index.add_path(p)?;
-            } else {
-                index.remove_path(p)?;
-            }
-        }
+        self.add_working_files(&mut index, paths)?;
         index.write()?;
         Ok(())
+    }
+
+    fn add_working_files(&self, index: &mut git2::Index, paths: &[impl AsRef<Path>]) -> Result<()> {
+        let workdir = self.repo.workdir().unwrap_or(Path::new("."));
+        for path in paths {
+            let p = path.as_ref();
+            match workdir.join(p).symlink_metadata() {
+                Ok(_) => index.add_path(p)?,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => index.remove_path(p)?,
+                Err(error) => return Err(GitError::Internal(error.to_string())),
+            }
+        }
+        Ok(())
+    }
+
+    /// Record the selected working files while preserving unrelated index entries.
+    pub fn commit_selected_with_identity(
+        &self,
+        paths: &[impl AsRef<Path>],
+        message: &str,
+        identity: &CommitIdentity,
+    ) -> Result<CommitInfo> {
+        let mut index = self.repo.index()?;
+        if index.has_conflicts() {
+            return Err(GitError::Internal("存在尚未解决的文件冲突".to_string()));
+        }
+        let mut selected = git2::Index::new()?;
+        match self.repo.head() {
+            Ok(head) => selected.read_tree(&head.peel_to_tree()?)?,
+            Err(error) if error.code() == git2::ErrorCode::UnbornBranch => {}
+            Err(error) => return Err(error.into()),
+        }
+        self.add_working_files(&mut index, paths)?;
+        for path in paths.iter().map(AsRef::as_ref) {
+            if let Some(entry) = index.get_path(path, 0) {
+                selected.add(&entry)?;
+            } else {
+                selected.remove_path(path)?;
+            }
+        }
+        let tree_oid = selected.write_tree_to(&self.repo)?;
+        index.write()?;
+        self.commit_tree(tree_oid, message, identity)
     }
 
     /// 取消暂存指定文件(从 index 恢复为 HEAD 状态)。
@@ -116,6 +149,15 @@ impl GitRepo {
     ) -> Result<CommitInfo> {
         let mut index = self.repo.index()?;
         let tree_oid = index.write_tree()?;
+        self.commit_tree(tree_oid, message, identity)
+    }
+
+    fn commit_tree(
+        &self,
+        tree_oid: git2::Oid,
+        message: &str,
+        identity: &CommitIdentity,
+    ) -> Result<CommitInfo> {
         let tree = self.repo.find_tree(tree_oid)?;
 
         // 检查是否与 HEAD tree 相同(无变更)

@@ -14,8 +14,8 @@ export interface GitViewProps {
   recentRepos: string[];
   sessionGeneration: number;
   openRepository: (path: string) => Promise<void>;
+  openNoteLibrary: (path: string) => Promise<boolean>;
   refreshRepository: () => Promise<void>;
-  onStatusCountChange: (count: number) => void;
 }
 
 /** Git 二级视图描述 */

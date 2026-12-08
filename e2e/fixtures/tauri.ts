@@ -21,6 +21,8 @@ export type MockWindow = Window & {
   __NA_EMIT_NATIVE_EVENT__: (event: string, payload: unknown) => void;
   __NA_TAURI_CALLS__: InvokeCall[];
   __NA_FAIL_REPO__?: boolean;
+  __NA_PICKED_FOLDER__?: string;
+  __NA_ENABLE_HISTORY__?: boolean;
   __NA_FAIL_FLOW__?: boolean;
   __NA_EXTENSIONS__?: Record<string, unknown>[];
   __NA_EXTENSION_RESPONSES__?: Record<string, unknown>;
@@ -82,7 +84,8 @@ async function installTauriHarness(page: Page) {
         id: "0123456789abcdef",
         short_id: "0123456",
         message: "test: browser journey",
-        author: "Playwright",
+        author: "Example Author",
+        email: "author@example.test",
         time: "2026-07-21T00:00:00Z",
       },
       flow_list: [],
@@ -92,9 +95,9 @@ async function installTauriHarness(page: Page) {
         type: "git.commit.created",
         source: "noteaura://na-git",
         domain: "git",
-        summary: "提交已创建",
-        description: "Git 仓库创建了新的提交。",
-        trigger_description: "通过 Note Aura 创建 commit 成功后触发。",
+        summary: "版本已保存",
+        description: "笔记库保存了新版本。",
+        trigger_description: "通过 NoteAura 保存版本后触发。",
         stability: "stable",
         filters: ["repositories", "branches"],
         data_schema: { repo: "string", branch: "string", commit: "string" },
@@ -218,7 +221,12 @@ async function installTauriHarness(page: Page) {
         if (target.__NA_FAIL_REPO__ && ["get_workspace_info", "open_repo", "get_overview"].includes(command)) {
           throw new Error("repository unavailable");
         }
-        if (command === "open_repo") {
+        if (command === "plugin:dialog|open") return target.__NA_PICKED_FOLDER__ ?? null;
+        if (command === "plugin:dialog|message") return target.__NA_ENABLE_HISTORY__ ? "启用并打开" : "取消";
+        if (command === "open_note_library" && args.path === target.__NA_PICKED_FOLDER__ && !args.enableHistory) {
+          return null;
+        }
+        if (command === "open_repo" || command === "open_note_library") {
           overview.path = String(args.path);
           return { ...overview };
         }
@@ -226,7 +234,16 @@ async function installTauriHarness(page: Page) {
           return { ...(responses[command] as object), path: String(args.path ?? "") };
         }
         if (command === "commit_selected") {
-          return { ...(responses.commit_all as object), message: String(args.message ?? "") };
+          const entry = { ...(responses.commit_all as object), message: String(args.message ?? "") };
+          const savedPaths = args.paths as string[];
+          const changed = responses.get_status as { path: string }[];
+          responses.get_commit_files = changed.filter((file) => savedPaths.includes(file.path));
+          responses.get_status = changed.filter((file) => !savedPaths.includes(file.path));
+          responses.get_log = [entry];
+          return entry;
+        }
+        if (command === "get_commit_file_diff") {
+          return { ...(responses.get_file_diff as object), path: String(args.path ?? "") };
         }
         if (command === "commit_all") {
           return { ...(responses.commit_all as object), message: String(args.message ?? "") };

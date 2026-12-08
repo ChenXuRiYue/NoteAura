@@ -47,7 +47,7 @@ describe("application shell primary sidebar", () => {
 
     expect(sidebar.getByRole("button", { name: "附件" })).toBeVisible();
     expect(sidebar.queryByRole("button", { name: /^(展开|收起)$/ })).not.toBeInTheDocument();
-    fireEvent.click(sidebar.getByRole("button", { name: "Note Aura GitHub 项目仓库" }));
+    fireEvent.click(sidebar.getByRole("button", { name: "Note Aura 项目主页" }));
     expect(openUrl).toHaveBeenCalledWith("https://github.com/ChenXuRiYue/NoteAura");
   });
 
@@ -56,9 +56,9 @@ describe("application shell primary sidebar", () => {
     const sidebar = screen.getByTestId("primary-sidebar");
 
     fireEvent.click(screen.getByRole("button", { name: "打开图片预览" }));
-    const workspace = screen.getByRole("button", { name: /切换项目空间/ });
+    const workspace = screen.getByRole("button", { name: /切换笔记库/ });
     fireEvent.click(workspace);
-    expect(screen.getByRole("menu", { name: "项目空间" })).toBeVisible();
+    expect(screen.getByRole("menu", { name: "笔记库" })).toBeVisible();
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     expect(sidebar).toHaveAttribute("inert");
     expect(sidebar).toHaveAttribute("aria-hidden", "true");

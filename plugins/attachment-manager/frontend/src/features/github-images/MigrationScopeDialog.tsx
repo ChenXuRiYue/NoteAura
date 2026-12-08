@@ -254,7 +254,7 @@ function FolderScopeRow({
   const someSelected = selectedCount > 0 && !allSelected;
   const expanded = !collapsed.has(node.path);
   const hasChildren = node.children.length > 0;
-  const label = node.path ? `文件夹 ${node.path}` : "仓库根目录";
+  const label = node.path ? `文件夹 ${node.path}` : "笔记库根目录";
 
   return (
     <>
@@ -280,7 +280,7 @@ function FolderScopeRow({
           type="button"
           className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
           onClick={() => hasChildren && onToggleCollapsed(node.path)}
-          title={node.path || "仓库根目录"}
+          title={node.path || "笔记库根目录"}
         >
           {expanded && hasChildren
             ? <FolderOpen className="text-muted-foreground size-3.5 shrink-0" />

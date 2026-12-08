@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   File,
   FileCode2,
@@ -10,7 +10,6 @@ import {
   FolderTree,
 } from "lucide-react";
 
-import { Badge } from "@/shared/ui/badge";
 import { DiffViewer } from "./DiffViewer";
 import { ResizeHandle } from "@/shared/components/ResizeHandle";
 import { cn } from "@/shared/lib/utils";
@@ -41,6 +40,7 @@ export interface DiffPanelProps {
   checked?: Set<string>;
   /** 勾选变更回调 */
   onCheckedChange?: (checked: Set<string>) => void;
+  fileListFooter?: ReactNode;
 }
 
 // ─── Tree helpers ─────────────────────────────────────────────────────
@@ -70,15 +70,23 @@ function buildTree(files: DiffFileEntry[]): TreeNode[] {
       current = existing.children;
     }
   }
-  function sortNodes(nodes: TreeNode[]) {
+  function compactAndSortNodes(nodes: TreeNode[]) {
     nodes.sort((a, b) => {
       if (a.isDir && !b.isDir) return -1;
       if (!a.isDir && b.isDir) return 1;
       return a.name.localeCompare(b.name);
     });
-    for (const n of nodes) { if (n.isDir) sortNodes(n.children); }
+    for (const node of nodes) {
+      if (!node.isDir) continue;
+      while (node.children.length === 1 && node.children[0].isDir) {
+        const child = node.children[0];
+        node.name += `/${child.name}`;
+        node.children = child.children;
+      }
+      compactAndSortNodes(node.children);
+    }
   }
-  sortNodes(root);
+  compactAndSortNodes(root);
   return root;
 }
 
@@ -115,59 +123,17 @@ function PathIcon({ path }: { path: string }) {
   }
 }
 
-function kindBadge(kind: string): string {
+function changeLabel(kind: string): string {
   switch (kind) {
-    case "Added": return "A";
-    case "Modified": return "M";
-    case "Deleted": return "D";
-    case "Renamed": return "R";
-    case "TypeChanged": return "T";
-    case "Untracked": return "U";
-    case "Conflicted": return "C";
-    default: return "?";
+    case "Added":
+    case "Untracked": return "新增";
+    case "Modified": return "修改";
+    case "Deleted": return "删除";
+    case "Renamed": return "改名";
+    case "TypeChanged": return "类型变化";
+    case "Conflicted": return "冲突";
+    default: return "改动";
   }
-}
-
-function kindBadgeClass(kind: string): string {
-  switch (kind) {
-    case "Added": return "bg-green-600/10 text-green-700 dark:text-green-400";
-    case "Modified": return "bg-yellow-600/10 text-yellow-700 dark:text-yellow-400";
-    case "Deleted": return "bg-red-600/10 text-red-700 dark:text-red-400";
-    case "Renamed": return "bg-blue-600/10 text-blue-700 dark:text-blue-400";
-    case "TypeChanged": return "bg-purple-600/10 text-purple-700 dark:text-purple-400";
-    case "Untracked": return "bg-sky-600/10 text-sky-700 dark:text-sky-400";
-    case "Conflicted": return "bg-destructive/10 text-destructive";
-    default: return "bg-muted text-muted-foreground";
-  }
-}
-
-function StatusBadge({ kind }: { kind: string }) {
-  return (
-    <Badge
-      variant="secondary"
-      className={cn(
-        "h-4 w-4 shrink-0 justify-center p-0 text-[9px] font-bold",
-        kindBadgeClass(kind),
-      )}
-      title={kind}
-    >
-      {kindBadge(kind)}
-    </Badge>
-  );
-}
-
-function StatusCell({ kind, selected = false }: { kind?: string; selected?: boolean }) {
-  return (
-    <span
-      className={cn(
-        "sticky right-1.5 z-10 ml-2 flex shrink-0 justify-center rounded-sm py-0.5 pl-1",
-        selected ? "bg-accent" : "bg-background group-hover:bg-accent/40",
-      )}
-      style={{ width: STATUS_COLUMN_WIDTH }}
-    >
-      {kind ? <StatusBadge kind={kind} /> : null}
-    </span>
-  );
 }
 
 function SelectionCheckbox({
@@ -204,7 +170,6 @@ function SelectionCheckbox({
 
 const TREE_BASE_PADDING = 4;
 const TREE_INDENT = 16;
-const STATUS_COLUMN_WIDTH = 28;
 const CHECKBOX_COLUMN_WIDTH = 14;
 const ICON_COLUMN_WIDTH = 16;
 
@@ -224,7 +189,7 @@ function FileTreeNode({
     return (
       <div>
         <div
-          className="group flex cursor-pointer items-center gap-1 rounded py-0.5 text-xs text-muted-foreground hover:bg-accent/50"
+          className="flex cursor-pointer items-center gap-1 rounded py-0.5 pr-2 text-xs text-muted-foreground hover:bg-accent/50"
           style={{ paddingLeft: `${TREE_BASE_PADDING + depth * TREE_INDENT}px` }}
           onClick={() => onToggleDir(node.path)}
         >
@@ -245,8 +210,6 @@ function FileTreeNode({
             <Folder className="size-3.5 text-muted-foreground/70" />
           </span>
           <span className="shrink-0 whitespace-nowrap">{node.name}</span>
-          <span className="min-w-4 flex-1" />
-          <StatusCell />
         </div>
         {isExpanded && node.children.map((child) => (
           <FileTreeNode key={child.path} node={child} depth={depth + 1} selectedFile={selectedFile}
@@ -261,7 +224,7 @@ function FileTreeNode({
   const isSelected = selectedFile === file.path;
   return (
     <div
-      className={cn("group flex cursor-pointer items-center gap-1.5 rounded py-0.5 text-xs transition-colors",
+      className={cn("flex cursor-pointer items-center gap-1.5 rounded py-0.5 pr-2 text-xs transition-colors",
         isSelected ? "bg-accent" : "hover:bg-accent/40")}
       style={{
         paddingLeft: `${TREE_BASE_PADDING + depth * TREE_INDENT + 13}px`,
@@ -280,16 +243,14 @@ function FileTreeNode({
       <span className="flex shrink-0 items-center justify-center" style={{ width: ICON_COLUMN_WIDTH }}>
         <PathIcon path={file.path} />
       </span>
-      <span className="shrink-0 whitespace-nowrap">{node.name}</span>
-      <span className="min-w-4 flex-1" />
-      <StatusCell kind={file.kind} selected={isSelected} />
+      <span className="shrink-0 whitespace-nowrap" title={changeLabel(file.kind)}>{node.name}</span>
     </div>
   );
 }
 
 // ─── Main Component ───────────────────────────────────────────────────
 
-export function DiffPanel({ files, fetchDiff, checkable = false, checked, onCheckedChange }: DiffPanelProps) {
+export function DiffPanel({ files, fetchDiff, checkable = false, checked, onCheckedChange, fileListFooter }: DiffPanelProps) {
   const [viewMode, setViewMode] = useState<"tree" | "flat">("tree");
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [fileDiff, setFileDiff] = useState<DiffPatch | null>(null);
@@ -367,12 +328,13 @@ export function DiffPanel({ files, fetchDiff, checkable = false, checked, onChec
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       {/* 左:文件列表 */}
-      <div className="flex min-h-0 shrink-0 flex-col border-r border-border/30" style={{ width: `${leftWidth}px` }}>
-        <div className="flex items-center gap-2 border-b border-border/30 px-2 py-1.5">
+      <aside aria-label="文件列表" className="flex min-h-0 shrink-0 flex-col border-r border-border/30" style={{ width: `${leftWidth}px` }}>
+        <div className="flex shrink-0 items-center gap-2 border-b border-border/30 px-2 py-1.5">
           {checkable && (
             <>
               <input type="checkbox" checked={files.length > 0 && checkedSet.size === files.length}
-                onChange={toggleAll} className="size-3 accent-primary" />
+                onChange={toggleAll} disabled={!onCheckedChange || files.length === 0}
+                aria-label="全选文件" className="size-3 accent-primary" />
               <span className="text-[11px] text-muted-foreground">已选 {checkedSet.size}/{files.length}</span>
             </>
           )}
@@ -392,7 +354,7 @@ export function DiffPanel({ files, fetchDiff, checkable = false, checked, onChec
         <div className="na-thin-scroll min-h-0 flex-1 overflow-auto overscroll-contain" data-diff-file-list>
           <div className="w-max min-w-full py-1 pb-3">
             {files.length === 0 ? (
-              <p className="px-3 py-4 text-center text-xs text-muted-foreground">无文件</p>
+              <p className="px-3 py-4 text-center text-xs text-muted-foreground">{checkable ? "没有待记录的改动" : "这个版本没有文件改动"}</p>
             ) : viewMode === "tree" ? (
               tree.map((node) => (
                 <FileTreeNode key={node.path} node={node} depth={0} selectedFile={selectedFile}
@@ -402,7 +364,7 @@ export function DiffPanel({ files, fetchDiff, checkable = false, checked, onChec
             ) : (
               [...files].sort((a, b) => a.path.localeCompare(b.path)).map((file) => (
                 <div key={file.path} onClick={() => selectFile(file.path)}
-                  className={cn("group flex cursor-pointer items-center gap-1.5 rounded py-0.5 pl-2 text-xs transition-colors",
+                  className={cn("flex cursor-pointer items-center gap-1.5 rounded px-2 py-0.5 text-xs transition-colors",
                     selectedFile === file.path ? "bg-accent" : "hover:bg-accent/40")}>
                   <span className="flex shrink-0 items-center justify-center" style={{ width: CHECKBOX_COLUMN_WIDTH }}>
                     {checkable && (
@@ -416,23 +378,26 @@ export function DiffPanel({ files, fetchDiff, checkable = false, checked, onChec
                   <span className="flex shrink-0 items-center justify-center" style={{ width: ICON_COLUMN_WIDTH }}>
                     <PathIcon path={file.path} />
                   </span>
-                  <span className="shrink-0 whitespace-nowrap text-muted-foreground">{file.path}</span>
-                  <span className="min-w-4 flex-1" />
-                  <StatusCell kind={file.kind} selected={selectedFile === file.path} />
+                  <span className="shrink-0 whitespace-nowrap text-muted-foreground" title={changeLabel(file.kind)}>{file.path}</span>
                 </div>
               ))
             )}
           </div>
         </div>
-      </div>
+        {fileListFooter && (
+          <div className="shrink-0 border-t border-border/50 p-2">
+            {fileListFooter}
+          </div>
+        )}
+      </aside>
 
       {/* 拖拽分隔条 */}
       <ResizeHandle direction="horizontal" size={leftWidth} onResize={setLeftWidth} minSize={140} snapTo={220} />
 
       {/* 右:Diff 预览 */}
       <div className="min-h-0 w-0 flex-1 overflow-hidden">
-          {!selectedFile && (
-            <div className="flex h-40 items-center justify-center text-xs text-muted-foreground">选择文件查看变更</div>
+          {!selectedFile && files.length > 0 && (
+            <div className="flex h-40 items-center justify-center text-xs text-muted-foreground">选择文件查看改动</div>
           )}
           {selectedFile && diffLoading && (
             <div className="flex h-40 items-center justify-center text-xs text-muted-foreground">加载中…</div>
@@ -441,7 +406,7 @@ export function DiffPanel({ files, fetchDiff, checkable = false, checked, onChec
             <DiffViewer patch={fileDiff.patch} filePath={fileDiff.path} additions={fileDiff.additions} deletions={fileDiff.deletions} />
           )}
           {selectedFile && !diffLoading && !fileDiff && (
-            <div className="flex h-40 items-center justify-center text-xs text-muted-foreground">无法加载 diff</div>
+            <div className="flex h-40 items-center justify-center text-xs text-muted-foreground">无法加载文件对比</div>
           )}
       </div>
     </div>

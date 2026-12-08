@@ -267,7 +267,7 @@ export function CapturePanel({
                 <Search className="size-8 text-muted-foreground" />
                 <div className="na-body-strong">{totalCount > 0 ? "没有符合条件的文档" : "还没有扫描结果"}</div>
                 <p className="na-caption max-w-sm text-muted-foreground">
-                  {totalCount > 0 ? "调整筛选条件后再查看。" : "选择仓库后会自动识别 README、doc、docs、notes 等文档目录。"}
+                  {totalCount > 0 ? "调整筛选条件后再查看。" : "选择笔记来源后会自动识别 README、doc、docs、notes 等文档目录。"}
                 </p>
               </div>
             )}

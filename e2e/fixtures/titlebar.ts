@@ -181,7 +181,7 @@ export const test = base.extend<{ titlebar: TitlebarHarness }>({
         expect(sample.hitBrand, label).toBe(true);
         const header = page.locator(".na-workbench-header");
         await expect(header).toHaveCount(1);
-        await header.getByRole("button", { name: "Note Aura GitHub 项目仓库" }).click();
+        await header.getByRole("button", { name: "Note Aura 项目主页" }).click();
         await expect(page.getByTestId("primary-sidebar").getByRole("button", { name: "设置", exact: true })).toBeInViewport();
         expect(errors, label).toEqual([]);
       },
@@ -228,9 +228,9 @@ async function measure(page: Page, zoom: number) {
     const secondary = document.querySelector(".na-secondary-sidebar");
     const bounds = brand.getBoundingClientRect();
     return {
-      header: rect(header), brand: rect(brand), icon: rect(required(".na-workbench-header .na-app-brand svg")),
+      header: rect(header), brand: rect(brand), icon: rect(required(".na-workbench-header .na-app-brand img")),
       body: rect(required(".na-workbench-body")), sidebar: rect(required(".na-app-sidebar")),
-      primaryButton: rect(required('.na-app-sidebar nav button[aria-label="Git"]')),
+      primaryButton: rect(required('.na-app-sidebar nav button[aria-label="笔记库"]')),
       secondary: secondary && rect(secondary),
       secondaryButton: secondary && rect(required(".na-secondary-sidebar nav button")),
       controls: rect(required("[data-test-native-controls]")),

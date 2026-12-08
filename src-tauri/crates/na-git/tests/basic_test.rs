@@ -19,6 +19,49 @@ fn setup_repo() -> (TempDir, GitRepo) {
 }
 
 #[test]
+fn selected_versions_preserve_files_staged_outside_the_app() {
+    let dir = TempDir::new().unwrap();
+    assert!(GitRepo::open_working_folder(dir.path()).unwrap().is_none());
+    let repo = GitRepo::init(dir.path()).unwrap();
+    assert!(GitRepo::open_working_folder(dir.path()).unwrap().is_some());
+    let identity = CommitIdentity {
+        name: "Note Aura".into(),
+        email: "noteaura@local".into(),
+    };
+    assert!(repo.log(10).unwrap().is_empty());
+    fs::write(dir.path().join("journal.md"), "first\n").unwrap();
+    fs::write(dir.path().join("inbox.md"), "inbox\n").unwrap();
+    repo.stage_files(&["inbox.md"]).unwrap();
+    let first = repo
+        .commit_selected_with_identity(&["journal.md"], "First version", &identity)
+        .unwrap();
+    let paths = repo.commit_files(&first.id).unwrap();
+    assert_eq!(paths.len(), 1);
+    assert_eq!(paths[0].path.to_str(), Some("journal.md"));
+    let remaining = repo.status().unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].path.to_str(), Some("inbox.md"));
+    assert!(remaining[0].staged);
+
+    fs::write(dir.path().join("journal.md"), "intermediate\n").unwrap();
+    repo.stage_files(&["journal.md"]).unwrap();
+    fs::write(dir.path().join("journal.md"), "latest\n").unwrap();
+    let diff = repo.diff_file("journal.md").unwrap();
+    assert!(diff.patch.contains("-first"));
+    assert!(diff.patch.contains("+latest"));
+    assert!(!diff.patch.contains("intermediate"));
+
+    fs::remove_file(dir.path().join("journal.md")).unwrap();
+    let second = repo
+        .commit_selected_with_identity(&["journal.md"], "Remove entry", &identity)
+        .unwrap();
+    let paths = repo.commit_files(&second.id).unwrap();
+    assert_eq!(paths.len(), 1);
+    assert_eq!(paths[0].kind, ChangeKind::Deleted);
+    assert!(repo.status().unwrap()[0].staged);
+}
+
+#[test]
 fn test_open_and_is_repo() {
     let (dir, _repo) = setup_repo();
 

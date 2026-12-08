@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { Check, ChevronDown, FolderGit2, FolderOpen, RefreshCw } from "lucide-react";
+import { Check, ChevronDown, Folder, FolderOpen, RefreshCw } from "lucide-react";
 
 import { cn } from "@/shared/lib/utils";
 import { useWorkspaceRepository } from "./WorkspaceRepository";
@@ -10,14 +10,14 @@ function repoName(path: string) {
 }
 
 export function WorkspaceSwitcher() {
-  const { overview, recentRepos, openRepository, refreshRepository } = useWorkspaceRepository();
+  const { overview, recentRepos, openNoteLibrary, refreshRepository } = useWorkspaceRepository();
   const [menuOpen, setMenuOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const path = overview?.path;
-  const label = path ? repoName(path) : "选择项目空间";
+  const label = path ? repoName(path) : "选择笔记库";
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -40,10 +40,9 @@ export function WorkspaceSwitcher() {
     try {
       const selected = await selectPath();
       if (!selected) return;
-      await openRepository(selected);
-      closeMenu();
-    } catch (cause) {
-      setError(String(cause));
+      if (await openNoteLibrary(selected)) closeMenu();
+    } catch {
+      setError("无法打开笔记库，请检查文件夹是否存在，以及应用是否有读写权限。");
     }
   };
 
@@ -70,7 +69,7 @@ export function WorkspaceSwitcher() {
           ref={trigger}
           type="button"
           className="na-nav-control flex h-7 max-w-full items-center gap-1.5 px-2"
-          aria-label={`切换项目空间：${label}`}
+          aria-label={`切换笔记库：${label}`}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           title={path ?? label}
@@ -84,7 +83,7 @@ export function WorkspaceSwitcher() {
             setMenuOpen(true);
           }}
         >
-          <FolderGit2 className="size-4 shrink-0" aria-hidden="true" />
+          <Folder className="size-4 shrink-0" aria-hidden="true" />
           <span className="na-body-strong truncate">{label}</span>
           <ChevronDown className="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
         </button>
@@ -93,17 +92,17 @@ export function WorkspaceSwitcher() {
           <div
             ref={menu}
             role="menu"
-            aria-label="项目空间"
+            aria-label="笔记库"
             onKeyDown={handleMenuKeys}
             className="absolute top-[calc(100%+0.5rem)] left-1/2 w-72 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded-md border bg-popover text-popover-foreground shadow-lg"
           >
             {path && (
               <div className="na-caption truncate border-b px-3 py-2 text-muted-foreground" title={path}>
-                {overview.current_branch} · {path}
+                {path}
               </div>
             )}
             {recentRepos.length > 0 && (
-              <div role="group" aria-label="最近仓库" className="max-h-60 overflow-y-auto p-1">
+              <div role="group" aria-label="最近打开的笔记库" className="max-h-60 overflow-y-auto p-1">
                 {recentRepos.map((repo) => (
                   <button
                     key={repo}
@@ -113,7 +112,7 @@ export function WorkspaceSwitcher() {
                     className="na-nav-control flex w-full min-w-0 items-center gap-2 px-2 py-1.5 text-left"
                     onClick={() => void selectRepository(() => repo)}
                   >
-                    {path === repo ? <Check className="size-4 shrink-0" /> : <FolderGit2 className="size-4 shrink-0" />}
+                    {path === repo ? <Check className="size-4 shrink-0" /> : <Folder className="size-4 shrink-0" />}
                     <span className="min-w-0">
                       <span className="na-body-strong block truncate">{repoName(repo)}</span>
                       <span className="na-caption block truncate" title={repo}>{repo}</span>
@@ -133,7 +132,7 @@ export function WorkspaceSwitcher() {
                 </button>
               )}
               <button type="button" role="menuitem" className="na-caption flex h-8 items-center gap-1.5 rounded px-2 hover:bg-accent" onClick={() => void selectRepository(() => open({ directory: true, multiple: false }))}>
-                <FolderOpen className="size-3.5" /> 打开仓库
+                <FolderOpen className="size-3.5" /> 打开文件夹
               </button>
             </div>
           </div>

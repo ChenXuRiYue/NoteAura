@@ -252,7 +252,7 @@ export function WorkspaceConfigPanel({
                         <div className="rounded-md border border-dashed bg-background px-4 py-5 text-center">
                           <div className="na-body-strong">暂无已配置工作仓库</div>
                           <p className="na-caption mt-1 text-muted-foreground">
-                            先到 Git 模块的远程配置中打开、Clone 或绑定仓库,然后点击刷新远程配置。
+                            请在「设置 → Git → 已打开仓库」中配置来源，然后刷新列表。
                           </p>
                           <Button size="sm" variant="outline" className="mt-3" onClick={onRefreshRemoteConfigs}>
                             <RefreshCw className="size-3.5" />

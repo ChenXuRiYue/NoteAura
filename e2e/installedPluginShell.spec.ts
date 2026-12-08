@@ -56,7 +56,7 @@ for (const theme of ["light", "dark"] as const) {
       const frame = page.frameLocator("iframe");
       await expect(page.getByText(`正在加载 ${plugin.title}`, { exact: true })).toHaveCount(0);
       await expect(header).toHaveCount(1);
-      await expect(header.getByRole("button", { name: "切换项目空间：notes" })).toBeVisible();
+      await expect(header.getByRole("button", { name: "切换笔记库：notes" })).toBeVisible();
       await expect(body).toHaveCount(1);
       await expect(frame.locator(".na-workbench-header, .na-workbench-body, .na-secondary-sidebar")).toHaveCount(0);
       const rail = body.getByRole("complementary", { name: `${plugin.title} 分类` });

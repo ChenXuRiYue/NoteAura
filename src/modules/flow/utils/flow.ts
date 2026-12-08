@@ -6,7 +6,7 @@ export function defaultFlowFolder(summary: FlowSummary) {
   if (trigger === "schedule") return "定时";
   if (trigger === "workflow_dispatch") return "手动";
   if (trigger === "file_watch") return "监听";
-  if (trigger.startsWith("git.")) return "Git 事件";
+  if (trigger.startsWith("git.")) return "笔记库事件";
   return "事件";
 }
 

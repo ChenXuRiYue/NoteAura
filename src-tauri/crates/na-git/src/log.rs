@@ -21,7 +21,11 @@ impl GitRepo {
     /// `limit` 为 0 表示不限制(慎用)
     pub fn log(&self, limit: usize) -> Result<Vec<LogEntry>> {
         let mut revwalk = self.repo.revwalk()?;
-        revwalk.push_head()?;
+        match self.repo.head() {
+            Ok(head) => revwalk.push_ref(head.name().unwrap_or("HEAD"))?,
+            Err(error) if error.code() == git2::ErrorCode::UnbornBranch => return Ok(Vec::new()),
+            Err(error) => return Err(error.into()),
+        }
         revwalk.set_sorting(Sort::TIME)?;
 
         let mut entries = Vec::new();

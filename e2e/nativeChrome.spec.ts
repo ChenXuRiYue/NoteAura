@@ -11,12 +11,12 @@ test.describe("@titlebar-regression", () => {
       await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), cycle % 2 === 1);
       for (const zoom of [1, 0.8, 1.25, 1.5, 2, 1.5, 1, 0.8, 1]) {
         await titlebar.zoom(zoom);
-        for (const module of ["Git", "Flow", "插件", "设置"]) {
+        for (const module of ["笔记库", "Flow", "插件", "设置"]) {
           await page.getByTestId("primary-sidebar").getByRole("button", { name: module, exact: true }).click();
           await titlebar.check(`cycle ${cycle + 1}, zoom ${zoom}, ${module}`);
         }
-        await page.getByTestId("primary-sidebar").getByRole("button", { name: "Git", exact: true }).click();
-        const repository = page.getByRole("button", { name: /切换项目空间/ });
+        await page.getByTestId("primary-sidebar").getByRole("button", { name: "笔记库", exact: true }).click();
+        const repository = page.getByRole("button", { name: /切换笔记库/ });
         await repository.click();
         await expect(page.getByRole("menu")).toBeVisible();
         await repository.click();

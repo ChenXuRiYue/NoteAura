@@ -36,6 +36,15 @@ impl GitRepo {
         Ok(Self { repo })
     }
 
+    pub fn open_working_folder(path: &Path) -> Result<Option<Self>> {
+        match Repository::discover(path) {
+            Ok(repo) if repo.workdir().is_some() => Ok(Some(Self { repo })),
+            Ok(_) => Err(GitError::NotARepo(path.to_path_buf())),
+            Err(error) if error.code() == git2::ErrorCode::NotFound && path.is_dir() => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     /// 在指定路径初始化新仓库。
     pub fn init(path: impl AsRef<Path>) -> Result<Self> {
         let repo = Repository::init(path)?;

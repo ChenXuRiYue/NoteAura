@@ -3,7 +3,6 @@ import {
   CheckCircle2,
   ExternalLink,
   FolderOpen,
-  GitBranch,
   Globe2,
   Loader2,
   Play,
@@ -14,7 +13,6 @@ import {
 import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/lib/utils";
 
-import { credentialLabel } from "../publish";
 import { formatDuration, shortPath } from "../state";
 import { usePersistedRunFocus } from "../hooks/usePersistedRunFocus";
 import type { SiteBuildReport, SitePublishReport, SiteRunRecord, SiteWorkspaceGroup } from "../types";
@@ -57,7 +55,7 @@ function TaskSummary({
         <div className="min-w-0">
           <div className="na-title-panel truncate">{task.name || "未命名任务"}</div>
           <p className="na-caption mt-0.5 truncate text-muted-foreground">
-            {task.sourceRepoPath ? shortPath(task.sourceRepoPath) : "未绑定源仓库"}
+            {task.sourceRepoPath ? shortPath(task.sourceRepoPath) : "未选择笔记来源"}
           </p>
         </div>
         <Button size="sm" variant="outline" onClick={onEditTask}>
@@ -67,16 +65,16 @@ function TaskSummary({
       </div>
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex min-w-0 items-start gap-2 rounded-md bg-muted/35 px-3 py-2">
-          <GitBranch className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+          <FolderOpen className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
           <div className="min-w-0">
-            <div className="na-caption text-muted-foreground">源仓库</div>
+            <div className="na-caption text-muted-foreground">笔记来源</div>
             <div className="na-body-strong truncate">{task.sourceRepoPath ? shortPath(task.sourceRepoPath) : "未配置"}</div>
           </div>
         </div>
         <div className="flex min-w-0 items-start gap-2 rounded-md bg-muted/35 px-3 py-2">
           <Globe2 className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
           <div className="min-w-0">
-            <div className="na-caption text-muted-foreground">发布仓库</div>
+            <div className="na-caption text-muted-foreground">发布位置</div>
             <div className="na-body-strong truncate">
               {target ? (target.targetRepoName || target.targetRepoUrl) : "未配置"}
             </div>
@@ -106,9 +104,9 @@ function ReadinessHint({
   onEditScope: () => void;
 }) {
   const items: { label: string; ready: boolean; onFix: () => void; fixLabel: string }[] = [
-    { label: "源仓库", ready: hasSourceRepo, onFix: onEditTask, fixLabel: "去配置" },
+    { label: "笔记来源", ready: hasSourceRepo, onFix: onEditTask, fixLabel: "去配置" },
     { label: "文档范围", ready: hasDocumentScope, onFix: onEditScope, fixLabel: "去勾选" },
-    { label: "发布仓库", ready: hasPublishTarget, onFix: onEditTask, fixLabel: "去配置" },
+    { label: "发布位置", ready: hasPublishTarget, onFix: onEditTask, fixLabel: "去配置" },
   ];
   const missing = items.filter((item) => !item.ready);
   if (missing.length === 0) return null;
@@ -160,24 +158,22 @@ function BuildOutputDetails({ report }: { report: SiteBuildReport }) {
 }
 
 function PublishDetails({ report }: { report: SitePublishReport }) {
-  const shortCommit = report.commit?.slice(0, 7) ?? "无新提交";
+  const shortCommit = report.commit?.slice(0, 7) ?? "没有新版本";
   return (
     <div className="rounded-md border bg-background p-3">
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <CheckCircle2 className="size-4 shrink-0 text-primary" />
           <div className="truncate na-body-strong">
-            {report.pushed ? "已推送" : "已生成"}
+            {report.pushed ? "已上传" : "已生成"}
           </div>
         </div>
         <Badge variant="secondary" className="h-5 px-1.5 na-caption">{shortCommit}</Badge>
       </div>
       <div className="mt-3 grid gap-x-4 text-[12px] sm:grid-cols-2">
-        <Metric label="分支" value={`${report.remoteName}/${report.branch}`} />
-        <Metric label="Pages 源" value={`${report.branch} ${report.publishDir === "/" ? "/root" : `/${report.publishDir}`}`} />
-        <Metric label="复制" value={`${report.copiedFileCount} 文件`} />
-        <Metric label="变更" value={`${report.changedCount} 项`} />
-        <Metric label="凭证" value={report.credentialRef ? `${credentialLabel(report.credentialMode)} / ${report.credentialRef}` : credentialLabel(report.credentialMode)} />
+        <Metric label="发布目录" value={report.publishDir === "/" ? "/" : `/${report.publishDir}`} />
+        <Metric label="已复制" value={`${report.copiedFileCount} 个文件`} />
+        <Metric label="文件改动" value={`${report.changedCount} 项`} />
         <Metric label="耗时" value={formatDuration(report.durationMs)} />
       </div>
       <div className="mt-3 truncate font-mono text-[11px] text-muted-foreground" title={report.publishPath}>
@@ -235,7 +231,7 @@ function ExecutionRecordDetails({ record, now }: { record: SiteRunRecord; now: n
         <Metric label="类型" value={kindLabel} />
         {typeof record.pageCount === "number" && <Metric label="页面" value={String(record.pageCount)} />}
         {typeof record.assetCount === "number" && <Metric label="资源" value={String(record.assetCount)} />}
-        {record.commit && <Metric label="提交" value={record.commit.slice(0, 7)} />}
+        {record.commit && <Metric label="发布版本" value={record.commit.slice(0, 7)} />}
       </div>
       <p className="na-caption mt-3 text-muted-foreground" title={record.message}>{record.message}</p>
     </section>
@@ -409,7 +405,7 @@ export function BuildResultPanel({
                   <div className="min-w-0">
                     <div className="na-title-panel">最近输出</div>
                     <p className="na-caption mt-0.5 truncate text-muted-foreground">
-                      构建生成静态站点；发布会构建后同步、提交并推送到发布仓库。
+                      构建会生成静态站点。发布还会将生成的站点上传到发布位置。
                     </p>
                   </div>
                   {buildReport && (
@@ -445,7 +441,7 @@ export function BuildResultPanel({
                   <CheckCircle2 className="size-8 text-muted-foreground" />
                   <div className="na-body-strong mt-2">还没有执行详情</div>
                   <p className="na-caption mt-1 max-w-sm text-muted-foreground">
-                    点击「构建」或「发布」后，这里会显示输出目录、链接检查、提交和推送信息。
+                    点击「构建」或「发布」后，这里会显示输出目录、链接检查和发布结果。
                   </p>
                 </section>
               )

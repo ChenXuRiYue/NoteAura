@@ -25,10 +25,10 @@ use config::{
 pub(crate) fn flow_node_definitions() -> Vec<FlowNodeDefinition> {
     vec![FlowNodeDefinition {
         uses: "noteaura/git/push@v1".to_string(),
-        name: "推送分支".to_string(),
+        name: "上传笔记库版本".to_string(),
         node_type: "git".to_string(),
-        summary: "把指定仓库分支推送到远程".to_string(),
-        description: "使用宿主认证配置将本地分支推送到指定 remote。".to_string(),
+        summary: "将笔记库中已保存的版本上传到指定位置".to_string(),
+        description: "使用该位置在设置中配置的访问凭据。".to_string(),
         inputs_schema: std::collections::BTreeMap::from([
             ("repo".to_string(), "string".to_string()),
             ("remote".to_string(), "string".to_string()),

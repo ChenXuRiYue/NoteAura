@@ -1,4 +1,4 @@
-import { Folder, GitBranch, Images, Plus, Settings2 } from "lucide-react";
+import { Folder, Cloud, Images, Plus, Settings2 } from "lucide-react";
 
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
@@ -24,7 +24,7 @@ export function ImageLibraryHome({
         <Images className="size-4" />
         <div>
           <h2 className="na-title-panel">图库配置</h2>
-          <div className="text-muted-foreground na-caption">{libraries.length} 个 Git 远程绑定</div>
+          <div className="text-muted-foreground na-caption">{libraries.length} 个图库</div>
         </div>
         <Button className="ml-auto" size="sm" onClick={onAdd} disabled={loading}>
           <Plus />
@@ -59,14 +59,14 @@ export function ImageLibraryHome({
                   </div>
                   <div className="text-muted-foreground na-caption mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                     <span className="flex min-w-0 items-center gap-1">
-                      <GitBranch className="size-3" />
-                      <span className="truncate">{library.remote?.url ?? library.suggestedRemoteUrl ?? "未选择 Git 远程"}</span>
+                      <Cloud className="size-3" />
+                      <span className="truncate">{library.remote?.url ?? library.suggestedRemoteUrl ?? "未设置存储位置"}</span>
                     </span>
                     <span>{library.branch}</span>
-                    <span className="flex items-center gap-1"><Folder className="size-3" />{library.directory || "仓库根目录"}</span>
+                    <span className="flex items-center gap-1"><Folder className="size-3" />{library.directory || "图库根目录"}</span>
                   </div>
                 </div>
-                <Button variant="ghost" size="icon" onClick={() => onManage(library)} title="管理图库仓库">
+                <Button variant="ghost" size="icon" onClick={() => onManage(library)} title="图库设置">
                   <Settings2 />
                 </Button>
               </div>
