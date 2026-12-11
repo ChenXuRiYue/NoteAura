@@ -134,7 +134,7 @@ function AppShell() {
   return (
     <SidebarPreferencesProvider value={sidebarPreferencesController}>
       <TooltipProvider delayDuration={300}>
-        <div className="na-app-shell">
+        <div className="na-app-shell" data-plugin-fullscreen={extensionModalBackdrop === "fullscreen" || undefined}>
           {/* 左侧侧边栏 */}
           <aside
             data-testid="primary-sidebar"

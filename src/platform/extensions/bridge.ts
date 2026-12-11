@@ -74,7 +74,7 @@ function isPluginModalStateMessage(
     && message.apiVersion === EXTENSION_API_VERSION
     && message.sessionId === sessionId
     && typeof message.open === "boolean"
-    && (message.backdrop === "standard" || message.backdrop === "immersive");
+    && (message.backdrop === "standard" || message.backdrop === "immersive" || message.backdrop === "fullscreen");
 }
 
 function currentTheme(): "light" | "dark" {
@@ -117,6 +117,7 @@ export function attachExtensionBridge(
       return;
     }
     if (isPluginModalStateMessage(event.data, sessionId)) {
+      if (event.data.backdrop === "fullscreen" && !ready) return;
       const nextBackdrop = event.data.open ? event.data.backdrop : null;
       if (nextBackdrop !== modalBackdrop) {
         modalBackdrop = nextBackdrop;

@@ -27,6 +27,7 @@ export type MockWindow = Window & {
   __NA_SIDEBAR_PREFERENCES__?: SidebarPreferences;
   __NA_EXTENSIONS__?: Record<string, unknown>[];
   __NA_EXTENSION_RESPONSES__?: Record<string, unknown>;
+  __NA_EXTENSION_RESPONSE_SEQUENCES__?: Record<string, unknown[]>;
   __NA_NATIVE_WIDTH__?: number;
   __NA_NATIVE_SCALE__?: number;
   __NA_NATIVE_FULLSCREEN__?: boolean;
@@ -193,7 +194,8 @@ async function installTauriHarness(page: Page) {
           const method = args.method === "backend.invoke"
             ? String((args.payload as Record<string, unknown>).method)
             : String(args.method);
-          return target.__NA_EXTENSION_RESPONSES__?.[method] ?? null;
+          const sequence = target.__NA_EXTENSION_RESPONSE_SEQUENCES__?.[method];
+          return sequence?.length ? sequence.shift() : target.__NA_EXTENSION_RESPONSES__?.[method] ?? null;
         }
         if (target.__NA_FAIL_REPO__ && ["get_workspace_info", "open_repo", "get_overview"].includes(command)) {
           throw new Error("repository unavailable");

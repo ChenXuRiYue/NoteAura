@@ -265,6 +265,19 @@
     box-shadow: 0 1px 5px rgb(0 0 0 / 6%);
   }
 
+  .na-app-shell[data-plugin-fullscreen] > .na-app-sidebar,
+  .na-app-shell[data-plugin-fullscreen] .na-workbench-header,
+  .na-app-shell[data-plugin-fullscreen] .na-workbench-navigation {
+    display: none;
+  }
+
+  .na-app-shell[data-plugin-fullscreen] .na-workbench-body {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
   .na-module-panel,
   .na-module-body {
     position: relative;

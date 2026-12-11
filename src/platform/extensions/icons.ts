@@ -6,6 +6,7 @@ import {
   CloudArrowUpIcon,
   CodeIcon,
   DatabaseIcon,
+  DoorOpenIcon,
   GlobeIcon,
   GraphIcon,
   ImageSquareIcon,
@@ -30,8 +31,10 @@ const extensionIcons: Record<string, Icon> = {
   "cloud-arrow-up": CloudArrowUpIcon,
   code: CodeIcon,
   database: DatabaseIcon,
+  "door-open": DoorOpenIcon,
   globe: GlobeIcon,
   "image-square": ImageSquareIcon,
+  library: DoorOpenIcon,
   paperclip: LinkSimpleHorizontalIcon,
   scan: ScanIcon,
   search: MagnifyingGlassIcon,
@@ -45,6 +48,7 @@ const extensionIcons: Record<string, Icon> = {
 
 const legacyPluginIcons: Record<string, Icon> = {
   "dev.noteaura.attachment-manager": LinkSimpleHorizontalIcon,
+  "dev.noteaura.library": DoorOpenIcon,
   "dev.noteaura.site-publisher": CloudArrowUpIcon,
 };
 

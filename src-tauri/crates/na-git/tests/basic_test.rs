@@ -19,6 +19,35 @@ fn setup_repo() -> (TempDir, GitRepo) {
 }
 
 #[test]
+fn history_pages_keep_the_original_head_after_saving_a_version() {
+    let (dir, repo) = setup_repo();
+    let unborn = TempDir::new().unwrap();
+    assert_eq!(GitRepo::init(unborn.path()).unwrap().history_head().unwrap(), None);
+    for version in 1..=4 {
+        fs::write(dir.path().join("hello.md"), version.to_string()).unwrap();
+        repo.stage_all().unwrap();
+        repo.commit(&format!("version {version}")).unwrap();
+    }
+
+    let head = repo.history_head().unwrap().unwrap();
+    let snapshot = repo.history_page(&head, 0, 10).unwrap();
+    let first = repo.history_page(&head, 0, 2).unwrap();
+
+    fs::write(dir.path().join("hello.md"), "new").unwrap();
+    repo.stage_all().unwrap();
+    repo.commit("new version").unwrap();
+    assert_ne!(repo.history_head().unwrap().as_deref(), Some(head.as_str()));
+
+    let remaining = repo.history_page(&head, 2, 10).unwrap();
+    assert_eq!(snapshot.len(), 5);
+    assert_eq!(
+        first.iter().chain(&remaining).map(|row| &row.id).collect::<Vec<_>>(),
+        snapshot.iter().map(|row| &row.id).collect::<Vec<_>>(),
+    );
+    assert!(repo.history_page(&head, 5, 10).unwrap().is_empty());
+}
+
+#[test]
 fn selected_versions_preserve_files_staged_outside_the_app() {
     let dir = TempDir::new().unwrap();
     assert!(GitRepo::open_working_folder(dir.path()).unwrap().is_none());

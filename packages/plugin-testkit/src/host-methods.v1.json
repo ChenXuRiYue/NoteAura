@@ -122,6 +122,45 @@
       ]
     },
     {
+      "method": "git.history",
+      "permission": "git:read",
+      "description": "分页读取版本标题、时间和标识。下一页沿用首批返回的 head，并传入 nextOffset。",
+      "cases": [
+        {
+          "id": "git.history.empty",
+          "kind": "success",
+          "payload": { "head": null, "offset": 0, "limit": 512 },
+          "result": { "head": null, "entries": [], "nextOffset": null }
+        }
+      ]
+    },
+    {
+      "method": "git.versionFiles",
+      "permission": "git:read",
+      "description": "列出指定版本涉及的文件路径。",
+      "cases": [
+        {
+          "id": "git.versionFiles.note",
+          "kind": "success",
+          "payload": { "versionId": "0123456789abcdef0123456789abcdef01234567" },
+          "result": ["notes/reading.md"]
+        }
+      ]
+    },
+    {
+      "method": "git.versionFile",
+      "permission": "git:read",
+      "description": "读取历史文本预览。返回 text、unsupported、too_large 或 missing。文件删除时优先显示上一版文本并标记 removed。",
+      "cases": [
+        {
+          "id": "git.versionFile.text",
+          "kind": "success",
+          "payload": { "versionId": "0123456789abcdef0123456789abcdef01234567", "path": "notes/reading.md" },
+          "result": { "status": "text", "content": "# Reading\n", "removed": false, "truncated": false }
+        }
+      ]
+    },
+    {
       "method": "flow.list",
       "permission": "flow:read",
       "description": "读取可用 Flow 摘要。",

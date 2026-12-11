@@ -55,7 +55,7 @@ export interface ExtensionPluginReadyMessage {
   sessionId: string;
 }
 
-export type ExtensionModalBackdrop = "standard" | "immersive";
+export type ExtensionModalBackdrop = "standard" | "immersive" | "fullscreen";
 
 export interface ExtensionPluginModalStateMessage {
   type: "noteaura:modal-state";

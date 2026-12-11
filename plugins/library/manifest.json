@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": "1",
+  "id": "dev.noteaura.library",
+  "name": "笔记记忆宫殿",
+  "icon": "lucide:door-open",
+  "description": "选择一张地图，在三维空间浏览笔记文件与版本记录。",
+  "version": "0.3.0",
+  "publisher": "Note Aura",
+  "contributes": {
+    "views": [
+      {
+        "id": "library.main",
+        "title": "笔记记忆宫殿",
+        "description": "选择地图，漫游你的笔记书架。",
+        "location": "activitybar",
+        "entry": "frontend/dist/index.html"
+      }
+    ]
+  },
+  "permissions": ["repository:read", "files:read", "git:read"]
+}
