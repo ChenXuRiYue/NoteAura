@@ -1,18 +1,14 @@
-import type { CatalogMode, FileEntry, VersionEntry } from "./model";
+import type { FileEntry } from "./model";
 
-type Catalog =
-  | { mode: "files"; root: string; entries: FileEntry[]; truncated: boolean }
-  | { mode: "versions"; root: string; entries: VersionEntry[]; available: boolean };
+type Catalog = { root: string; entries: FileEntry[]; truncated: boolean };
 
-interface HistoryPage {
-  head: string | null;
-  entries: VersionEntry[];
-  nextOffset: number | null;
-}
+export type Unavailable = { status: "unsupported" | "too_large" | "missing" };
 
 export type FilePreview =
-  | { status: "text"; content: string; removed: boolean; truncated: boolean }
-  | { status: "unsupported" | "too_large" | "missing" };
+  | { status: "text"; content: string; truncated: boolean }
+  | Unavailable;
+
+export type ImagePreview = { status: "image"; dataUrl: string } | Unavailable;
 
 let host: MessagePort | undefined;
 let sessionId: string | undefined;
@@ -63,52 +59,27 @@ async function invoke<T>(method: string, payload: object = {}): Promise<T> {
   });
 }
 
-export async function readCatalog(mode: CatalogMode, signal: AbortSignal): Promise<Catalog> {
+export async function readCatalog(signal: AbortSignal): Promise<Catalog> {
   const workspace = await invoke<{ active_repo: string | null }>("workspace.info");
   signal.throwIfAborted();
   const root = workspace.active_repo ?? "";
-  if (mode === "files") {
-    if (!root) return { mode, root, entries: [], truncated: false };
-    const scan = await invoke<{ entries: (FileEntry & { kind: string })[]; truncated: boolean }>("files.scan", {
-      root,
-      options: { maxDepth: 128, maxEntries: 100_000, exclude: [".git", ".obsidian"] },
-    });
-    signal.throwIfAborted();
-    const entries = scan.entries.filter(({ kind, path }) => kind === "file" && !path.split("/").some((part) => part.startsWith(".")));
-    return { mode, root, entries, truncated: scan.truncated };
-  }
-  if (!root) return { mode, root, entries: [], available: false };
-  let head: string | null = null;
-  let offset = 0;
-  const entries: VersionEntry[] = [];
-  try {
-    for (;;) {
-      signal.throwIfAborted();
-      const page: HistoryPage = await invoke("git.history", { head, offset, limit: 512 });
-      signal.throwIfAborted();
-      entries.push(...page.entries);
-      if (page.nextOffset === null) break;
-      if (!page.head || page.nextOffset <= offset || (head && page.head !== head)) {
-        throw new Error("版本历史分页不一致，请刷新");
-      }
-      head = page.head;
-      offset = page.nextOffset;
-    }
-    return { mode, root, entries, available: true };
-  } catch (error) {
-    if (error instanceof Error && error.message === "repository_not_open") {
-      return { mode, root, entries: [], available: false };
-    }
-    throw error;
-  }
+  if (!root) return { root, entries: [], truncated: false };
+  const scan = await invoke<{ entries: (FileEntry & { kind: string })[]; truncated: boolean }>("files.scan", {
+    root,
+    options: { maxDepth: 128, maxEntries: 100_000, exclude: [".git", ".obsidian"] },
+  });
+  signal.throwIfAborted();
+  const entries = scan.entries.filter(({ kind, path }) => kind === "file" && !path.split("/").some((part) => part.startsWith(".")));
+  return { root, entries, truncated: scan.truncated };
 }
 
-export function readVersionFiles(versionId: string) {
-  return invoke<string[]>("git.versionFiles", { versionId });
+export function readWorkspaceImage(root: string, path: string) {
+  return invoke<ImagePreview>("files.readImage", { root, path });
 }
 
-export function readVersionFile(versionId: string, path: string) {
-  return invoke<FilePreview>("git.versionFile", { versionId, path });
+export async function openWebsite(url: string, demo: boolean) {
+  if (demo) window.open(url, "_blank", "noopener,noreferrer");
+  else await invoke("shell.openUrl", { url });
 }
 
 export async function readWorkspaceFile(root: string, path: string): Promise<FilePreview> {
@@ -117,7 +88,7 @@ export async function readWorkspaceFile(root: string, path: string): Promise<Fil
       root, path, maxBytes: 128 * 1024,
     });
     if (content.includes("\0")) return { status: "unsupported" };
-    return { status: "text", content, truncated, removed: false };
+    return { status: "text", content, truncated };
   } catch (error) {
     if (error instanceof Error && error.message.startsWith("file is not valid UTF-8:")) {
       return { status: "unsupported" };

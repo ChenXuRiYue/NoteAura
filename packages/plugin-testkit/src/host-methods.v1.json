@@ -277,6 +277,25 @@
       ]
     },
     {
+      "method": "files.readImage",
+      "permission": "files:read",
+      "description": "读取已授权工作区中的图片，返回 image、unsupported、too_large 或 missing。图片上限为 12 MiB。",
+      "cases": [
+        {
+          "id": "files.readImage.svg",
+          "kind": "success",
+          "payload": { "root": "workspace", "path": "assets/chart.svg" },
+          "result": { "status": "image", "dataUrl": "data:image/svg+xml;base64,PHN2Zy8+" }
+        },
+        {
+          "id": "files.readImage.denied",
+          "kind": "error",
+          "payload": { "root": "/outside-workspace", "path": "assets/chart.svg" },
+          "error": "file_root_not_authorized"
+        }
+      ]
+    },
+    {
       "method": "git.pathUpdate.prepare",
       "permission": "git:write",
       "description": "为受限 pathspec 创建 Git 更新操作。",

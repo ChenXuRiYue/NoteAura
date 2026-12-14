@@ -59,6 +59,7 @@ fn public_host_methods_match_the_plugin_testkit_contract() {
     let expected = BTreeSet::from([
         "backend.invoke",
         "files.list",
+        "files.readImage",
         "files.readText",
         "files.replaceTree",
         "files.scan",

@@ -277,6 +277,18 @@ impl FileWorkspace {
         self.read_text_internal(relative_path, max_bytes)
     }
 
+    /// Read a complete file within the byte limit. None means it is too large.
+    pub fn read_bytes(&self, relative_path: &str, max_bytes: usize) -> Result<Option<Vec<u8>>> {
+        validate_limit("max_bytes", max_bytes, HARD_MAX_BYTES)?;
+        let file = self.open_file(relative_path)?;
+        if file.metadata()?.len() > max_bytes as u64 {
+            return Ok(None);
+        }
+        let mut bytes = Vec::new();
+        file.take(max_bytes as u64 + 1).read_to_end(&mut bytes)?;
+        Ok((bytes.len() <= max_bytes).then_some(bytes))
+    }
+
     fn scan_directory(
         &self,
         dir: &Path,
@@ -309,14 +321,8 @@ impl FileWorkspace {
     }
 
     fn read_text_internal(&self, relative_path: &str, max_bytes: usize) -> Result<TextFile> {
-        let path = self.resolve_existing(relative_path, false)?;
-        let metadata = fs::symlink_metadata(&path)?;
-        if !metadata.is_file() {
-            return Err(FileError::NotFile(relative_path.to_owned()));
-        }
-
         let mut bytes = Vec::with_capacity(max_bytes.saturating_add(1));
-        File::open(path)?
+        self.open_file(relative_path)?
             .take(max_bytes as u64 + 1)
             .read_to_end(&mut bytes)?;
         let truncated = bytes.len() > max_bytes;
@@ -327,6 +333,14 @@ impl FileWorkspace {
             content,
             truncated,
         })
+    }
+
+    fn open_file(&self, relative_path: &str) -> Result<File> {
+        let path = self.resolve_existing(relative_path, false)?;
+        if !fs::symlink_metadata(&path)?.is_file() {
+            return Err(FileError::NotFile(relative_path.to_owned()));
+        }
+        Ok(File::open(path)?)
     }
 
     fn resolve_existing(&self, relative: &str, allow_empty: bool) -> Result<PathBuf> {

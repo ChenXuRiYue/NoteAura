@@ -12,19 +12,8 @@ import {
   disposeRoom, GALLERY_WIDTH, shelfPose,
 } from "./room";
 
-export type CameraMode = "overview" | "walk";
-export type MoveDirection = "forward" | "back" | "left" | "right";
-export type QuickView = "left" | "aisle" | "right";
-
-const movementKeys: Record<string, MoveDirection> = {
-  KeyW: "forward", ArrowUp: "forward",
-  KeyS: "back", ArrowDown: "back",
-  KeyA: "left", ArrowLeft: "left",
-  KeyD: "right", ArrowRight: "right",
-};
-
 const BOOK_TRAVEL = 0.084;
-const WALK_EDGE = GALLERY_WIDTH / 2 - 1.04;
+const FLOOR_EDGE = GALLERY_WIDTH / 2 - 1.04;
 const END_CLEARANCE = 0.52;
 const DISPLAY_CLEARANCE = 1.65;
 const VIEW_DISTANCE = 27;
@@ -37,7 +26,6 @@ export function createLibraryScene(
   onHover: (book: Book | null) => void,
   onSelect: (book: Book) => void,
   onBayChange: (bay: number) => void,
-  onViewChange: (view: QuickView | null) => void,
 ) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -89,16 +77,11 @@ export function createLibraryScene(
   destination.visible = false;
   scene.add(destination);
 
-  let mode: CameraMode = "overview";
   let books: readonly Book[] = [];
   let bayCount = 1;
   let display: ReturnType<typeof makeDisplay> | null = null;
   let currentBay = -1;
-  let quickView: QuickView | null = "aisle";
-  let inspectedShelf: number | null = null;
-  let sprinting = false;
   let frame = 0;
-  let previousTime = 0;
   let ambientFrame = 0;
   let dirty = true;
   let pointer: { id: number; x: number; y: number; moved: boolean } | null = null;
@@ -110,8 +93,6 @@ export function createLibraryScene(
     started: number;
     duration: number;
   } | null = null;
-  const keys = new Set<string>();
-  const controls = new Set<MoveDirection>();
   const raycaster = new THREE.Raycaster();
   const cursor = new THREE.Vector2();
   const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -191,8 +172,6 @@ export function createLibraryScene(
 
   function draw(now: number) {
     frame = 0;
-    const elapsed = previousTime ? Math.min((now - previousTime) / 1000, 0.05) : 0;
-    previousTime = now;
     if (travel) {
       const progress = Math.min(1, Math.max(0, (now - travel.started) / travel.duration));
       const eased = progress * progress * (3 - 2 * progress);
@@ -200,21 +179,6 @@ export function createLibraryScene(
       if (progress === 1) travel = null;
       else frame = requestAnimationFrame(draw);
       dirty = true;
-    } else if (mode === "walk" && (keys.size > 0 || controls.size > 0)) {
-      const active = new Set([...keys].map((key) => movementKeys[key]));
-      for (const direction of controls) active.add(direction);
-      const forward = Number(active.has("forward")) - Number(active.has("back"));
-      const right = Number(active.has("right")) - Number(active.has("left"));
-      const speed = elapsed * (sprinting ? 7.2 : 4.2) / (Math.hypot(forward, right) || 1);
-      const yaw = camera.rotation.y;
-      const x = camera.position.x + (right * Math.cos(yaw) - forward * Math.sin(yaw)) * speed;
-      const z = camera.position.z + (-right * Math.sin(yaw) - forward * Math.cos(yaw)) * speed;
-      camera.position.x = THREE.MathUtils.clamp(x, -WALK_EDGE, WALK_EDGE);
-      camera.position.z = THREE.MathUtils.clamp(z, walkLimit(), -END_CLEARANCE);
-      dirty = true;
-      frame = requestAnimationFrame(draw);
-    } else {
-      previousTime = 0;
     }
     for (const [book, pull] of pulls) {
       const elapsed = THREE.MathUtils.clamp((now - pull.start) / 170, 0, 1);
@@ -245,20 +209,6 @@ export function createLibraryScene(
       renderer.render(scene, camera);
     }
     dirty = false;
-  }
-
-  function reset() {
-    stop();
-    clearTarget();
-    if (mode === "overview") {
-      camera.position.set(0, lanterns ? 1.37 : 1.76, -0.56);
-      camera.lookAt(0, animateMoon ? 2.99 : 2.12, -8.0);
-    } else {
-      camera.position.set(0, 1.67, -1.0);
-      camera.lookAt(0, 1.67, -8.0);
-    }
-    setQuickView("aisle");
-    invalidate();
   }
 
   function resize() {
@@ -296,16 +246,16 @@ export function createLibraryScene(
     return nearest;
   }
 
-  function walkLimit() {
+  function floorLimit() {
     return endWall.position.z + (display ? DISPLAY_CLEARANCE : END_CLEARANCE);
   }
 
   function floorAtPointer() {
     const hit = raycaster.ray.intersectPlane(floor, floorHit);
-    if (!hit || Math.abs(hit.x) > WALK_EDGE
+    if (!hit || Math.abs(hit.x) > FLOOR_EDGE
       || hit.z < -bayCount * BAY_DEPTH || hit.z > 0
       || hit.distanceToSquared(camera.position) > VIEW_DISTANCE ** 2) return null;
-    hit.z = THREE.MathUtils.clamp(hit.z, walkLimit(), -END_CLEARANCE);
+    hit.z = THREE.MathUtils.clamp(hit.z, floorLimit(), -END_CLEARANCE);
     return hit;
   }
 
@@ -350,17 +300,9 @@ export function createLibraryScene(
     canvas.style.cursor = "";
   }
 
-  function setQuickView(view: QuickView | null, shelf: number | null = null) {
-    inspectedShelf = shelf;
-    if (quickView === view) return;
-    quickView = view;
-    onViewChange(view);
-  }
-
   function travelTo(to: THREE.Vector3) {
-    stop();
+    stopMovement();
     clearTarget();
-    setQuickView(null);
     if (reducedMotion.matches) {
       camera.position.copy(to);
     } else {
@@ -374,57 +316,18 @@ export function createLibraryScene(
     invalidate();
   }
 
-  function snapCamera(x: number, height: number, z: number, yaw: number, pitch = 0) {
-    stop();
-    clearTarget();
-    camera.position.set(x, height, z);
-    camera.rotation.set(pitch, yaw, 0, "YXZ");
-    invalidate();
-  }
-
   function bayAtCamera() {
     return Math.floor(-camera.position.z / BAY_DEPTH);
   }
 
-  function inspectShelf(index: number) {
-    const { x, z, angle } = shelfPose(index);
-    snapCamera(x + Math.sin(angle) * 2.98, 1.62, z, angle);
-    setQuickView(x < 0 ? "left" : "right", index);
-  }
-
-  function showView(view: QuickView) {
-    if (view === "aisle") {
-      snapCamera(0, mode === "walk" ? 1.67 : 2.16, camera.position.z, 0);
-      setQuickView("aisle");
-      return;
-    }
-    const side = view === "left" ? 0 : 1;
-    const first = bayAtCamera() * CASES_PER_BAY + side;
-    const second = first + 2;
-    const z = camera.position.z;
-    const nearest = Math.abs(shelfPose(first).z - z) <= Math.abs(shelfPose(second).z - z) ? first : second;
-    // A second press swaps between the front and rear cabinets on that side.
-    inspectShelf(inspectedShelf === first ? second : inspectedShelf === second ? first : nearest);
-  }
-
-  function goToBay(index: number) {
-    if (index < 0 || index >= bayCount) return;
-    if (inspectedShelf !== null) {
-      inspectShelf(index * CASES_PER_BAY + inspectedShelf % CASES_PER_BAY);
-      return;
-    }
-    snapCamera(0, mode === "walk" ? 1.67 : 2.16, -index * BAY_DEPTH - 1, 0);
-    setQuickView("aisle");
-  }
-
   function stepBay(offset: -1 | 1) {
-    goToBay(bayAtCamera() + offset);
-  }
-
-  function turnAround() {
-    const { x, y, z } = camera.position;
-    snapCamera(x, y, z, camera.rotation.y + Math.PI, camera.rotation.x);
-    setQuickView(null);
+    const index = bayAtCamera() + offset;
+    if (index < 0 || index >= bayCount) return;
+    stopMovement();
+    clearTarget();
+    camera.position.set(0, 2.16, -index * BAY_DEPTH - 1);
+    camera.rotation.set(0, 0, 0);
+    invalidate();
   }
 
   function onPointerDown(event: PointerEvent) {
@@ -454,9 +357,8 @@ export function createLibraryScene(
   }
 
   function rotateView(horizontal: number, vertical: number) {
-    travel = null;
+    stopMovement();
     clearTarget();
-    setQuickView(null);
     camera.rotation.y -= horizontal * 0.0055;
     camera.rotation.x = THREE.MathUtils.clamp(camera.rotation.x - vertical * 0.0055, -1.05, 1.05);
     invalidate();
@@ -498,47 +400,14 @@ export function createLibraryScene(
 
   function onKeyDown(event: KeyboardEvent) {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const action = shortcuts[event.code];
-    if (action && Object.hasOwn(shortcuts, event.code)) {
-      event.preventDefault();
-      if (!event.repeat || event.code === "PageUp" || event.code === "PageDown") action();
-      return;
-    }
-    if (mode !== "walk") return;
-    sprinting = event.shiftKey;
-    if (!Object.hasOwn(movementKeys, event.code)) return;
+    if (event.code !== "PageUp" && event.code !== "PageDown") return;
     event.preventDefault();
-    travel = null;
-    clearTarget();
-    setQuickView(null);
-    keys.add(event.code);
-    invalidate();
+    stepBay(event.code === "PageUp" ? -1 : 1);
   }
-  const shortcuts: Record<string, () => void> = {
-    KeyQ: () => showView("left"),
-    KeyF: () => showView("aisle"),
-    KeyE: () => showView("right"),
-    KeyR: turnAround,
-    PageUp: () => stepBay(-1),
-    PageDown: () => stepBay(1),
-    Home: reset,
-  };
-  const onKeyUp = (event: KeyboardEvent) => {
-    keys.delete(event.code);
-    sprinting = event.shiftKey;
-  };
-  function stop() {
-    keys.clear();
-    controls.clear();
-    sprinting = false;
+
+  function stopMovement() {
     travel = null;
-    previousTime = 0;
   }
-  const onCanvasBlur = () => {
-    keys.clear();
-    sprinting = false;
-    clearTarget();
-  };
 
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
@@ -551,20 +420,20 @@ export function createLibraryScene(
   const leave = () => { if (!pointer) clearTarget(); };
   canvas.addEventListener("pointerleave", leave);
   canvas.addEventListener("keydown", onKeyDown);
-  canvas.addEventListener("keyup", onKeyUp);
-  canvas.addEventListener("blur", onCanvasBlur);
-  window.addEventListener("blur", stop);
+  canvas.addEventListener("blur", clearTarget);
+  window.addEventListener("blur", stopMovement);
   if (animated) {
     document.addEventListener("visibilitychange", updateAmbience);
     reducedMotion.addEventListener("change", updateAmbience);
   }
   endWall.position.z = -bayCount * BAY_DEPTH;
-  reset();
+  camera.position.set(0, lanterns ? 1.37 : 1.76, -0.56);
+  camera.lookAt(0, animateMoon ? 2.99 : 2.12, -8.0);
   resize();
 
   return {
     setBooks(value: readonly Book[]) {
-      stop();
+      stopMovement();
       if (display) {
         scene.remove(display.group);
         disposeRoom(display.group);
@@ -581,22 +450,12 @@ export function createLibraryScene(
         glaze.scale.y = bayCount * BAY_DEPTH + (lanterns ? 60 : 0);
         glaze.position.z = endWall.position.z / 2;
       }
-      camera.position.z = Math.max(camera.position.z, walkLimit());
-      if (inspectedShelf !== null && inspectedShelf >= bayCount * CASES_PER_BAY) setQuickView(null);
+      camera.position.z = Math.max(camera.position.z, floorLimit());
       for (const index of bays.keys()) unloadBay(index);
       currentBay = -1;
       clearTarget();
       pulls.clear();
       invalidate();
-    },
-    setMode(value: CameraMode) {
-      if (mode === value) return;
-      mode = value;
-      stop();
-      clearTarget();
-      if (inspectedShelf === null) camera.position.y = mode === "walk" ? 1.67 : 2.16;
-      invalidate();
-      if (mode === "walk") canvas.focus({ preventScroll: true });
     },
     markBook(book: Book | null) {
       outline.visible = book !== null;
@@ -610,32 +469,17 @@ export function createLibraryScene(
       invalidate();
     },
     focusBook(book: Book) {
-      stop();
+      stopMovement();
       clearTarget();
       const angle = shelfPose(book.bookcase).angle;
       const target = bookPosition(book);
       target.y += bookDimensions(book).y / 2;
       camera.position.set(target.x + Math.sin(angle) * 1.27, target.y + 0.09, target.z);
       camera.lookAt(target);
-      setQuickView(null);
       invalidate();
     },
-    move(direction: MoveDirection, pressed: boolean) {
-      if (mode !== "walk") return;
-      if (pressed) {
-        travel = null;
-        clearTarget();
-        setQuickView(null);
-        controls.add(direction);
-      }
-      else controls.delete(direction);
-      invalidate();
-    },
-    showView,
     stepBay,
-    turnAround,
-    stopMovement: stop,
-    reset,
+    stopMovement,
     dispose() {
       disposed = true;
       if (glaze) {
@@ -649,7 +493,7 @@ export function createLibraryScene(
         reducedMotion.removeEventListener("change", updateAmbience);
       }
       observer.disconnect();
-      window.removeEventListener("blur", stop);
+      window.removeEventListener("blur", stopMovement);
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerUp);
@@ -658,8 +502,7 @@ export function createLibraryScene(
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("pointerleave", leave);
       canvas.removeEventListener("keydown", onKeyDown);
-      canvas.removeEventListener("keyup", onKeyUp);
-      canvas.removeEventListener("blur", onCanvasBlur);
+      canvas.removeEventListener("blur", clearTarget);
       cancelAnimationFrame(frame);
       for (const index of bays.keys()) unloadBay(index);
       scene.remove(entrance, endWall);

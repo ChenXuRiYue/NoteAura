@@ -1,7 +1,7 @@
 import * as THREE from "three";
 
 import { canvasTexture, contactShadowTexture, paperEdgeTexture, randomSource } from "./gallery-materials";
-import { formatVersionTime, parentFolder, type Book } from "./model";
+import { parentFolder, type Book } from "./model";
 
 function cover(book: Book) {
   return canvasTexture(384, 540, (ctx) => {
@@ -46,7 +46,7 @@ function cover(book: Book) {
     ctx.fillText(title.length > 12 ? title.slice(0, 11).join("") + "…" : title.join(""), 0, 139, 270);
     ctx.fillRect(-32, 180, 64, 2);
     ctx.font = "22px 'Songti SC', serif";
-    ctx.fillText(book.kind === "file" ? parentFolder(book.path) : formatVersionTime(book.time), 0, 249, 265);
+    ctx.fillText(parentFolder(book.path), 0, 249, 265);
   });
 }
 

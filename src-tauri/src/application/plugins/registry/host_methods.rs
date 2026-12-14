@@ -12,6 +12,7 @@ use crate::application::flow::commands::flow_records_from_data;
 use crate::application::git::remote::{add_remote, get_remote_configs};
 use crate::AppState;
 
+use super::image_preview::workspace_image;
 use super::path_update;
 use super::payload::{field, optional_field, serialize};
 use super::state::ExtensionRegistry;
@@ -25,7 +26,9 @@ pub(super) fn required_permission(method: &str) -> Option<&'static str> {
             Some("git:read")
         }
         "flow.list" => Some("flow:read"),
-        "files.list" | "files.scan" | "files.search" | "files.readText" => Some("files:read"),
+        "files.list" | "files.scan" | "files.search" | "files.readText" | "files.readImage" => {
+            Some("files:read")
+        }
         "files.replaceTree" => Some("files:write"),
         "git.pathUpdate.prepare" | "git.pathUpdate.commit" | "repositories.addRemote" => {
             Some("git:write")
@@ -85,6 +88,10 @@ pub(super) fn dispatch(
                 field(&payload, "path")?,
                 optional_field(&payload, "maxBytes")?,
             )?)
+        }
+        "files.readImage" => {
+            let root = extension_file_root(&state, &payload)?;
+            workspace_image(Path::new(&root), &field::<String>(&payload, "path")?)
         }
         "files.replaceTree" => replace_tree_for_plugin(plugin_id, &payload, &state),
         "git.pathUpdate.prepare" => path_update::prepare(&state, plugin_id, &payload),

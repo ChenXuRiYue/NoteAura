@@ -11,6 +11,7 @@ use super::super::host_methods::{
     extension_file_root, extension_source_directory, extension_store_namespace, git_history,
     git_version_file, git_version_files,
 };
+use super::super::image_preview::workspace_image;
 use super::super::path_update;
 use super::super::state::InstalledExtension;
 use super::super::{ExtensionManifest, ExtensionRegistry};
@@ -94,6 +95,28 @@ fn library_previews_read_saved_content_and_the_previous_text_of_removed_files() 
     assert_eq!(preview(&saved.id, "long.md"), json!({
         "status": "text", "content": &long_note[..128 * 1024 - 1], "removed": false, "truncated": true,
     }));
+}
+
+#[test]
+fn library_reads_workspace_images_within_the_size_limit() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = "图示.svg";
+    fs::write(directory.path().join(path), "<svg/>").unwrap();
+    assert_eq!(
+        workspace_image(directory.path(), path).unwrap(),
+        json!({ "status": "image", "dataUrl": "data:image/svg+xml;base64,PHN2Zy8+" })
+    );
+    assert!(workspace_image(directory.path(), "../图示.svg").is_err());
+    assert_eq!(
+        workspace_image(directory.path(), "不存在.png").unwrap(),
+        json!({ "status": "missing" })
+    );
+    let large = fs::File::create(directory.path().join("large.png")).unwrap();
+    large.set_len(12 * 1024 * 1024 + 1).unwrap();
+    assert_eq!(
+        workspace_image(directory.path(), "large.png").unwrap(),
+        json!({ "status": "too_large" })
+    );
 }
 
 #[test]

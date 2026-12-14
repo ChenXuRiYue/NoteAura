@@ -2,6 +2,7 @@ mod assets;
 mod backend_payload;
 mod call;
 mod host_methods;
+mod image_preview;
 mod manifest;
 mod path_update;
 mod payload;

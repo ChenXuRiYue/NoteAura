@@ -1,46 +1,56 @@
-import { BookOpen, FileText, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, BookOpen, FileText, X } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
-import { readDemoVersionFile, readDemoVersionFiles, readDemoWorkspaceFile } from "./demo";
-import { readVersionFile, readVersionFiles, readWorkspaceFile, type FilePreview } from "./host";
-import { formatVersionTime, shelfLabel, type Book } from "./model";
+import { readDemoImage, readDemoWorkspaceFile } from "./demo";
+import { openWebsite, readWorkspaceFile, readWorkspaceImage, type FilePreview, type ImagePreview } from "./host";
+import { ImageDialog, PreviewImage, type OpenImage } from "./ImagePreview";
+import { shelfLabel, type Book } from "./model";
+import { fileName, isImage, isMarkdown } from "./preview-path";
+
+const MarkdownPreview = lazy(() => import("./MarkdownPreview"));
 
 const unavailable = {
   missing: "找不到文件内容",
-  unsupported: "此文件无法以文本预览",
-  too_large: "文件太大，无法预览",
+  unsupported: "此文件格式无法预览",
+  too_large: "文件超出预览大小限制",
 };
 
+type PreviewLocation = { path: string; anchor: string };
+
 export function BookPreview({
-  book, root, demo, onClose,
+  book, root, demo, knownPaths, onClose,
 }: {
   book: Book;
   root: string;
   demo: boolean;
+  knownPaths: ReadonlySet<string>;
   onClose: () => void;
 }) {
-  const [files, setFiles] = useState<string[] | null>(null);
-  const [filesFailed, setFilesFailed] = useState(false);
-  const [selectedPath, setSelectedPath] = useState("");
+  const [trail, setTrail] = useState<PreviewLocation[]>([]);
+  const [expanded, setExpanded] = useState<{ src: string; alt: string; trigger: HTMLButtonElement }>();
+  const [sourceView, setSourceView] = useState(false);
   const closeButton = useRef<HTMLButtonElement>(null);
-  const path = book.kind === "file" ? book.path
-    : selectedPath || files?.find((name) => /\.(md|markdown|mdx)$/i.test(name)) || files?.[0];
+  const body = useRef<HTMLDivElement>(null);
+  const linked = trail.at(-1);
+  const path = linked?.path ?? book.path;
 
   useEffect(() => {
     closeButton.current?.focus({ preventScroll: true });
   }, []);
 
-  useEffect(() => {
-    if (book.kind === "file") return;
-    let active = true;
-    const request = demo ? readDemoVersionFiles() : readVersionFiles(book.id);
-    void request.then((paths) => {
-      if (active) setFiles(paths);
-    }).catch(() => {
-      if (active) setFilesFailed(true);
-    });
-    return () => { active = false; };
-  }, [book.id, book.kind, demo]);
+  const navigate = useCallback((path: string, anchor: string) => {
+    setTrail((current) => [...current, { path, anchor }]);
+    setSourceView(false);
+    requestAnimationFrame(() => body.current?.focus({ preventScroll: true }));
+  }, []);
+
+  const expandImage = useCallback<OpenImage>((src, alt, trigger) => setExpanded({ src, alt, trigger }), []);
+
+  function goBack() {
+    setTrail((current) => current.slice(0, -1));
+    setSourceView(false);
+    requestAnimationFrame(() => body.current?.focus({ preventScroll: true }));
+  }
 
   return (
     <div className="preview-layer">
@@ -49,59 +59,90 @@ export function BookPreview({
           <div className="preview-metadata">
             <BookOpen size={15} aria-hidden="true" />
             <span>{shelfLabel(book)}</span>
-            {book.kind === "version" && <time dateTime={book.time}>{formatVersionTime(book.time)}</time>}
           </div>
           <button type="button" className="tool-button" title="关闭预览（Esc）"
             aria-label="关闭预览" ref={closeButton} onClick={onClose}><X size={18} /></button>
-          <h2>{book.title}</h2>
+          <h2>{linked ? fileName(linked.path) : book.title}</h2>
         </header>
-        {path && (
-          <div className="preview-files">
-            <FileText size={16} aria-hidden="true" />
-            {files && files.length > 1 ? (
-              <select aria-label="切换预览文件" value={path} onChange={(event) => setSelectedPath(event.target.value)}>
-                {files.map((file) => <option key={file} value={file}>{file}</option>)}
-              </select>
-            ) : <span title={path}>{path}</span>}
-          </div>
-        )}
-        <div className="preview-body" tabIndex={0} aria-label="文件正文" key={path}>
-          {book.kind === "version" && book.description && <p className="preview-description">{book.description}</p>}
-          {path ? <FileContent versionId={book.kind === "version" ? book.id : null} root={root} path={path} demo={demo} />
-            : <p className="preview-status" role={filesFailed ? "alert" : "status"}>
-              {filesFailed ? "无法读取文件列表" : files ? "这个版本没有可列出的文件" : "正在读取文件列表"}
-            </p>}
+        <div className="preview-files">
+          {linked && (
+            <button type="button" className="tool-button" aria-label="返回上一份文件" title="返回上一份文件" onClick={goBack}>
+              <ArrowLeft size={16} aria-hidden="true" />
+            </button>
+          )}
+          <FileText size={16} aria-hidden="true" />
+          <span className="preview-path" title={path}>{path}</span>
+          {isMarkdown(path) && (
+            <div className="preview-mode" role="group" aria-label="Markdown 显示模式">
+              <button type="button" aria-pressed={!sourceView} onClick={() => setSourceView(false)}>阅读</button>
+              <button type="button" aria-pressed={sourceView} onClick={() => setSourceView(true)}>源码</button>
+            </div>
+          )}
+        </div>
+        <div className="preview-body" tabIndex={0} aria-label="文件正文" key={path} ref={body}>
+          <FileContent root={root} path={path} anchor={linked?.anchor ?? ""} sourceView={sourceView} demo={demo}
+            knownPaths={knownPaths} onNavigate={navigate} onOpenImage={expandImage} />
         </div>
       </section>
+      {expanded && <ImageDialog src={expanded.src} alt={expanded.alt}
+        onClose={() => {
+          setExpanded(undefined);
+          expanded.trigger.focus({ preventScroll: true });
+        }} />}
     </div>
   );
 }
 
-function FileContent({ versionId, root, path, demo }: { versionId: string | null; root: string; path: string; demo: boolean }) {
-  const [preview, setPreview] = useState<FilePreview | null>(null);
+function FileContent({
+  root, path, anchor, demo, sourceView, knownPaths, onNavigate, onOpenImage,
+}: {
+  root: string;
+  path: string;
+  anchor: string;
+  demo: boolean;
+  sourceView: boolean;
+  knownPaths: ReadonlySet<string>;
+  onNavigate: (path: string, anchor: string) => void;
+  onOpenImage: OpenImage;
+}) {
+  const [preview, setPreview] = useState<FilePreview | ImagePreview | null>(null);
   const [failed, setFailed] = useState(false);
+  const [websiteFailed, setWebsiteFailed] = useState(false);
+  const readImage = useCallback((target: string) => demo ? readDemoImage(target) : readWorkspaceImage(root, target), [demo, root]);
+
+  const visitWebsite = useCallback((url: string) => {
+    setWebsiteFailed(false);
+    void openWebsite(url, demo).catch(() => setWebsiteFailed(true));
+  }, [demo]);
 
   useEffect(() => {
     let active = true;
-    const request = versionId === null
-      ? (demo ? readDemoWorkspaceFile(path) : readWorkspaceFile(root, path))
-      : (demo ? readDemoVersionFile(versionId, path) : readVersionFile(versionId, path));
+    const request = isImage(path) ? readImage(path) : demo ? readDemoWorkspaceFile(path) : readWorkspaceFile(root, path);
     void request.then((result) => {
       if (active) setPreview(result);
     }).catch(() => {
       if (active) setFailed(true);
     });
     return () => { active = false; };
-  }, [versionId, root, path, demo]);
+  }, [root, path, demo, readImage]);
 
   if (failed) return <p className="preview-status" role="alert">无法读取文件内容</p>;
   if (!preview) return <p className="preview-status" role="status">正在读取文件内容</p>;
+  if (preview.status === "image") {
+    return <PreviewImage src={preview.dataUrl} alt={fileName(path)} onOpen={onOpenImage} />;
+  }
   if (preview.status !== "text") return <p className="preview-status" role="status">{unavailable[preview.status]}</p>;
+  const markdown = isMarkdown(path);
   return (
     <>
-      {preview.removed && <p className="preview-status">文件已移除，以下是上一版内容</p>}
+      {websiteFailed && <p className="preview-status" role="alert">无法在浏览器中打开链接</p>}
       {preview.content
-        ? <pre className="preview-text">{preview.content}</pre>
+        ? markdown && !sourceView
+          ? <Suspense fallback={<p className="preview-status" role="status">正在排版 Markdown</p>}>
+              <MarkdownPreview path={path} content={preview.content} anchor={anchor} knownPaths={knownPaths}
+                readImage={readImage} onOpenImage={onOpenImage} onNavigate={onNavigate} onWebsite={visitWebsite} />
+            </Suspense>
+          : <pre className={markdown ? "preview-text preview-source" : "preview-text"}>{preview.content}</pre>
         : <p className="preview-status" role="status">这是一个空文件</p>}
       {preview.truncated && <p className="preview-status">文件较长，已显示开头部分</p>}
     </>

@@ -73,7 +73,7 @@ const tileWidth = 72;
 const tileHeight = 256;
 
 function stampTitle(ctx: CanvasRenderingContext2D, book: Book) {
-  const name = book.kind === "file" ? book.title.replace(/\.(md|mdx|markdown)$/i, "") : book.title;
+  const name = book.title.replace(/\.(md|mdx|markdown)$/i, "");
   const title = Array.from(name.slice(0, 96));
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
