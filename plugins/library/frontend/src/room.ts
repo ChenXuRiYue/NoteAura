@@ -1,12 +1,15 @@
 import * as THREE from "three";
-import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 import {
-  cabinetInteriorTexture, canvasTexture, contactShadowTexture, floorTexture, paperEdgeTexture,
-  runnerTexture, walnutTexture, windowLightTexture,
+  canvasTexture, contactShadowTexture, lampGlows, runnerTexture,
 } from "./gallery-materials";
+import { addPavilion } from "./lantern-pavilion";
+import { lightSurfaces, type Textures } from "./lighting";
 import type { PalaceMap } from "./maps";
 import { BOOKS_PER_SHELF, CASES_PER_BAY, SHELVES_PER_CASE, type Book } from "./model";
+import { addMoonArchitecture, createMoonFloor } from "./moon-atrium";
+import { addPlants } from "./plants";
 
 export const GALLERY_WIDTH = 8.8;
 export const BAY_DEPTH = 8.0;
@@ -20,20 +23,20 @@ const localBookcases = [
   { x: 4.01, z: -5.82, angle: -Math.PI / 2 },
 ];
 
-const wall = 0x4d635c;
-const lightWall = 0x9fac95;
+const wall = 0x345553;
+const lightWall = 0x74877a;
 const plaster = 0xd0c8aa;
 const brass = 0xb19158;
-const classicCabinet = { darkWood: 0x34271e, wood: 0xa68059, edgeWood: 0xd7b486 };
+const classicCabinet = { darkWood: 0x503b30, wood: 0x926f58, edgeWood: 0xbd9571 };
 const finish = (color: number | THREE.Color) => new THREE.MeshStandardMaterial({ color, roughness: 0.76 });
 
 export function shelfHeight(shelf: number) {
   return 0.34 + shelf * LEVEL_HEIGHT;
 }
 
-type PlaceBox = (parent: THREE.Object3D, size: [number, number, number], position: [number, number, number], color: number) => THREE.Mesh;
+export type PlaceBox = (parent: THREE.Object3D, size: [number, number, number], position: [number, number, number], color: number) => THREE.Mesh;
 
-export function createGallery(map: PalaceMap) {
+export function createGallery(map: PalaceMap, textures: Textures) {
   const bay = new THREE.Group();
   const geometry = new THREE.BoxGeometry(1, 1, 1);
   const materials = new Map<number, THREE.MeshStandardMaterial>();
@@ -43,7 +46,19 @@ export function createGallery(map: PalaceMap) {
       material = finish(color);
       materials.set(color, material);
     }
-    const mesh = new THREE.Mesh(geometry, material);
+    const mesh = new THREE.Mesh(material.map ? geometry.clone() : geometry, material);
+    if (material.map) {
+      // The grain follows the long axis of each board, at a constant scale.
+      const uv = mesh.geometry.attributes.uv;
+      const vertical = size[1] > size[0] && size[1] > size[2];
+      const offset = Math.abs(position[1] * 5.37 + position[0] * 1.7) % 1;
+      for (let i = 0; i < uv.count; i++) {
+        const face = Math.floor(i / 8);
+        const u = uv.getX(i) * (face === 0 ? size[2] : size[0]);
+        const v = uv.getY(i) * (face === 1 ? size[2] : size[1]);
+        uv.setXY(i, (vertical ? v : u) / 2.8, (vertical ? u : v) / 1.45 + offset);
+      }
+    }
     mesh.scale.set(...size);
     mesh.position.set(...position);
     parent.add(mesh);
@@ -51,25 +66,52 @@ export function createGallery(map: PalaceMap) {
   };
 
   const modern = map.id === "daylight";
+  const moonlit = map.id === "moon";
+  const pavilion = map.id === "lantern";
   const { wood, edgeWood, darkWood } = modern
-    ? { wood: 0xc9a470, edgeWood: 0xe7c996, darkWood: 0x987d5d }
+    ? { wood: 0xffedcd, edgeWood: 0xfff2d5, darkWood: 0x9e7856 }
     : classicCabinet;
-  const grain = walnutTexture(modern);
-  for (const [color, roughness] of [[wood, 0.53], [edgeWood, 0.39], [darkWood, 0.63]]) {
-    materials.set(color, new THREE.MeshStandardMaterial({ color, map: grain, roughness }));
+  const grain = textures.wood;
+  for (const color of [wall, lightWall, plaster, 0xd3cfc2, 0xe4dccb, 0x223246, 0x121d30]) {
+    materials.set(color, new THREE.MeshStandardMaterial({ color, map: textures.wall, roughness: 0.87 }));
   }
-  const planks = floorTexture(modern);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(GALLERY_WIDTH, BAY_DEPTH),
-    new THREE.MeshStandardMaterial({ map: planks, bumpMap: planks, bumpScale: 0.017, roughness: 0.62 }));
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.z = -BAY_DEPTH / 2;
-  bay.add(floor);
-  const interior = new THREE.MeshStandardMaterial({ map: cabinetInteriorTexture(modern), roughness: 0.91 });
+  materials.set(brass, new THREE.MeshStandardMaterial({
+    color: 0xe7b76b, metalness: 0.54, roughness: 0.29, emissive: 0x4d2e0d, emissiveIntensity: 0.38,
+  }));
+  for (const [color, roughness] of [[wood, 0.53], [edgeWood, 0.39], [darkWood, 0.63]]) {
+    materials.set(color, new THREE.MeshStandardMaterial({ color, map: grain, bumpMap: grain, bumpScale: 0.0012, roughness }));
+  }
+  if (pavilion) {
+    materials.set(0xffc072, new THREE.MeshStandardMaterial({ color: 0xffcf82, emissive: 0xff832e, emissiveIntensity: 2.6 }));
+    addPavilion(bay, box, BAY_DEPTH, grain);
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(60, BAY_DEPTH),
+      new THREE.MeshBasicMaterial({ color: 0x392c42 }));
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(0, -0.024, -BAY_DEPTH / 2);
+    bay.add(pool);
+  } else if (moonlit) {
+    bay.add(createMoonFloor(GALLERY_WIDTH, BAY_DEPTH));
+  } else {
+    const planks = textures.floor!;
+    planks.repeat.set(2, 2);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(GALLERY_WIDTH, BAY_DEPTH),
+      new THREE.MeshStandardMaterial({ map: planks, color: modern ? 0xffe6ca : 0xb68363, bumpMap: planks, bumpScale: 0.008, roughness: 0.48 }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.z = -BAY_DEPTH / 2;
+    bay.add(floor);
+  }
+  const shelfLighting = 0xffcf91;
+  if (!modern) {
+    materials.set(shelfLighting, new THREE.MeshStandardMaterial({
+      color: shelfLighting, emissive: 0xffa24d, emissiveIntensity: moonlit ? 1.6 : 0.52, roughness: 0.7,
+    }));
+  }
+  const interior = new THREE.MeshStandardMaterial({ map: grain, color: modern ? 0xb28762 : 0x583621, roughness: 0.91 });
   const backPanel = new THREE.PlaneGeometry(CASE_WIDTH - 0.05, LEVEL_HEIGHT - 0.06);
   const shadow = new THREE.MeshBasicMaterial({
     map: contactShadowTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
   });
-  const cabinetShadow = new THREE.PlaneGeometry(CASE_WIDTH + 0.57, 0.84);
+  const cabinetShadow = new THREE.PlaneGeometry(CASE_WIDTH + 0.94, 1.54);
   for (const shelf of localBookcases) {
     const group = new THREE.Group();
     group.position.set(shelf.x, 0, shelf.z);
@@ -79,7 +121,14 @@ export function createGallery(map: PalaceMap) {
     for (const x of [-CASE_WIDTH / 2, CASE_WIDTH / 2]) {
       box(group, [0.13, 3.03, CASE_DEPTH], [x, 1.52, 0], wood);
       box(group, [0.082, 2.87, 0.055], [x, 1.53, 0.291], edgeWood);
-      box(group, [0.025, 2.7, 0.024], [x, 1.51, 0.326], darkWood);
+      box(group, [0.03, 2.7, 0.024], [x, 1.51, 0.326], modern ? wood : darkWood);
+      if (!modern) {
+        for (const offset of [-0.031, 0.031]) box(group, [0.008, 2.68, 0.009], [x + offset, 1.51, 0.324], brass);
+        for (const y of [0.24, 2.84]) {
+          box(group, [0.143, 0.092, 0.087], [x, y, 0.301], wood);
+          box(group, [0.153, 0.014, 0.094], [x, y, 0.301], brass);
+        }
+      }
     }
     for (let level = 0; level <= SHELVES_PER_CASE; level++) {
       const y = shelfHeight(level);
@@ -91,6 +140,10 @@ export function createGallery(map: PalaceMap) {
         panel.position.set(0, y + 0.29, -0.19);
         group.add(panel);
       }
+      if (!modern && level > 0) {
+        box(group, [CASE_WIDTH - 0.16, 0.008, 0.024], [0, y - 0.078, 0.241], shelfLighting);
+        box(group, [CASE_WIDTH - 0.14, 0.006, 0.008], [0, y - 0.041, 0.303], brass);
+      }
     }
     for (const [width, height, depth, y, color] of [
       [3.00, 0.15, 0.62, 3.01, wood], [3.06, 0.043, 0.68, 3.092, edgeWood],
@@ -99,33 +152,109 @@ export function createGallery(map: PalaceMap) {
       [3.01, 0.038, 0.62, 0.181, edgeWood],
     ]) box(group, [width, height, depth], [0, y, 0.023], color);
     box(group, [0.25, 0.115, 0.014], [0, 2.99, 0.369], darkWood);
+    box(group, [2.83, 0.079, 0.58], [0, 0.23, 0.018], darkWood);
+    for (const side of [-1, 1]) {
+      box(group, [1.14, 0.008, 0.012], [side * 0.754, 2.996, 0.345], brass);
+      box(group, [1.14, 0.075, 0.04], [side * 0.754, 0.231, 0.294], wood);
+    }
     const footShadow = new THREE.Mesh(cabinetShadow, shadow);
     footShadow.rotation.x = -Math.PI / 2;
-    footShadow.position.set(0, 0.003, 0.29);
+    footShadow.position.set(0, 0.006, 0.28);
     group.add(footShadow);
   }
 
   const wallCap = new THREE.Group();
   if (modern) addDaylightArchitecture(bay, wallCap, box);
-  else addClassicArchitecture(bay, wallCap, box, materials);
+  else if (moonlit) addMoonArchitecture(bay, wallCap, box, materials, GALLERY_WIDTH, BAY_DEPTH);
+  else if (!pavilion) addClassicArchitecture(bay, wallCap, box, materials);
 
-  // Bake repeated trim and shelf parts into one draw call per shared material.
-  bay.updateMatrixWorld(true);
-  for (const material of materials.values()) {
-    const parts: THREE.Mesh[] = [];
-    bay.traverse((object) => {
-      if (object instanceof THREE.Mesh && object.geometry === geometry && object.material === material) parts.push(object);
-    });
-    if (parts.length === 0) continue;
-    const instances = new THREE.InstancedMesh(geometry, material, parts.length);
-    for (const [index, part] of parts.entries()) {
-      instances.setMatrixAt(index, part.matrixWorld);
-      part.removeFromParent();
-    }
-    bay.add(instances);
-  }
-
+  if (modern || map.id === "classic") addPlants(bay, wallCap, modern);
+  bakeArchitecture(bay);
+  bakeArchitecture(wallCap);
+  lightSurfaces(bay, map);
+  lightSurfaces(wallCap, map);
   return { bay, wallCap };
+}
+
+function bakeArchitecture(root: THREE.Group) {
+  root.updateMatrixWorld(true);
+  const batches = new Map<THREE.Material, THREE.Mesh[]>();
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh) || Array.isArray(object.material) || object.material.transparent) return;
+    const batch = batches.get(object.material) ?? [];
+    batch.push(object);
+    batches.set(object.material, batch);
+  });
+  for (const [material, parts] of batches) {
+    if (parts.length < 2) continue;
+    const copies = parts.map((part) => part.geometry.clone().applyMatrix4(part.matrixWorld));
+    const merged = mergeGeometries(copies);
+    for (const copy of copies) copy.dispose();
+    if (!merged) continue;
+    for (const part of parts) part.removeFromParent();
+    root.add(new THREE.Mesh(merged, material));
+  }
+}
+
+function archedWall(halfWidth: number, height: number, radius: number, sill: number, side: number, rise: number) {
+  const shape = new THREE.Shape();
+  shape.moveTo(-halfWidth, 0);
+  shape.lineTo(-halfWidth, height);
+  shape.lineTo(halfWidth, height);
+  shape.lineTo(halfWidth, 0);
+  const opening = new THREE.Path();
+  opening.moveTo(-radius, sill);
+  opening.lineTo(radius, sill);
+  opening.lineTo(radius, sill + side);
+  opening.absellipse(0, sill + side, radius, rise, 0, Math.PI, false, 0);
+  opening.closePath();
+  shape.holes.push(opening);
+  return new THREE.ShapeGeometry(shape, 32);
+}
+
+function addChandeliers(bay: THREE.Group, metal: THREE.Material) {
+  const bulbs: number[] = [];
+  const globe = new THREE.SphereGeometry(0.08, 16, 12);
+  const glass = new THREE.MeshStandardMaterial({ color: 0xffedbc, emissive: 0xffb05c, emissiveIntensity: 3.2 });
+  const stem = new THREE.CylinderGeometry(0.014, 0.014, 1, 8);
+  const rim = new THREE.TorusGeometry(0.54, 0.024, 8, 48);
+  for (const z of [-2, -6]) {
+    const ring = new THREE.Mesh(rim, metal);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(0, 3.75, z);
+    bay.add(ring);
+    const pole = new THREE.Mesh(stem, metal);
+    pole.position.set(0, 4.52, z);
+    pole.scale.y = 0.74;
+    for (const [radius, tube] of [[0.08, 0.036], [0.28, 0.014], [0.87, 0.01]]) {
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 6, 48), metal);
+      collar.position.set(0, 4.91, z);
+      collar.rotation.x = Math.PI / 2;
+      bay.add(collar);
+    }
+    bay.add(pole);
+    for (let i = 0; i < 10; i++) {
+      const theta = i * Math.PI / 5;
+      const x = 0.54 * Math.cos(theta);
+      const dz = 0.54 * Math.sin(theta);
+      const bulb = new THREE.Mesh(globe, glass);
+      bulb.scale.y = 1.38;
+      bulb.position.set(x, 3.89, z + dz);
+      bay.add(bulb);
+      bulbs.push(x, 3.88, z + dz);
+      const cup = new THREE.Mesh(stem, metal);
+      cup.scale.set(4.5, 0.072, 4.5);
+      cup.position.set(x, 3.78, z + dz);
+      bay.add(cup);
+      if (i % 2) continue;
+      const spoke = new THREE.Mesh(stem, metal);
+      spoke.position.set(x / 2, 4.0, z + dz / 2);
+      spoke.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(x, -0.5, dz).normalize());
+      spoke.scale.y = Math.hypot(0.54, 0.5);
+      bay.add(spoke);
+    }
+  }
+  bay.add(lampGlows(bulbs, 1.24, 0.34));
 }
 
 function addClassicArchitecture(
@@ -137,9 +266,9 @@ function addClassicArchitecture(
   const ceilingPanel = 0x748275;
   const ceilingInset = 0x536559;
   for (const [color, glow] of [[ceilingPanel, 0x625e46], [ceilingInset, 0x45473c]]) {
-    materials.set(color, new THREE.MeshStandardMaterial({ color, emissive: glow, emissiveIntensity: 0.46, roughness: 0.9 }));
+    materials.set(color, new THREE.MeshStandardMaterial({ color, map: materials.get(wall)!.map, emissive: glow, emissiveIntensity: 0.22, roughness: 0.9 }));
   }
-  materials.set(brass, new THREE.MeshStandardMaterial({ color: brass, metalness: 0.34, roughness: 0.36 }));
+
   const rug = new THREE.Mesh(new THREE.PlaneGeometry(3.07, BAY_DEPTH - 0.38),
     new THREE.MeshStandardMaterial({ map: runnerTexture(), roughness: 0.98 }));
   rug.rotation.x = -Math.PI / 2;
@@ -156,7 +285,8 @@ function addClassicArchitecture(
 
   for (const side of [-1, 1]) {
     const x = side * wallX;
-    box(bay, [0.16, 5.15, BAY_DEPTH], [x, 2.55, middle], wall);
+    box(bay, [0.16, 3.38, BAY_DEPTH], [x, 1.67, middle], wall);
+    for (const z of [-0.08, -3.96, -7.86]) box(bay, [0.15, 1.68, 0.31], [x, 4.15, z], wall);
     for (const [height, color] of [[0.16, darkWood], [3.38, lightWall], [4.9, lightWall]]) {
       box(bay, [0.12, 0.084, BAY_DEPTH], [x - side * 0.10, height, middle], color);
     }
@@ -189,47 +319,17 @@ function addClassicArchitecture(
     box(bay, [GALLERY_WIDTH, 0.13, 0.24], [0, 4.91, z], lightWall);
   }
 
-  const windowShape = new THREE.Shape();
-  windowShape.moveTo(-0.78, 0);
-  windowShape.lineTo(0.78, 0);
-  windowShape.lineTo(0.78, 0.54);
-  windowShape.absellipse(0, 0.54, 0.78, 0.7, 0, Math.PI, false, 0);
-  windowShape.lineTo(-0.78, 0);
-  const glass = new THREE.ShapeGeometry(windowShape);
-  const glassTexture = canvasTexture(128, 128, (ctx) => {
-    const sky = ctx.createLinearGradient(0, 0, 28, 128);
-    sky.addColorStop(0, "#c2d6d3");
-    sky.addColorStop(0.51, "#e0e1c4");
-    sky.addColorStop(1, "#f9ddb0");
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, 128, 128);
-    for (let x = 1; x < 128; x += 4) {
-      ctx.fillStyle = x % 8 === 1 ? "#566a5d19" : "#ffffff35";
-      ctx.fillRect(x, 0, 1, 128);
-    }
-  });
-  const glassUV = glass.attributes.uv;
-  for (let index = 0; index < glassUV.count; index++) {
-    glassUV.setXY(index, (glassUV.getX(index) + 0.78) / 1.56, glassUV.getY(index) / 1.24);
-  }
-  const glassMaterial = new THREE.MeshBasicMaterial({ map: glassTexture, toneMapped: false });
   const windowFrame = new THREE.TorusGeometry(1, 0.051, 8, 40, Math.PI);
-  const projection = new THREE.PlaneGeometry(2.84, 5.75);
-  projection.rotateX(-Math.PI / 2).rotateY(-Math.PI / 2 + 0.20);
-  const projectedLight = new THREE.MeshBasicMaterial({
-    map: windowLightTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    opacity: 0.40, toneMapped: false,
-  });
   const archMaterial = materials.get(brass)!;
-
+  addChandeliers(bay, archMaterial);
   for (const [index, shelf] of localBookcases.entries()) {
     const group = new THREE.Group();
     group.position.set(shelf.x, 0, shelf.z);
     group.rotation.y = shelf.angle;
     bay.add(group);
-    const pane = new THREE.Mesh(glass, glassMaterial);
-    pane.position.set(0, 3.49, -0.285);
-    group.add(pane);
+    const opening = new THREE.Mesh(archedWall(1.9, 1.65, 0.78, 0.16, 0.54, 0.7), materials.get(wall));
+    opening.position.set(0, 3.33, -0.293);
+    group.add(opening);
     const rim = new THREE.Mesh(windowFrame, archMaterial);
     rim.position.set(0, 4.03, -0.261);
     rim.scale.set(0.78, 0.7, 1);
@@ -240,13 +340,6 @@ function addClassicArchitecture(
     box(group, [0.032, 1.21, 0.033], [0, 4.09, -0.25], darkWood);
     for (const y of [3.77, 4.027]) box(group, [1.55, 0.027, 0.033], [0, y, -0.25], darkWood);
     box(group, [1.73, 0.065, 0.28], [0, 3.48, -0.19], plaster);
-
-    if (shelf.x > 0) {
-      const sun = new THREE.Mesh(projection, projectedLight);
-      sun.position.set(0.51, 0.018, shelf.z - 0.37);
-      sun.renderOrder = 2;
-      bay.add(sun);
-    }
 
     if (index >= 2) continue;
     const lampZ = middle;
@@ -265,14 +358,12 @@ function addClassicArchitecture(
     lamp.add(shade);
   }
 
-  box(wallCap, [GALLERY_WIDTH + 0.12, 5.15, 0.16], [0, 2.55, 0], wall);
-  for (const [height, color] of [[0.16, darkWood], [3.38, lightWall], [4.9, lightWall]]) {
-    box(wallCap, [GALLERY_WIDTH, 0.085, 0.23], [0, height, 0], color);
+  const endWall = new THREE.Mesh(archedWall(GALLERY_WIDTH / 2, 5.15, 1.28, 1.08, 1.474, 1.91), materials.get(wall));
+  endWall.position.z = 0.08;
+  wallCap.add(endWall);
+  for (const height of [0.16, 0.85, 4.9]) {
+    box(wallCap, [GALLERY_WIDTH, 0.085, 0.23], [0, height, 0], darkWood);
   }
-  const endWindow = new THREE.Mesh(glass, glassMaterial);
-  endWindow.position.set(0, 1.08, 0.159);
-  endWindow.scale.set(1.63, 2.73, 1);
-  wallCap.add(endWindow);
   const endRim = new THREE.Mesh(windowFrame, finish(plaster));
   endRim.position.set(0, 2.554, 0.18);
   endRim.scale.set(1.28, 1.91, 1.5);
@@ -296,64 +387,28 @@ function addDaylightArchitecture(bay: THREE.Group, wallCap: THREE.Group, box: Pl
   const modernWall = 0xd3cfc2;
   const beam = 0xe4dccb;
   const frame = 0x526466;
-  const skylight = new THREE.MeshBasicMaterial({ color: 0xd5eafb });
-  const roof = new THREE.PlaneGeometry(2.9, 3.77);
-  roof.rotateX(Math.PI / 2);
-
-  for (const z of [-2, -6]) {
-    const pane = new THREE.Mesh(roof, skylight);
-    pane.position.set(0, 5.17, z);
-    bay.add(pane);
-  }
+  box(bay, [0.07, 0.12, BAY_DEPTH], [0, 5.06, -4], frame);
   for (const side of [-1, 1]) {
-    box(bay, [0.18, 5.2, BAY_DEPTH], [side * wallX, 2.6, -4], modernWall);
+    box(bay, [0.18, 3.50, BAY_DEPTH], [side * wallX, 1.75, -4], modernWall);
+    box(bay, [0.18, 0.66, BAY_DEPTH], [side * wallX, 4.87, -4], modernWall);
+    for (const z of [-0.32, -3.96, -7.6]) box(bay, [0.18, 1.1, 0.88], [side * wallX, 4.02, z], modernWall);
+    for (let index = 0; index < 17; index++) {
+      box(bay, [0.079, 0.12, BAY_DEPTH], [side * (1.62 + index * 0.16), 4.94, -4], 0xffedcd);
+    }
     box(bay, [2.95, 0.16, BAY_DEPTH], [side * 2.93, 5.08, -4], beam);
-    box(bay, [0.12, 0.20, BAY_DEPTH], [side * 1.46, 5.08, -4], frame);
+    box(bay, [0.12, 0.2, BAY_DEPTH], [side * 1.46, 5.08, -4], frame);
     box(bay, [0.16, 0.15, BAY_DEPTH], [side * 4.27, 0.09, -4], frame);
   }
-  for (const z of [-0.12, -4, -7.88]) {
-    box(bay, [GALLERY_WIDTH, 0.32, 0.24], [0, 5, z], beam);
+  for (const z of [-0.12, -4, -7.88]) box(bay, [GALLERY_WIDTH, 0.32, 0.24], [0, 5, z], beam);
+  for (const { x, z } of localBookcases) {
+    const frameX = x + Math.sign(x) * 0.27;
+    for (const y of [3.50, 4.54]) box(bay, [0.09, 0.10, 2.79], [frameX, y, z], frame);
+    for (const offset of [-1.37, 0, 1.37]) box(bay, [0.09, 1.10, 0.062], [frameX, 4.02, z + offset], frame);
   }
-
-  const view = canvasTexture(768, 416, (ctx) => {
-    const sky = ctx.createLinearGradient(0, 0, 0, 286);
-    sky.addColorStop(0, "#8aabbf");
-    sky.addColorStop(1, "#e8eeea");
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, 768, 416);
-    const hills = [
-      { color: "#a4b2b3", ridge: [267, 244, 222, 251, 206, 239, 218, 252, 237] },
-      { color: "#829899", ridge: [267, 274, 230, 266, 290, 260, 274, 245, 253] },
-      { color: "#526e69", ridge: [287, 269, 277, 305, 320, 293, 286, 274, 300] },
-      { color: "#3a5956", ridge: [319, 304, 319, 340, 354, 353, 336, 315, 301] },
-    ];
-    for (const { color, ridge } of hills) {
-      ctx.beginPath();
-      ridge.forEach((y, index) => ctx.lineTo(index * 96, y));
-      ctx.lineTo(768, 416);
-      ctx.lineTo(0, 416);
-      ctx.fillStyle = color;
-      ctx.fill();
-    }
-  });
-
-  for (const { x, z, angle } of localBookcases) {
-    const transom = new THREE.Mesh(new THREE.PlaneGeometry(2.72, 1.03), skylight);
-    transom.rotation.y = angle;
-    transom.position.set(x + Math.sign(x) * 0.27, 4.02, z);
-    bay.add(transom);
-    for (const y of [3.50, 4.54]) {
-      box(bay, [0.09, 0.10, 2.79], [transom.position.x, y, z], frame);
-    }
-    for (const offset of [-1.37, 0, 1.37]) {
-      box(bay, [0.09, 1.10, 0.062], [transom.position.x, 4.02, z + offset], frame);
-    }
-  }
-
-  box(wallCap, [GALLERY_WIDTH + 0.12, 5.15, 0.16], [0, 2.55, 0], modernWall);
-  const endWindow = new THREE.Mesh(new THREE.PlaneGeometry(7.8, 4.55), new THREE.MeshBasicMaterial({ map: view }));
-  endWindow.position.set(0, 2.57, 0.101);
-  wallCap.add(endWindow);
+  for (const side of [-1, 1]) box(wallCap, [0.53, 5.2, 0.23], [side * 4.16, 2.60, 0.02], modernWall);
+  box(wallCap, [GALLERY_WIDTH, 0.29, 0.35], [0, 0.145, 0], modernWall);
+  box(wallCap, [GALLERY_WIDTH, 0.33, 0.3], [0, 5.025, 0], modernWall);
+  box(wallCap, [8, 0.066, 0.55], [0, 0.3, 0.11], 0xffedcd);
   for (const x of [-3.9, -1.95, 0, 1.95, 3.9]) {
     box(wallCap, [0.07, 4.62, 0.11], [x, 2.57, 0.13], frame);
   }
@@ -399,146 +454,30 @@ export function shelfPose(bookcase: number) {
 export function bookPosition(book: Book, target = new THREE.Vector3()) {
   const shelf = shelfPose(book.bookcase);
   const spacing = (CASE_WIDTH - 0.23) / BOOKS_PER_SHELF;
-  const x = -CASE_WIDTH / 2 + 0.115 + spacing * (book.slot + 0.5);
+  const left = slotEdge(book, book.slot);
+  const right = slotEdge(book, book.slot + 1);
+  const x = -CASE_WIDTH / 2 + 0.115 + spacing * (left + right) / 2;
+  const forward = 0.077 + 0.048 * bookVariation(book, 37);
   const sin = Math.sin(shelf.angle);
   const cos = Math.cos(shelf.angle);
-  return target.set(shelf.x + x * cos + 0.11 * sin, shelfHeight(book.shelf), shelf.z - x * sin + 0.11 * cos);
+  return target.set(shelf.x + x * cos + forward * sin, shelfHeight(book.shelf), shelf.z - x * sin + forward * cos);
+}
+
+function bookVariation(book: Book, seed: number, slot = book.slot) {
+  const value = Math.sin(slot * 12.9898 + book.shelf * 78.233 + book.bookcase * 4.77 + seed) * 43758.5453;
+  return value - Math.floor(value);
+}
+
+function slotEdge(book: Book, edge: number) {
+  if (edge === 0 || edge === BOOKS_PER_SHELF) return edge;
+  return edge + 0.29 * (bookVariation(book, 13, edge) - 0.5);
 }
 
 export function bookDimensions(book: Book, target = new THREE.Vector3()) {
-  const variant = book.slot * 13 + book.shelf * 7 + book.bookcase * 3;
-  return target.set(0.094 + (variant % 5) * 0.013, 0.365 + (variant % 11) * 0.018, 0.23 + (variant % 4) * 0.013);
-}
-
-export function addBooks(parent: THREE.Group, books: readonly Book[]) {
-  const bindingTexture = canvasTexture(64, 128, (ctx) => {
-    ctx.fillStyle = "#eee4d5";
-    ctx.fillRect(0, 0, 64, 128);
-    for (let x = 1; x < 64; x += 2) {
-      ctx.fillStyle = x % 4 === 1 ? "#36261f36" : "#ffffff54";
-      ctx.fillRect(x, 0, 1, 128);
-    }
-    for (let y = 1; y < 128; y += 3) {
-      ctx.fillStyle = y % 2 === 0 ? "#48392d29" : "#ffffff32";
-      ctx.fillRect(0, y, 64, 1);
-    }
-  });
-  const binding = new THREE.MeshStandardMaterial({ map: bindingTexture, roughness: 0.77 });
-  const paper = new THREE.MeshStandardMaterial({ map: paperEdgeTexture(), roughness: 0.93 });
-  const foil = new THREE.MeshStandardMaterial({ color: 0xddb675, metalness: 0.25, roughness: 0.43 });
-  const rounded = new RoundedBoxGeometry(1, 1, 1, 2, 0.15);
-  const box = new THREE.BoxGeometry(1, 1, 1);
-  const spine = new THREE.InstancedMesh(rounded, binding, books.length);
-  const covers = new THREE.InstancedMesh(box, binding, books.length * 2);
-  const bands = new THREE.InstancedMesh(box, foil, books.length * 2);
-  const pages = new THREE.InstancedMesh(box, paper, books.length);
-  const shade = new THREE.InstancedMesh(
-    new THREE.PlaneGeometry(1, 1),
-    new THREE.MeshBasicMaterial({ map: contactShadowTexture(), depthWrite: false, transparent: true }),
-    books.length,
-  );
-  shade.geometry.rotateX(-Math.PI / 2);
-  const transform = new THREE.Object3D();
-  const color = new THREE.Color();
-  const dimensions = new THREE.Vector3();
-  const center = new THREE.Vector3();
-  for (const [index, book] of books.entries()) {
-    const angle = shelfPose(book.bookcase).angle;
-    const sin = Math.sin(angle);
-    const cos = Math.cos(angle);
-    const { x: width, y: height, z: depth } = bookDimensions(book, dimensions);
-    bookPosition(book, center);
-    transform.position.copy(center);
-    transform.rotation.y = angle;
-    transform.position.y += 0.003;
-    transform.scale.set(width + 0.086, 1, depth + 0.042);
-    transform.updateMatrix();
-    shade.setMatrixAt(index, transform.matrix);
-
-    transform.position.set(center.x + sin * (depth / 2 - 0.022), center.y + height / 2, center.z + cos * (depth / 2 - 0.022));
-    transform.scale.set(width, height, 0.055);
-    transform.updateMatrix();
-    spine.setMatrixAt(index, transform.matrix);
-    color.setHex(book.color);
-    spine.setColorAt(index, color);
-
-    transform.position.set(center.x, center.y + height / 2, center.z);
-    transform.scale.set(width - 0.018, height - 0.027, depth - 0.019);
-    transform.updateMatrix();
-    pages.setMatrixAt(index, transform.matrix);
-
-    for (const [side, direction] of [-1, 1].entries()) {
-      const offset = direction * (width / 2 - 0.0045);
-      transform.position.set(center.x + cos * offset, center.y + height / 2, center.z - sin * offset);
-      transform.scale.set(0.009, height, depth);
-      transform.updateMatrix();
-      covers.setMatrixAt(index * 2 + side, transform.matrix);
-      covers.setColorAt(index * 2 + side, color);
-
-      transform.position.set(center.x + sin * (depth / 2 + 0.005), center.y + height * (side === 0 ? 0.115 : 0.885),
-        center.z + cos * (depth / 2 + 0.005));
-      transform.scale.set(width * 0.79, book.slot % 3 === 0 ? 0.008 : 0.004, 0.005);
-      transform.updateMatrix();
-      bands.setMatrixAt(index * 2 + side, transform.matrix);
-    }
-  }
-  parent.add(shade, covers, pages, spine, bands);
-  return spine;
-}
-
-export function makeSpineTitles(books: readonly Book[]) {
-  const columns = 16;
-  const rows = Math.ceil(books.length / columns);
-  const cellWidth = 128;
-  const cellHeight = 32;
-  const map = canvasTexture(columns * cellWidth, rows * cellHeight, (ctx) => {
-    ctx.font = "600 15px Georgia, 'Songti SC', serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    for (const [index, book] of books.entries()) {
-      const x = index % columns * cellWidth;
-      const y = Math.floor(index / columns) * cellHeight;
-      const glyphs = Array.from(book.title.slice(0, 40));
-      let label = glyphs.join("");
-      if (label !== book.title || ctx.measureText(label).width > 109) {
-        while (glyphs.length > 1 && ctx.measureText(glyphs.join("") + "…").width > 109) glyphs.pop();
-        label = glyphs.join("") + "…";
-      }
-      ctx.fillStyle = book.color === 0xcbbe98 ? "#392e25" : "#f1d8a4";
-      ctx.fillText(label, x + cellWidth / 2, y + cellHeight / 2);
-    }
-  });
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-  const center = new THREE.Vector3();
-  const dimensions = new THREE.Vector3();
-  for (const [index, book] of books.entries()) {
-    const angle = shelfPose(book.bookcase).angle;
-    const sin = Math.sin(angle);
-    const cos = Math.cos(angle);
-    const { x: width, y: height, z: depth } = bookDimensions(book, dimensions);
-    bookPosition(book, center);
-    const front = depth / 2 + 0.007;
-    for (const [x, y] of [[-1, 1], [-1, -1], [1, -1], [1, 1]]) {
-      positions.push(center.x + front * sin + x * width * 0.31 * cos,
-        center.y + height * (0.50 + y * 0.30), center.z + front * cos - x * width * 0.31 * sin);
-    }
-    const left = (index % columns + 0.01) / columns;
-    const right = left + 0.98 / columns;
-    const top = 1 - (Math.floor(index / columns) + 0.04) / rows;
-    const bottom = top - 0.92 / rows;
-    uvs.push(right, top, left, top, left, bottom, right, bottom);
-    const base = index * 4;
-    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.setIndex(indices);
-  return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
-    map, transparent: true, depthWrite: false, alphaTest: 0.035, toneMapped: false,
-  }));
+  const spacing = (CASE_WIDTH - 0.23) / BOOKS_PER_SHELF;
+  const width = (slotEdge(book, book.slot + 1) - slotEdge(book, book.slot)) * spacing;
+  return target.set(width - 0.006 - bookVariation(book, 81) * 0.009,
+    0.398 + bookVariation(book, 19) * 0.15, 0.29 + bookVariation(book, 41) * 0.062);
 }
 
 export function disposeRoom(root: THREE.Object3D) {
@@ -547,7 +486,7 @@ export function disposeRoom(root: THREE.Object3D) {
   const textures = new Set<THREE.Texture>();
   root.traverse((object) => {
     if (object instanceof THREE.InstancedMesh) object.dispose();
-    if (!(object instanceof THREE.Mesh || object instanceof THREE.Line)) return;
+    if (!(object instanceof THREE.Mesh || object instanceof THREE.Line || object instanceof THREE.Points)) return;
     geometries.add(object.geometry);
     for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
       materials.add(material);

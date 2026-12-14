@@ -93,6 +93,7 @@ async function openPalace(page: Page) {
 test("chooses and changes palace maps with the same file collection", async ({ page, tauri }, testInfo) => {
   const frame = await openPalace(page);
   const picker = frame.getByRole("main", { name: "笔记记忆宫殿" });
+  const moon = picker.getByRole("button", { name: "月穹中庭", exact: true });
   const classic = picker.getByRole("button", { name: "经典书廊", exact: true });
   const daylight = picker.getByRole("button", { name: "日光阅览室", exact: true });
   const canvas = frame.getByLabel("图书馆三维视图");
@@ -101,6 +102,7 @@ test("chooses and changes palace maps with the same file collection", async ({ p
   const preview = frame.getByRole("region", { name: "文件预览" });
 
   await expect(daylight).toBeVisible();
+  await expect(moon).toBeVisible();
   await expect(canvas).toHaveCount(0);
   expect((await tauri.callsFor("extension_call")).filter(({ args }) => args.method === "files.scan")).toHaveLength(0);
   await page.screenshot({ path: testInfo.outputPath("palace-map-picker.png") });
@@ -119,14 +121,57 @@ test("chooses and changes palace maps with the same file collection", async ({ p
   await expect(preview.getByText("还没有版本记录的草稿正文")).toBeVisible();
   await preview.getByRole("button", { name: "关闭预览" }).click();
 
+  await changeMap.click();
+  await moon.click();
+  await expect(frame.getByRole("heading", { name: "月穹中庭" })).toBeFocused();
+  await expect.poll(async () => colorCount(await canvasPixels(page, canvas))).toBeGreaterThan(25);
+  const enterImmersive = frame.getByRole("button", { name: "沉浸式全屏" });
+  const sidebar = page.getByTestId("primary-sidebar");
+  await enterImmersive.click();
+  await expect(sidebar).toBeHidden();
+  await expect.poll(async () => colorCount(await canvasPixels(page, canvas))).toBeGreaterThan(25);
+  await page.screenshot({ path: testInfo.outputPath("palace-moon-atrium.png") });
+  await canvas.press("Escape");
+  await expect(sidebar).toBeVisible();
+  await draft.click();
+  await expect(preview.getByText("磁盘上最新的草稿正文")).toBeVisible();
+  await preview.getByRole("button", { name: "关闭预览" }).click();
+
   await page.setViewportSize({ width: 420, height: 720 });
   await changeMap.click();
-  await expect(daylight).toBeFocused();
+  await expect(moon).toBeFocused();
   await expect(picker.locator(".map-grid")).toHaveCSS("grid-template-columns", /^\d+(\.\d+)?px$/);
-  await expect(page.getByTestId("primary-sidebar")).toBeVisible();
+  await expect(sidebar).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("palace-map-picker-narrow.png") });
   await classic.tap();
   await expect(frame.getByRole("heading", { name: "经典书廊" })).toBeVisible();
+});
+
+test("previews the pavilion and opens a real file from its display stand", async ({ page, tauri }, testInfo) => {
+  const frame = await openPalace(page);
+  const lantern = frame.getByRole("button", { name: "浮灯水榭", exact: true });
+  await lantern.hover();
+  await expect(frame.locator(".map-feature h2")).toHaveText("浮灯水榭");
+  await expect(frame.locator("canvas")).toHaveCount(0);
+  expect((await tauri.callsFor("extension_call")).filter(({ args }) => args.method === "files.scan")).toHaveLength(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await frame.getByRole("button", { name: "进入空间" }).click();
+  await expect(frame.getByRole("heading", { name: "浮灯水榭" })).toBeFocused();
+  await expect(frame.getByText("3 个文件")).toBeVisible();
+  const canvas = frame.getByLabel("图书馆三维视图");
+  await expect.poll(async () => colorCount(await canvasPixels(page, canvas))).toBeGreaterThan(30);
+  await page.screenshot({ path: testInfo.outputPath("palace-lantern-pavilion.png") });
+  const surface = (await canvas.boundingBox())!;
+  const middleCover = { x: surface.width * 0.5, y: surface.height * 0.56 };
+  await canvas.hover({ position: middleCover });
+  await expect(canvas).toHaveCSS("cursor", "pointer");
+  await canvas.click({ position: middleCover });
+  const preview = frame.getByRole("region", { name: "文件预览" });
+  await expect(preview.getByText("还没有版本记录的草稿正文")).toBeVisible();
+  const requests = (await tauri.callsFor("extension_call")).filter(({ args }) => args.method === "files.readText");
+  expect(requests.map(({ args }) => args.payload)).toEqual([
+    { root: "/workspaces/notes", path: "资料/草稿.md", maxBytes: 128 * 1024 },
+  ]);
 });
 
 test("browses current files and saved versions in one continuous gallery", async ({ page, tauri }, testInfo) => {
