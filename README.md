@@ -129,10 +129,14 @@ NoteAura 的长期目标不是再造一个封闭笔记软件，而是把 Git 笔
 
 ## 开发
 
+建议与 CI 保持一致，使用 Node.js 22（至少 22.12）和稳定版 Rust。Windows 还需要 MSVC C++ 构建工具、Windows SDK 和 WebView2。
+
 ```bash
 npm install
 npm run tauri dev
 ```
+
+Windows 下，`npm run tauri` 会优先使用当前检出目录中已有的 `.tools.local/node/node.exe` 和 `.tools.local/cargo/bin/rustup.exe`。本地 Rust 工具链存放在 `.tools.local/rustup`。这些目录不随 Git 分发，缺少时沿用终端环境。开发启动会先构建插件宿主及插件资源，再启动 1420 端口的前端服务和桌面窗口。
 
 构建前端：
 

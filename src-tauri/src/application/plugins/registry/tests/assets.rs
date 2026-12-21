@@ -29,6 +29,11 @@ fn registers_manifest_and_serves_scoped_assets() {
     let registry = ExtensionRegistry::default();
     registry.register_path(directory.path()).unwrap();
     let extensions = registry.list();
+    #[cfg(target_os = "windows")]
+    assert_eq!(
+        extensions[0].views[0].entry_url,
+        "http://na-plugin.localhost/com.example.demo/web/index.html"
+    );
     let generation = extensions[0].generation;
     assert!(generation > 0);
     assert_eq!(

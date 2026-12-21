@@ -4,8 +4,8 @@
   "id": "dev.noteaura.library",
   "name": "笔记记忆宫殿",
   "icon": "lucide:door-open",
-  "description": "选择一张地图，在三维书架上浏览和阅读笔记。",
-  "version": "0.4.0",
+  "description": "进入浮灯水榭，浏览藏书，把笔记留在熟悉的地点。",
+  "version": "0.5.0",
   "publisher": "Note Aura",
   "contributes": {
     "views": [
@@ -18,5 +18,5 @@
       }
     ]
   },
-  "permissions": ["repository:read", "files:read", "shell:open", "network:read"]
+  "permissions": ["repository:read", "files:read", "shell:open", "network:read", "store:read", "store:write"]
 }

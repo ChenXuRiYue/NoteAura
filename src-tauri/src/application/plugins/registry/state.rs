@@ -382,7 +382,13 @@ impl ExtensionRegistry {
 }
 
 fn extension_to_list_item(extension: &InstalledExtension) -> ExtensionListItem {
-    let base = format!("na-plugin://localhost/{}/", extension.manifest.id);
+    // Wry maps custom protocols to HTTP origins for iframe URLs on WebView2.
+    let origin = if cfg!(any(target_os = "windows", target_os = "android")) {
+        "http://na-plugin.localhost"
+    } else {
+        "na-plugin://localhost"
+    };
+    let base = format!("{origin}/{}/", extension.manifest.id);
     ExtensionListItem {
         id: extension.manifest.id.clone(),
         generation: extension.generation,

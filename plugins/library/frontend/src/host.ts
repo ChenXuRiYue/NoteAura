@@ -1,3 +1,4 @@
+import { route, type Pins } from "./places";
 import type { FileEntry } from "./model";
 
 type Catalog = { root: string; entries: FileEntry[]; truncated: boolean };
@@ -95,4 +96,22 @@ export async function readWorkspaceFile(root: string, path: string): Promise<Fil
     }
     throw error;
   }
+}
+
+const namespace = "plugin.dev.noteaura.library.places";
+
+export async function loadPins(root: string, demo: boolean): Promise<Pins> {
+  if (!root) return {};
+  const saved = demo ? JSON.parse(localStorage.getItem(namespace) ?? "{}")
+    : await invoke<Pins | null>("store.get", { namespace, key: root });
+  const pins: Pins = {};
+  for (const place of route) {
+    if (typeof saved?.[place] === "string") pins[place] = saved[place];
+  }
+  return pins;
+}
+
+export async function savePins(root: string, pins: Pins, demo: boolean) {
+  if (demo) localStorage.setItem(namespace, JSON.stringify(pins));
+  else await invoke("store.set", { namespace, key: root, value: pins });
 }

@@ -1,29 +1,21 @@
 import * as THREE from "three";
 
 import { createBookModel, makeSpineTitles } from "./books";
-import { makeDisplay } from "./display";
+import { buildGarden } from "./garden";
 import { addLanterns } from "./lantern-pavilion";
-import { addMotes, addSky, createGlaze, lightSurfaces, loadTextures } from "./lighting";
-import type { PalaceMap } from "./maps";
+import { addSky, createGlaze, loadTextures } from "./lighting";
 import { BOOKS_PER_BAY, CASES_PER_BAY, type Book } from "./model";
-import { addMoonEffects } from "./moon-atrium";
-import {
-  addGalleryLights, addShelfLabels, BAY_DEPTH, bookDimensions, bookPosition, createGallery,
-  disposeRoom, GALLERY_WIDTH, shelfPose,
-} from "./room";
+import { canStand, floorHeight, gate, places, type Place, route } from "./places";
+import { addShelfLabels, bookDimensions, bookPosition, createGallery, disposeRoom, shelfPose } from "./room";
 
 const BOOK_TRAVEL = 0.084;
-const FLOOR_EDGE = GALLERY_WIDTH / 2 - 1.04;
-const END_CLEARANCE = 0.52;
-const DISPLAY_CLEARANCE = 1.65;
-const VIEW_DISTANCE = 27;
-const VISIBLE_BAYS = Math.ceil(VIEW_DISTANCE / BAY_DEPTH);
+const VIEW_DISTANCE = 210;
 const DRAWING_PIXEL_BUDGET = 5_760_000;
 
 export function createLibraryScene(
   canvas: HTMLCanvasElement,
-  map: PalaceMap,
-  onHover: (book: Book | null) => void,
+  onHover: (label: string) => void,
+  onVisit: (place: Place) => void,
   onSelect: (book: Book) => void,
   onBayChange: (bay: number) => void,
 ) {
@@ -34,42 +26,43 @@ export function createLibraryScene(
 
   const scene = new THREE.Scene();
   let disposed = false;
-  const textures = loadTextures(map, () => { if (!disposed) invalidate(); });
+  const textures = loadTextures(() => { if (!disposed) invalidate(); });
   addSky(scene, textures.panorama);
-  const animateMoon = textures.moon ? addMoonEffects(scene, textures.moon) : null;
-  const lanterns = map.id === "lantern" ? addLanterns(scene) : null;
-  const animated = !!(animateMoon || lanterns);
-  const motes = animated ? addMotes(scene) : null;
-  const glaze = animated ? createGlaze(!!lanterns, renderer.extensions.has("EXT_color_buffer_float")) : null;
-  if (glaze) scene.add(glaze);
+  const lanterns = addLanterns(scene);
+  const glaze = createGlaze(renderer.extensions.has("EXT_color_buffer_float"));
+  scene.add(glaze);
   const bookModel = createBookModel(textures.leather);
-  scene.background = new THREE.Color(map.background);
-  scene.fog = new THREE.Fog(map.background, 6, VIEW_DISTANCE);
-  const { bay: bayTemplate, wallCap } = createGallery(map, textures);
-  const resources = new THREE.Group();
-  resources.add(bayTemplate, wallCap);
-  const entrance = wallCap.clone();
-  entrance.rotation.y = Math.PI;
-  const endWall = wallCap.clone();
-  scene.add(entrance, endWall);
-  addGalleryLights(scene, map);
-  const camera = new THREE.PerspectiveCamera(62, 1, 0.04, VIEW_DISTANCE + 2);
+  scene.background = new THREE.Color(0x886058);
+  scene.fog = new THREE.FogExp2(0x587495, 0.022);
+  const architecture = createGallery(textures);
+  scene.add(architecture);
+  const landmarks = buildGarden(scene, textures);
+  const sun = new THREE.DirectionalLight(0xffd198, 1.14);
+  // The fixed architecture and foliage need only one shadow pass.
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+  sun.position.set(-3, 6, 4);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -12, right: 12, bottom: -9, top: 9, near: 0.2, far: 26 });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias = 0.018;
+  scene.traverse((obj) => {
+    if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+      obj.receiveShadow = true;
+      obj.castShadow = !obj.material.userData.skipShadowCast;
+    }
+  });
+  scene.add(sun, new THREE.HemisphereLight(0xabcaff, 0x938b87, 1.23));
+  const camera = new THREE.PerspectiveCamera(62, 1, 0.04, VIEW_DISTANCE);
   camera.rotation.order = "YXZ";
+  const labels = new THREE.Group();
+  scene.add(labels);
+  let meshes: ReturnType<typeof bookModel.place> | undefined;
+  let visible: readonly Book[] = [];
 
-  const bays = new Map<number, {
-    architecture: THREE.Group;
-    contents: THREE.Group;
-    books: readonly Book[];
-    meshes?: ReturnType<typeof bookModel.place>;
-    titles?: THREE.Mesh;
-  }>();
-
-  const outlineBase = new THREE.BoxGeometry(1, 1, 1);
-  const outline = new THREE.LineSegments(new THREE.EdgesGeometry(outlineBase),
-    new THREE.LineBasicMaterial({ color: 0xffe6a3, transparent: true, opacity: 0.8 }));
-  outlineBase.dispose();
-  outline.visible = false;
-  scene.add(outline);
+  let reading = false;
   const destination = new THREE.Mesh(
     new THREE.RingGeometry(0.15, 0.195, 32).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ color: 0xffe3a4, opacity: 0.86, transparent: true, depthWrite: false }),
@@ -79,7 +72,6 @@ export function createLibraryScene(
 
   let books: readonly Book[] = [];
   let bayCount = 1;
-  let display: ReturnType<typeof makeDisplay> | null = null;
   let currentBay = -1;
   let frame = 0;
   let ambientFrame = 0;
@@ -99,61 +91,29 @@ export function createLibraryScene(
   const floorHit = new THREE.Vector3();
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-  function unloadBay(index: number) {
-    const bay = bays.get(index)!;
-    if (bay.meshes) {
-      const { spines, pages } = bay.meshes;
-      scene.remove(spines, pages);
-      spines.dispose();
-      pages.dispose();
+  // Swap the collection on the same four physical shelves. The garden never moves.
+  function showBay(index: number) {
+    if (currentBay === index) return;
+    clearTarget();
+    pulls.clear();
+    if (meshes) {
+      scene.remove(meshes.spines, meshes.pages);
+      meshes.spines.dispose();
+      meshes.pages.dispose();
+      meshes = undefined;
     }
-    disposeRoom(bay.contents);
-    scene.remove(bay.architecture, bay.contents);
-    bays.delete(index);
-  }
-
-  function syncBays() {
-    const index = bayAtCamera();
-    if (index === currentBay) return;
+    disposeRoom(labels);
+    labels.clear();
     currentBay = index;
     onBayChange(index);
-    const first = Math.max(0, index - VISIBLE_BAYS);
-    const last = Math.min(bayCount - 1, index + VISIBLE_BAYS);
-
-    for (const loaded of bays.keys()) {
-      if (loaded < first || loaded > last) unloadBay(loaded);
+    addShelfLabels(labels, index);
+    visible = books.slice(index * BOOKS_PER_BAY, (index + 1) * BOOKS_PER_BAY);
+    if (visible.length) {
+      meshes = bookModel.place(visible);
+      scene.add(meshes.spines, meshes.pages);
+      labels.add(makeSpineTitles(visible, meshes.spines.instanceMatrix));
     }
-    for (let next = first; next <= last; next++) {
-      if (bays.has(next)) continue;
-      const architecture = bayTemplate.clone();
-      architecture.position.z = -next * BAY_DEPTH;
-      const contents = new THREE.Group();
-      const labels = new THREE.Group();
-      labels.position.z = architecture.position.z;
-      addShelfLabels(labels, next);
-      contents.add(labels);
-      const slice = books.slice(next * BOOKS_PER_BAY, (next + 1) * BOOKS_PER_BAY);
-      const meshes = slice.length ? bookModel.place(slice) : undefined;
-      scene.add(architecture, contents);
-      if (meshes) {
-        lightSurfaces(meshes.spines, map);
-        lightSurfaces(meshes.pages, map);
-        scene.add(meshes.spines, meshes.pages);
-      }
-      bays.set(next, { architecture, contents, books: slice, meshes });
-    }
-    for (const [loaded, bay] of bays) {
-      if (Math.abs(loaded - index) <= 1) {
-        if (!bay.titles && bay.meshes) {
-          bay.titles = makeSpineTitles(bay.books, bay.meshes.spines.instanceMatrix);
-          bay.contents.add(bay.titles);
-        }
-      } else if (bay.titles) {
-        disposeRoom(bay.titles);
-        bay.titles.removeFromParent();
-        bay.titles = undefined;
-      }
-    }
+    invalidate();
   }
 
   const invalidate = () => {
@@ -164,8 +124,6 @@ export function createLibraryScene(
   function updateAmbience() {
     if (reducedMotion.matches) {
       ambientFrame = 0;
-      animateMoon?.(0);
-      if (motes) motes.value = 0;
     }
     if (document.visibilityState === "visible") invalidate();
   }
@@ -189,23 +147,18 @@ export function createLibraryScene(
       else if (!frame) frame = requestAnimationFrame(draw);
       dirty = true;
     }
-    if (glaze && dirty) glaze.forceUpdate = true;
-    if (animated && !outline.visible && !reducedMotion.matches && document.visibilityState === "visible") {
+    if (dirty) glaze.forceUpdate = true;
+    if (!reading && !reducedMotion.matches && document.visibilityState === "visible") {
       if (now - ambientFrame >= 1000 / 24) {
-        animateMoon?.(now / 1000);
-        if (motes) motes.value = now / 1000;
         ambientFrame = now;
         dirty = true;
       }
       if (!frame) frame = requestAnimationFrame(draw);
     }
     if (dirty) {
-      syncBays();
-      if (lanterns) {
-        const seconds = reducedMotion.matches ? 0 : ambientFrame / 1000;
-        lanterns(seconds, camera.position.z);
-        if (glaze) (glaze.material as THREE.ShaderMaterial).uniforms.time.value = seconds;
-      }
+      const seconds = reducedMotion.matches ? 0 : ambientFrame / 1000;
+      lanterns(seconds);
+      (glaze.material as THREE.ShaderMaterial).uniforms.time.value = seconds;
       renderer.render(scene, camera);
     }
     dirty = false;
@@ -215,7 +168,7 @@ export function createLibraryScene(
     const { clientWidth: width, clientHeight: height } = canvas;
     if (!width || !height) return;
     camera.aspect = width / height;
-    camera.fov = (camera.aspect < 0.95 ? 69 : 62) + (animateMoon ? 4 : 0);
+    camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(0.96 / camera.aspect)), 54, 76);
     camera.updateProjectionMatrix();
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(DRAWING_PIXEL_BUDGET / (width * height)));
     renderer.setDrawingBufferSize(width, height, pixelRatio);
@@ -229,46 +182,68 @@ export function createLibraryScene(
     raycaster.setFromCamera(cursor, camera);
   }
 
-  function bookAtPointer() {
-    const featured = display?.pick(raycaster);
-    let nearest = featured?.book ?? null;
-    let distance = featured?.distance ?? VIEW_DISTANCE;
-    for (const { books, meshes } of bays.values()) {
-      if (!meshes) continue;
-      const hit = raycaster.intersectObject(meshes.spines, false)[0];
-      if (hit?.instanceId === undefined || hit.distance >= distance) continue;
-      const book = books[hit.instanceId];
-      const shelf = shelfPose(book.bookcase);
-      if ((camera.position.x - shelf.x) * Math.sin(shelf.angle) <= 0.33) continue;
-      nearest = book;
-      distance = hit.distance;
+  const hitPoint = new THREE.Vector3();
+  const gatePlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+  const desktop = new THREE.Box3(new THREE.Vector3(-2.75, 0.73, 3.06), new THREE.Vector3(0.18, 0.86, 4.65));
+  function unobstructed(distance: number) {
+    const ray = raycaster.ray;
+    if (ray.intersectBox(desktop, hitPoint) && hitPoint.distanceTo(ray.origin) < distance) return false;
+    if (ray.intersectPlane(gatePlane, hitPoint) && hitPoint.distanceTo(ray.origin) < distance
+      && hitPoint.x > -4.35 && hitPoint.x < 0.56 && hitPoint.y < 3.3) {
+      const dx = Math.abs(hitPoint.x - gate.x);
+      return Math.hypot(dx, hitPoint.y - gate.y) < gate.radius
+        || (dx < gate.halfPassage && hitPoint.y < gate.y);
     }
-    return nearest;
+    return true;
   }
 
-  function floorLimit() {
-    return endWall.position.z + (display ? DISPLAY_CLEARANCE : END_CLEARANCE);
+  function pick() {
+    const bookHit = meshes && raycaster.intersectObject(meshes.spines, false)[0];
+    let nearest: Place | Book | null = null;
+    let distance = VIEW_DISTANCE;
+    if (bookHit?.instanceId !== undefined) {
+      const book = visible[bookHit.instanceId];
+      const shelf = shelfPose(book.bookcase);
+      const front = (camera.position.x - shelf.x) * Math.sin(shelf.angle)
+        + (camera.position.z - shelf.z) * Math.cos(shelf.angle);
+      if (front > 0.33) {
+        nearest = book;
+        distance = bookHit.distance;
+      }
+    }
+    for (const place of route) {
+      const hit = raycaster.intersectObjects(landmarks[place], false)[0];
+      if (hit && hit.distance < distance) {
+        distance = hit.distance;
+        nearest = place;
+      }
+    }
+    return nearest && unobstructed(distance) ? nearest : null;
   }
 
   function floorAtPointer() {
-    const hit = raycaster.ray.intersectPlane(floor, floorHit);
-    if (!hit || Math.abs(hit.x) > FLOOR_EDGE
-      || hit.z < -bayCount * BAY_DEPTH || hit.z > 0
-      || hit.distanceToSquared(camera.position) > VIEW_DISTANCE ** 2) return null;
-    hit.z = THREE.MathUtils.clamp(hit.z, floorLimit(), -END_CLEARANCE);
+    floor.constant = 0;
+    let hit = raycaster.ray.intersectPlane(floor, floorHit);
+    // Resolve height on the inclined bridge before testing the shoreline.
+    for (let i = 0; hit && i < 3; i++) {
+      const height = floorHeight(hit.x, hit.z);
+      if (Math.abs(height - hit.y) < 0.002) break;
+      floor.constant = -height;
+      hit = raycaster.ray.intersectPlane(floor, floorHit);
+    }
+    if (!hit || !canStand(hit.x, hit.z) || !unobstructed(hit.distanceTo(camera.position))) return null;
     return hit;
   }
 
   const bookMatrix = new THREE.Matrix4();
   function moveBook(book: Book, amount: number) {
-    const bay = bays.get(Math.floor(book.bookcase / CASES_PER_BAY));
-    if (!bay?.meshes) return;
-    const index = bay.books.indexOf(book);
+    if (!meshes) return;
+    const index = visible.indexOf(book);
     if (index < 0) return;
-    display?.pull(book, amount);
-    const { spines } = bay.meshes;
+    const { spines } = meshes;
     spines.getMatrixAt(index, bookMatrix);
     bookMatrix.elements[12] = bookPosition(book).x + Math.sin(shelfPose(book.bookcase).angle) * amount;
+    bookMatrix.elements[14] = bookPosition(book).z + Math.cos(shelfPose(book.bookcase).angle) * amount;
     spines.setMatrixAt(index, bookMatrix);
     spines.instanceMatrix.needsUpdate = true;
   }
@@ -279,18 +254,20 @@ export function createLibraryScene(
     invalidate();
   }
 
-  function setHover(book: Book | null) {
-    if (book === hovered) return;
-    if (hovered) pullBook(hovered, 0);
-    if (book) pullBook(book, BOOK_TRAVEL);
-    hovered = book;
-    onHover(book);
+  function setHover(target: Book | Place | null) {
+    const book = typeof target === "string" ? null : target;
+    if (hovered !== book) {
+      if (hovered) pullBook(hovered, 0);
+      if (book) pullBook(book, BOOK_TRAVEL);
+      hovered = book;
+    }
+    onHover(typeof target === "string" ? places[target].name : book?.title ?? "");
   }
 
   function showDestination(point: THREE.Vector3 | null) {
     if (!point && !destination.visible) return;
     destination.visible = !!point;
-    if (point) destination.position.set(point.x, 0.024, point.z);
+    if (point) destination.position.set(point.x, point.y + 0.024, point.z);
     invalidate();
   }
 
@@ -303,6 +280,17 @@ export function createLibraryScene(
   function travelTo(to: THREE.Vector3) {
     stopMovement();
     clearTarget();
+    // Cut across obstacles instead of interpolating the camera through a wall.
+    const sample = new THREE.Vector3();
+    const steps = Math.ceil(camera.position.distanceTo(to) / 0.1);
+    for (let i = 1; i < steps; i++) {
+      sample.lerpVectors(camera.position, to, i / steps);
+      if (!canStand(sample.x, sample.z)) {
+        camera.position.copy(to);
+        invalidate();
+        return;
+      }
+    }
     if (reducedMotion.matches) {
       camera.position.copy(to);
     } else {
@@ -316,17 +304,40 @@ export function createLibraryScene(
     invalidate();
   }
 
-  function bayAtCamera() {
-    return Math.floor(-camera.position.z / BAY_DEPTH);
+  function visit(place: Place) {
+    stopMovement();
+    clearTarget();
+    const { eye, look } = places[place];
+    camera.position.fromArray(eye);
+    camera.lookAt(new THREE.Vector3(...look));
+    invalidate();
+  }
+
+  function shelves() {
+    stopMovement();
+    clearTarget();
+    camera.position.set(-1.87, 1.63, 2.08);
+    camera.lookAt(-3.8, 1.51, 2.12);
+    invalidate();
   }
 
   function stepBay(offset: -1 | 1) {
-    const index = bayAtCamera() + offset;
+    const index = currentBay + offset;
     if (index < 0 || index >= bayCount) return;
+    showBay(index);
+    shelves();
+  }
+
+  function focusBook(book: Book) {
     stopMovement();
     clearTarget();
-    camera.position.set(0, 2.16, -index * BAY_DEPTH - 1);
-    camera.rotation.set(0, 0, 0);
+    showBay(Math.floor(book.bookcase / CASES_PER_BAY));
+    const angle = shelfPose(book.bookcase).angle;
+    const target = bookPosition(book);
+    target.y += bookDimensions(book).y / 2;
+    const distance = target.z > 3.15 && target.z < 4.47 ? 0.94 : 1.32;
+    camera.position.set(target.x + Math.sin(angle) * distance, target.y + 0.09, target.z + Math.cos(angle) * distance);
+    camera.lookAt(target);
     invalidate();
   }
 
@@ -341,7 +352,7 @@ export function createLibraryScene(
     if (pointer?.id !== event.pointerId) {
       if (pointer || travel || event.pointerType === "touch") return;
       aimAtPointer(event);
-      const book = bookAtPointer();
+      const book = pick();
       const point = book ? null : floorAtPointer();
       setHover(book);
       showDestination(point);
@@ -384,11 +395,12 @@ export function createLibraryScene(
     clearPointer();
     if (!clicked) return;
     aimAtPointer(event);
-    const book = bookAtPointer();
-    if (book) onSelect(book);
+    const book = pick();
+    if (typeof book === "string") onVisit(book);
+    else if (book) onSelect(book);
     else {
       const point = floorAtPointer();
-      if (point) travelTo(new THREE.Vector3(point.x, camera.position.y, point.z));
+      if (point) travelTo(new THREE.Vector3(point.x, point.y + 1.54, point.z));
     }
   }
 
@@ -422,76 +434,38 @@ export function createLibraryScene(
   canvas.addEventListener("keydown", onKeyDown);
   canvas.addEventListener("blur", clearTarget);
   window.addEventListener("blur", stopMovement);
-  if (animated) {
-    document.addEventListener("visibilitychange", updateAmbience);
-    reducedMotion.addEventListener("change", updateAmbience);
-  }
-  endWall.position.z = -bayCount * BAY_DEPTH;
-  camera.position.set(0, lanterns ? 1.37 : 1.76, -0.56);
-  camera.lookAt(0, animateMoon ? 2.99 : 2.12, -8.0);
+  document.addEventListener("visibilitychange", updateAmbience);
+  reducedMotion.addEventListener("change", updateAmbience);
+  visit("crane");
   resize();
 
   return {
     setBooks(value: readonly Book[]) {
       stopMovement();
-      if (display) {
-        scene.remove(display.group);
-        disposeRoom(display.group);
-        display = null;
-      }
       books = value;
-      if (books.length > 0 && books.length <= BOOKS_PER_BAY / 2) {
-        display = makeDisplay(books, -BAY_DEPTH + 0.86);
-        scene.add(display.group);
-      }
       bayCount = Math.max(1, Math.ceil(books.length / BOOKS_PER_BAY));
-      endWall.position.z = -bayCount * BAY_DEPTH;
-      if (glaze) {
-        glaze.scale.y = bayCount * BAY_DEPTH + (lanterns ? 60 : 0);
-        glaze.position.z = endWall.position.z / 2;
-      }
-      camera.position.z = Math.max(camera.position.z, floorLimit());
-      for (const index of bays.keys()) unloadBay(index);
+      const page = Math.max(0, Math.min(currentBay, bayCount - 1));
       currentBay = -1;
-      clearTarget();
-      pulls.clear();
+      showBay(page);
+    },
+    setReading(open: boolean) {
+      reading = open;
+      if (open) clearTarget();
       invalidate();
     },
-    markBook(book: Book | null) {
-      outline.visible = book !== null;
-      if (book) {
-        const { x, y, z } = bookDimensions(book, outline.scale);
-        outline.scale.set(x + 0.011, y + 0.012, z + 0.018);
-        bookPosition(book, outline.position);
-        outline.position.y += y / 2;
-        outline.rotation.y = shelfPose(book.bookcase).angle;
-      }
-      invalidate();
-    },
-    focusBook(book: Book) {
-      stopMovement();
-      clearTarget();
-      const angle = shelfPose(book.bookcase).angle;
-      const target = bookPosition(book);
-      target.y += bookDimensions(book).y / 2;
-      camera.position.set(target.x + Math.sin(angle) * 1.27, target.y + 0.09, target.z);
-      camera.lookAt(target);
-      invalidate();
-    },
+    focusBook,
+    visit,
+    shelves,
     stepBay,
     stopMovement,
     dispose() {
       disposed = true;
-      if (glaze) {
-        scene.remove(glaze);
-        glaze.geometry.dispose();
-        glaze.dispose();
-      }
+      scene.remove(glaze);
+      glaze.geometry.dispose();
+      glaze.dispose();
       textures.panorama.dispose();
-      if (animated) {
-        document.removeEventListener("visibilitychange", updateAmbience);
-        reducedMotion.removeEventListener("change", updateAmbience);
-      }
+      document.removeEventListener("visibilitychange", updateAmbience);
+      reducedMotion.removeEventListener("change", updateAmbience);
       observer.disconnect();
       window.removeEventListener("blur", stopMovement);
       canvas.removeEventListener("pointerdown", onPointerDown);
@@ -504,11 +478,9 @@ export function createLibraryScene(
       canvas.removeEventListener("keydown", onKeyDown);
       canvas.removeEventListener("blur", clearTarget);
       cancelAnimationFrame(frame);
-      for (const index of bays.keys()) unloadBay(index);
-      scene.remove(entrance, endWall);
       disposeRoom(scene);
-      disposeRoom(resources);
       bookModel.dispose();
+      scene.traverse((obj) => { if (obj instanceof THREE.PointLight || obj instanceof THREE.DirectionalLight) obj.dispose(); });
       renderer.dispose();
     },
   };

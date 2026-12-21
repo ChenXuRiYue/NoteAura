@@ -54,6 +54,15 @@ afterEach(() => {
 });
 
 describe("ExtensionFrame lifecycle", () => {
+  it("offers retry even when the iframe never fires load", () => {
+    vi.useFakeTimers();
+    render(<ExtensionFrame contribution={contribution} />);
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(screen.getByText("插件页面加载超时")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "重新加载" })).toBeInTheDocument();
+    expect(disposers[0]).toHaveBeenCalledOnce();
+  });
+
   it("loads a sandboxed frame and becomes ready only after the plugin handshake", () => {
     render(<ExtensionFrame contribution={contribution} />);
     const frame = screen.getByTitle("Publisher: Site Publisher");

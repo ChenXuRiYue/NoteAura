@@ -2,7 +2,7 @@ import type { FilePreview, ImagePreview } from "./host";
 import type { FileEntry } from "./model";
 
 const sections = ["阅读", "学习", "项目", "周记"];
-const exampleImage = "附件/经典书廊.jpg";
+const exampleImage = "附件/暮色.webp";
 const topics = [
   "整理每周回顾", "补充项目阅读笔记", "更新写作素材与摘录", "归纳 TypeScript 类型笔记",
   "更新本周阅读清单", "记录插件开发思路", "整理知识库索引", "补充图书馆场景草图",
@@ -16,7 +16,7 @@ export const demoFiles = {
   entries: [...Array.from({ length: 420 }, (_, index): FileEntry => {
     const name = `${topics[index % topics.length]} ${Math.floor(index / topics.length) + 1}.md`;
     return { name, path: `${sections[Math.floor(index / 4) % sections.length]}/${name}` };
-  }), { name: "经典书廊.jpg", path: exampleImage }],
+  }), { name: "暮色.webp", path: exampleImage }],
 };
 
 export async function readDemoWorkspaceFile(path: string): Promise<FilePreview> {
@@ -24,7 +24,7 @@ export async function readDemoWorkspaceFile(path: string): Promise<FilePreview> 
   if (!file) return { status: "missing" };
   const illustrated = file.name.startsWith("整理每周回顾");
   const notes = illustrated
-    ? "\n\n## 空间速记\n\n> 暖光留在书架上，阅览区保持安静。\n\n![经典书廊](/附件/经典书廊.jpg)"
+    ? "\n\n## 空间速记\n\n> 暖光留在书架上，阅览区保持安静。\n\n![暮色](/附件/暮色.webp)"
     : "";
   return {
     status: "text",
@@ -35,6 +35,6 @@ export async function readDemoWorkspaceFile(path: string): Promise<FilePreview> 
 
 export async function readDemoImage(path: string): Promise<ImagePreview> {
   return path === exampleImage
-    ? { status: "image", dataUrl: new URL("./assets/classic.jpg", import.meta.url).href }
+    ? { status: "image", dataUrl: new URL("./assets/dusk.webp", import.meta.url).href }
     : { status: "missing" };
 }

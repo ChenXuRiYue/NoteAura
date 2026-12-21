@@ -33,8 +33,8 @@ export default defineConfig(async () => ({
         }
       : undefined,
     watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      // Skip Rust build outputs and the optional local toolchain.
+      ignored: ["**/src-tauri/**", "**/.tools.local/**"],
     },
   },
 }));

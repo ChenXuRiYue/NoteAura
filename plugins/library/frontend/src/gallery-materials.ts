@@ -19,41 +19,6 @@ export function randomSource(seed: number) {
   };
 }
 
-export function runnerTexture() {
-  return canvasTexture(512, 1024, (ctx) => {
-    ctx.fillStyle = "#3e5050";
-    ctx.fillRect(0, 0, 512, 1024);
-    ctx.fillStyle = "#516767";
-    ctx.fillRect(34, 30, 444, 964);
-    for (const [inset, color, width] of [[7, "#b79b70", 3], [13, "#678381", 2], [27, "#c2a073", 2], [37, "#a6895e", 1]] as const) {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = width;
-      ctx.strokeRect(inset, inset, 512 - inset * 2, 1024 - inset * 2);
-    }
-    ctx.strokeStyle = "#ceb58950";
-    ctx.lineWidth = 1.5;
-    for (let y = 83; y < 980; y += 86) {
-      for (let x = 86; x <= 430; x += 85) {
-        ctx.beginPath();
-        ctx.moveTo(x, y - 28);
-        ctx.quadraticCurveTo(x + 12, y - 8, x + 24, y);
-        ctx.quadraticCurveTo(x + 10, y + 10, x, y + 28);
-        ctx.quadraticCurveTo(x - 10, y + 10, x - 24, y);
-        ctx.quadraticCurveTo(x - 12, y - 8, x, y - 28);
-        ctx.stroke();
-      }
-    }
-    for (let x = 0; x < 512; x += 2) {
-      ctx.fillStyle = x % 4 === 0 ? "#0e1e2238" : "#cdddca15";
-      ctx.fillRect(x, 0, 1, 1024);
-    }
-    for (let y = 0; y < 1024; y += 3) {
-      ctx.fillStyle = "#d9d9c71c";
-      ctx.fillRect(0, y, 512, 1);
-    }
-  });
-}
-
 export function paperEdgeTexture() {
   return canvasTexture(128, 128, (ctx) => {
     const random = randomSource(810);
@@ -99,4 +64,33 @@ export function lampGlows(positions: number[], size: number, strength: number) {
     size, color: 0xffae5f, opacity: strength, transparent: true, depthWrite: false,
     map: radialGlow(), blending: THREE.AdditiveBlending, toneMapped: false,
   }));
+}
+
+// Several scales of periodic noise keep the close rocks rough without seams on the bank.
+export function graniteTexture() {
+  return canvasTexture(512, 512, (ctx) => {
+    const random = randomSource(947);
+    const raster = ctx.createImageData(512, 512);
+    const values = new Float32Array(512 * 512);
+    for (let n = 8; n <= 512; n *= 2) {
+      const grid = Float32Array.from({ length: n * n }, () => random() - 0.5);
+      const strength = 84 * Math.pow(8 / n, 0.19);
+      for (let y = 0; y < 512; y++) {
+        const v = y * n / 512, row = Math.floor(v), f = v - row;
+        for (let x = 0; x < 512; x++) {
+          const u = x * n / 512, i = Math.floor(u), j = (i + 1) % n;
+          const a = row * n, b = (row + 1) % n * n;
+          const left = grid[a + i] * (1 - f) + grid[b + i] * f;
+          const right = grid[a + j] * (1 - f) + grid[b + j] * f;
+          values[y * 512 + x] += strength * (left + (u - i) * (right - left));
+        }
+      }
+    }
+    values.forEach((value, i) => {
+      const shade = 163 + value + Math.max(0, value - 50) * 1.2;
+      raster.data[i * 4] = raster.data[i * 4 + 1] = raster.data[i * 4 + 2] = shade;
+      raster.data[i * 4 + 3] = 255;
+    });
+    ctx.putImageData(raster, 0, 0);
+  });
 }

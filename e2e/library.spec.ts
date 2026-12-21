@@ -80,95 +80,86 @@ async function openPalace(page: Page, extraFileCount = 0) {
   return page.frameLocator("iframe");
 }
 
-test("chooses and changes palace maps with the same file collection", async ({ page, tauri }, testInfo) => {
+test("opens the water garden directly and recalls a real file by place", async ({ page, tauri }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const frame = await openPalace(page);
-  const picker = frame.getByRole("main", { name: "笔记记忆宫殿" });
-  const moon = picker.getByRole("button", { name: "月穹中庭", exact: true });
-  const classic = picker.getByRole("button", { name: "经典书廊", exact: true });
-  const daylight = picker.getByRole("button", { name: "日光阅览室", exact: true });
   const canvas = frame.getByLabel("图书馆三维视图");
-  const changeMap = frame.getByRole("button", { name: "选择地图", exact: true });
-  const draft = frame.getByRole("button", { name: /^草稿\.md 个人$/ });
+  const directory = frame.getByRole("complementary", { name: "书目" });
+  const toggle = frame.getByRole("button", { name: "书目", exact: true });
   const preview = frame.getByRole("region", { name: "文件预览" });
-
-  await expect(daylight).toBeVisible();
-  await expect(moon).toBeVisible();
-  await expect(canvas).toHaveCount(0);
-  expect((await tauri.callsFor("extension_call")).filter(({ args }) => args.method === "files.scan")).toHaveLength(0);
-  await page.screenshot({ path: testInfo.outputPath("palace-map-picker.png") });
-  await classic.press("Enter");
-  await expect(frame.getByRole("heading", { name: "经典书廊" })).toBeFocused();
-  await expect(draft).toBeVisible();
-  await expect.poll(async () => colorCount(await canvasPixels(page, canvas))).toBeGreaterThan(25);
-  const classicView = await canvasPixels(page, canvas);
-  await changeMap.press("Enter");
-  await expect(classic).toBeFocused();
-  await daylight.click();
-  await expect(frame.getByRole("heading", { name: "日光阅览室" })).toBeFocused();
-  await expect.poll(async () => colorCount(await canvasPixels(page, canvas))).toBeGreaterThan(25);
-  expect(changedPixels(classicView, await canvasPixels(page, canvas))).toBeGreaterThan(450);
-  await draft.click();
+  await expect(frame.getByRole("heading", { name: "浮灯水榭" })).toBeVisible();
+  await expect(frame.getByRole("button", { name: /地图|进入空间/ })).toHaveCount(0);
+  await expect(directory).toBeHidden();
+  await expect.poll(async () => colorCount(await canvasPixels(page, canvas))).toBeGreaterThan(30);
+  await page.screenshot({ path: testInfo.outputPath("palace-lantern-pavilion.png") });
+  await toggle.click();
+  await expect(frame.getByText("3 个文件")).toBeVisible();
+  await expect(frame.getByRole("group", { name: "书架翻页" })).toHaveCount(0);
+  await frame.getByRole("button", { name: /^草稿\.md 个人$/ }).click();
   await expect(preview.getByText("首次读取的草稿正文")).toBeVisible();
+  await preview.getByLabel("放置地点").selectOption("lantern");
+  const lamp = frame.getByRole("button", { name: "宫灯" });
+  await expect(preview.getByLabel("放置地点")).toHaveValue("lantern");
+  const calls = await tauri.callsFor("extension_call");
+  expect(calls.filter(({ args }) => args.method === "files.scan")).toHaveLength(1);
+  expect(calls.filter(({ args }) => args.method === "store.set").map(({ args }) => args.payload)).toEqual([{
+    namespace: "plugin.dev.noteaura.library.places", key: "/workspaces/notes", value: { lantern: "个人/草稿.md" },
+  }]);
   await preview.getByRole("button", { name: "关闭预览" }).click();
-
-  await changeMap.click();
-  await moon.click();
-  await expect(frame.getByRole("heading", { name: "月穹中庭" })).toBeFocused();
-  await expect.poll(async () => colorCount(await canvasPixels(page, canvas))).toBeGreaterThan(25);
-  const enterImmersive = frame.getByRole("button", { name: "沉浸式全屏" });
-  const sidebar = page.getByTestId("primary-sidebar");
-  await enterImmersive.click();
-  await expect(sidebar).toBeHidden();
-  await expect.poll(async () => colorCount(await canvasPixels(page, canvas))).toBeGreaterThan(25);
-  await page.screenshot({ path: testInfo.outputPath("palace-moon-atrium.png") });
-  await canvas.press("Escape");
-  await expect(sidebar).toBeVisible();
-  await draft.click();
+  await expect(lamp).toHaveAttribute("title", "个人/草稿.md");
+  await lamp.click();
   await expect(preview.getByText("磁盘上最新的草稿正文")).toBeVisible();
   await preview.getByRole("button", { name: "关闭预览" }).click();
-
+  const surface = (await canvas.boundingBox())!;
+  await canvas.click({ position: { x: surface.width / 2, y: surface.height * 0.43 } });
+  await expect(preview.getByText("磁盘上最新的草稿正文")).toBeVisible();
+  await preview.getByLabel("放置地点").selectOption("");
+  await expect(preview.getByLabel("放置地点")).toHaveValue("");
+  await preview.getByRole("button", { name: "关闭预览" }).click();
+  await expect(lamp).toHaveAttribute("data-pinned", "false");
+  await toggle.click();
   await page.setViewportSize({ width: 420, height: 720 });
-  await changeMap.click();
-  await expect(moon).toBeFocused();
-  await expect(picker.locator(".map-grid")).toHaveCSS("grid-template-columns", /^\d+(\.\d+)?px$/);
-  await expect(sidebar).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath("palace-map-picker-narrow.png") });
-  await classic.tap();
-  await expect(frame.getByRole("heading", { name: "经典书廊" })).toBeVisible();
-  const directory = frame.getByRole("complementary", { name: "书目" });
-  const directoryToggle = frame.getByRole("button", { name: "书目", exact: true });
-  await expect(directory).toBeHidden();
-  await expect(directoryToggle).toHaveAttribute("aria-expanded", "false");
-  await directoryToggle.tap();
+  await toggle.tap();
   await expect(directory).toBeVisible();
 });
 
-test("previews the pavilion and opens a real file from its display stand", async ({ page, tauri }, testInfo) => {
-  const frame = await openPalace(page);
-  const lantern = frame.getByRole("button", { name: "浮灯水榭", exact: true });
-  await lantern.hover();
-  await expect(frame.locator(".map-feature h2")).toHaveText("浮灯水榭");
-  await expect(frame.locator("canvas")).toHaveCount(0);
-  expect((await tauri.callsFor("extension_call")).filter(({ args }) => args.method === "files.scan")).toHaveLength(0);
+test("picks the three visible landmarks from the entrance", async ({ page, tauri }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await frame.getByRole("button", { name: "进入空间" }).click();
-  await expect(frame.getByRole("heading", { name: "浮灯水榭" })).toBeFocused();
-  await expect(frame.getByText("3 个文件")).toBeVisible();
-  await expect(frame.getByRole("group", { name: "书廊导航" })).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const frame = await openPalace(page);
   const canvas = frame.getByLabel("图书馆三维视图");
-  await expect.poll(async () => colorCount(await canvasPixels(page, canvas))).toBeGreaterThan(30);
-  await page.screenshot({ path: testInfo.outputPath("palace-lantern-pavilion.png") });
-  const surface = (await canvas.boundingBox())!;
-  const middleCover = { x: surface.width * 0.5, y: surface.height * 0.56 };
-  await canvas.hover({ position: middleCover });
-  await expect(canvas).toHaveCSS("cursor", "pointer");
-  await canvas.click({ position: middleCover });
-  const preview = frame.getByRole("region", { name: "文件预览" });
-  await expect(preview.getByText("首次读取的草稿正文")).toBeVisible();
-  const requests = (await tauri.callsFor("extension_call")).filter(({ args }) => args.method === "files.readText");
-  expect(requests.map(({ args }) => args.payload)).toEqual([
-    { root: "/workspaces/notes", path: "资料/草稿.md", maxBytes: 128 * 1024 },
-  ]);
+  await frame.getByRole("button", { name: "沉浸式全屏" }).click();
+  await expect.poll(async () => (await canvas.boundingBox())?.width).toBe(1280);
+  for (const [name, x, y] of [["纸鹤", 0.202, 0.732], ["银杏", 0.291, 0.465], ["宫灯", 0.893, 0.362]] as const) {
+    await canvas.hover({ position: { x: x * 1280, y: y * 720 } });
+    await expect(frame.locator(".book-tooltip")).toHaveText(name);
+    await expect(canvas).toHaveCSS("cursor", "pointer");
+  }
+  const calls = await tauri.callsFor("extension_call");
+  expect(calls.some(({ args }) => args.method === "files.readText")).toBe(false);
+});
+
+test("restores a pin after a scan and falls back to the directory without WebGL", async ({ page, tauri }) => {
+  await page.addInitScript(() => {
+    if (window.parent === window) return;
+    const original = HTMLCanvasElement.prototype.getContext;
+    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+      value(this: HTMLCanvasElement, type: string, ...args: unknown[]) {
+        if (type.startsWith("webgl")) return null;
+        return Reflect.apply(original, this, [type, ...args]);
+      },
+    });
+  });
+  const frame = await openPalace(page);
+  await expect(frame.getByText(/当前环境无法显示三维视图/)).toBeVisible();
+  await expect(frame.getByText("3 个文件")).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as MockWindow).__NA_EXTENSION_RESPONSES__!["store.get"] = { tree: "个人/草稿.md" };
+  });
+  await frame.getByRole("button", { name: "刷新文件" }).click();
+  await frame.getByRole("button", { name: /^草稿\.md 个人$/ }).click();
+  await expect(frame.getByLabel("放置地点")).toHaveValue("tree");
+  expect((await tauri.callsFor("extension_call")).filter(({ args }) => args.method === "files.scan")).toHaveLength(2);
 });
 
 test("renders Markdown and previews images from the workspace", async ({ page, tauri }) => {
@@ -206,7 +197,9 @@ test("renders Markdown and previews images from the workspace", async ({ page, t
     props["files.readImage"] = { status: "image", dataUrl };
     delete target.__NA_EXTENSION_RESPONSE_SEQUENCES__!["files.readText"];
   });
-  await frame.getByRole("button", { name: "经典书廊", exact: true }).click();
+  await expect(frame.getByRole("button", { name: "刷新文件" })).toBeEnabled();
+  await frame.getByRole("button", { name: "刷新文件" }).click();
+  await frame.getByRole("button", { name: "书目", exact: true }).click();
   await frame.getByRole("button", { name: /^指南\.md/ }).click();
   const preview = frame.getByRole("region", { name: "文件预览" });
   await expect(preview.getByRole("heading", { name: "阅读指南", exact: true })).toBeVisible();
@@ -250,7 +243,7 @@ test("browses workspace files across the gallery with simplified controls", asyn
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const frame = await openPalace(page, 330);
-  await frame.getByRole("button", { name: "经典书廊", exact: true }).click();
+  await frame.getByRole("button", { name: "书目", exact: true }).click();
   const canvas = frame.getByLabel("图书馆三维视图");
   const scene = frame.getByRole("region", { name: "三维图书馆" });
   const preview = scene.getByRole("region", { name: "文件预览" });
@@ -259,7 +252,7 @@ test("browses workspace files across the gallery with simplified controls", asyn
   const directory = frame.getByRole("complementary", { name: "书目" });
   const directoryToggle = frame.getByRole("button", { name: "书目", exact: true });
   const directoryClose = directory.getByRole("button", { name: "关闭书目" });
-  await expect(frame.getByRole("heading", { name: "经典书廊" })).toBeVisible();
+  await expect(frame.getByRole("heading", { name: "浮灯水榭" })).toBeVisible();
   await expect(directory.getByText("333 个文件")).toBeVisible();
   await expect(fileSearch).toBeVisible();
   await expect(directoryToggle).toHaveAttribute("aria-expanded", "true");
@@ -269,10 +262,10 @@ test("browses workspace files across the gallery with simplified controls", asyn
   await expect(scene.getByRole("group", { name: "快速视角" })).toHaveCount(0);
   await expect(scene.getByRole("group", { name: "漫游方向" })).toHaveCount(0);
 
-  const navigation = scene.getByRole("group", { name: "书廊导航" });
-  const currentBay = navigation.getByRole("status", { name: "当前书廊" });
-  const nextBay = navigation.getByRole("button", { name: "下一段书廊" });
-  const previousBay = navigation.getByRole("button", { name: "上一段书廊" });
+  const navigation = scene.getByRole("group", { name: "书架翻页" });
+  const currentBay = navigation.getByRole("status", { name: "当前书架组" });
+  const nextBay = navigation.getByRole("button", { name: "下一组书架" });
+  const previousBay = navigation.getByRole("button", { name: "上一组书架" });
   await expect(currentBay).toHaveText("1 / 2");
   await expect(previousBay).toBeDisabled();
   await expect.poll(async () => colorCount(await canvasPixels(page, canvas))).toBeGreaterThan(25);
@@ -290,7 +283,7 @@ test("browses workspace files across the gallery with simplified controls", asyn
   await expect.poll(() => canvas.boundingBox()).toEqual(normalSurface);
 
   const surface = (await canvas.boundingBox())!;
-  const floor = { x: surface.width * 0.52, y: surface.height * 0.74 };
+  const floor = { x: surface.width * 0.5, y: surface.height * 0.74 };
   await canvas.hover({ position: floor });
   await expect(canvas).toHaveCSS("cursor", "crosshair");
   const beforeApproach = await canvasPixels(page, canvas);
@@ -395,9 +388,10 @@ test("browses workspace files across the gallery with simplified controls", asyn
   await previousBay.tap();
   await expect(currentBay).toHaveText("1 / 2");
   await expect.poll(async () => colorCount(await canvasPixels(page, canvas))).toBeGreaterThan(25);
+  await frame.getByRole("button", { name: "纸鹤" }).tap();
   const beforeTap = await canvasPixels(page, canvas);
   const touchSurface = (await canvas.boundingBox())!;
-  await page.touchscreen.tap(touchSurface.x + touchSurface.width * 0.52, touchSurface.y + touchSurface.height * 0.72);
+  await page.touchscreen.tap(touchSurface.x + touchSurface.width * 0.5, touchSurface.y + touchSurface.height * 0.79);
   await expect.poll(async () => changedPixels(beforeTap, await canvasPixels(page, canvas))).toBeGreaterThan(120);
   await expect(preview).toBeHidden();
 

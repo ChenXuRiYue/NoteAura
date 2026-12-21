@@ -4,6 +4,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { readDemoImage, readDemoWorkspaceFile } from "./demo";
 import { openWebsite, readWorkspaceFile, readWorkspaceImage, type FilePreview, type ImagePreview } from "./host";
 import { ImageDialog, PreviewImage, type OpenImage } from "./ImagePreview";
+import { places, route, type Pins, type Place } from "./places";
 import { shelfLabel, type Book } from "./model";
 import { fileName, isImage, isMarkdown } from "./preview-path";
 
@@ -18,9 +19,14 @@ const unavailable = {
 type PreviewLocation = { path: string; anchor: string };
 
 export function BookPreview({
-  book, root, demo, knownPaths, onClose,
+  book, root, demo, knownPaths, onClose, books, pins, onPin, saving, pinError,
 }: {
   book: Book;
+  books: Book[];
+  pins: Pins | null;
+  onPin: (path: string, place: Place | "") => void;
+  saving: boolean;
+  pinError: string;
   root: string;
   demo: boolean;
   knownPaths: ReadonlySet<string>;
@@ -33,6 +39,8 @@ export function BookPreview({
   const body = useRef<HTMLDivElement>(null);
   const linked = trail.at(-1);
   const path = linked?.path ?? book.path;
+  const current = linked ? books.find((entry) => entry.path === path) : book;
+  const place = route.find((key) => pins?.[key] === path);
 
   useEffect(() => {
     closeButton.current?.focus({ preventScroll: true });
@@ -58,7 +66,15 @@ export function BookPreview({
         <header className="preview-heading">
           <div className="preview-metadata">
             <BookOpen size={15} aria-hidden="true" />
-            <span>{shelfLabel(book)}</span>
+            {current && <span>{shelfLabel(current)}</span>}
+            {current && pins && <select aria-label="放置地点" disabled={saving} value={place ?? ""}
+              onChange={(event) => onPin(path, event.target.value as Place | "")}>
+              <option value="">{place ? "移出地点" : "放置地点"}</option>
+              {route.map((key) => <option key={key} value={key}>
+                {places[key].name}{pins[key] && key !== place ? " · 替换 " + pins[key] : ""}
+              </option>)}
+            </select>}
+            {pinError && <span role="alert">{pinError}</span>}
           </div>
           <button type="button" className="tool-button" title="关闭预览（Esc）"
             aria-label="关闭预览" ref={closeButton} onClick={onClose}><X size={18} /></button>

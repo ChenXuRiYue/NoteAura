@@ -57,6 +57,14 @@ export function ExtensionFrame({
       },
     });
     bridgeRef.current = bridge;
+    startupTimerRef.current = window.setTimeout(() => {
+      if (bridgeRef.current !== bridge) return;
+      bridge.dispose();
+      bridgeRef.current = null;
+      startupTimerRef.current = null;
+      setLoading(false);
+      setError(connectedRef.current ? "插件前端启动超时" : "插件页面加载超时");
+    }, EXTENSION_STARTUP_TIMEOUT_MS);
     return () => {
       clearStartupTimer();
       bridge.dispose();
@@ -87,14 +95,6 @@ export function ExtensionFrame({
     if (frame && bridge) {
       connectedRef.current = true;
       notifyExtensionReady(frame, contribution, bridge.pluginPort, bridge.sessionId);
-      startupTimerRef.current = window.setTimeout(() => {
-        if (bridgeRef.current !== bridge) return;
-        bridge.dispose();
-        bridgeRef.current = null;
-        startupTimerRef.current = null;
-        setLoading(false);
-        setError("插件前端启动超时");
-      }, EXTENSION_STARTUP_TIMEOUT_MS);
     }
   }, [clearStartupTimer, contribution]);
 

@@ -1,6 +1,8 @@
 import { createRoot } from "react-dom/client";
 
-import { Palace } from "./Palace";
+import Library from "./Library";
+import { markReady } from "./host";
 import "./style.css";
 
-createRoot(document.getElementById("root")!).render(<Palace />);
+createRoot(document.getElementById("root")!).render(<Library />);
+markReady();

@@ -1,12 +1,12 @@
 import {
-  ArrowLeft, BookOpen, ChevronLeft, ChevronRight, List, Maximize, Minimize, RefreshCw, Search, X,
+  BookOpen, ChevronLeft, ChevronRight, List, Maximize, Minimize, RefreshCw, Search, X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 
 import { BookPreview } from "./BookPreview";
 import { demoFiles } from "./demo";
-import { readCatalog, setSceneImmersive } from "./host";
-import type { PalaceMap } from "./maps";
+import { loadPins, savePins, readCatalog, setSceneImmersive } from "./host";
+import { places, route, type Pins, type Place } from "./places";
 import { BOOKS_PER_BAY, modelFiles, parentFolder, type Book } from "./model";
 import { createLibraryScene, type LibraryScene } from "./scene";
 
@@ -15,7 +15,7 @@ const pageSize = 100;
 const number = new Intl.NumberFormat("zh-CN");
 const narrowDirectory = "(max-width: 680px)";
 
-export default function Library({ map, onChooseMap }: { map: PalaceMap; onChooseMap: () => void }) {
+export default function Library() {
   const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof readCatalog>> | null>(null);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -23,14 +23,17 @@ export default function Library({ map, onChooseMap }: { map: PalaceMap; onChoose
   const [bay, setBay] = useState(0);
   const [query, setQuery] = useState("");
   const [selectedPath, setSelectedPath] = useState("");
-  const [hovered, setHovered] = useState<Book | null>(null);
+  const [hovered, setHovered] = useState("");
+  const [pins, setPins] = useState<Pins | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [pinError, setPinError] = useState("");
+  const [hint, setHint] = useState("");
   const [threeDimensional, setThreeDimensional] = useState(true);
   const [immersive, setImmersive] = useState(false);
-  const [directoryOpen, setDirectoryOpen] = useState(() => !window.matchMedia(narrowDirectory).matches);
+  const [directoryOpen, setDirectoryOpen] = useState(false);
   const [listLimit, setListLimit] = useState(pageSize);
   const scene = useRef<LibraryScene | undefined>(undefined);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const immersiveEntry = useRef<HTMLButtonElement>(null);
   const directoryToggle = useRef<HTMLButtonElement>(null);
@@ -46,7 +49,52 @@ export default function Library({ map, onChooseMap }: { map: PalaceMap; onChoose
     return term ? books.filter((book) => book.path.toLocaleLowerCase().includes(term)) : books;
   }, [books, query]);
 
-  useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
+  const root = catalog?.root;
+  useEffect(() => {
+    let live = true;
+    setPins(null);
+    setPinError("");
+    if (root) void loadPins(root, isPreview).then((data) => {
+      if (live) setPins(data);
+    }).catch(() => {
+      if (live) setPinError("地点暂不可用，请刷新重试");
+    });
+    return () => { live = false; };
+  }, [root]);
+
+  async function pin(path: string, place: Place | "") {
+    if (!pins || !root || saving) return;
+    const next = { ...pins };
+    for (const key of route) if (next[key] === path) delete next[key];
+    if (place) next[place] = path;
+    setSaving(true);
+    setPinError("");
+    try {
+      await savePins(root, next, isPreview);
+      setPins(next);
+    } catch {
+      setPinError("地点未保存，请重试");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function visit(place: Place, trigger: HTMLElement) {
+    scene.current?.visit(place);
+    const path = pins?.[place];
+    const book = path && books.find((entry) => entry.path === path);
+    if (book) openPreview(book, trigger);
+    else setHint(path ? "原文件未列出，可在笔记预览中重新放置" : "在笔记预览中选择「放置地点」，下次从这里打开");
+  }
+
+  const visitRef = useRef(visit);
+  useLayoutEffect(() => { visitRef.current = visit; });
+  useEffect(() => {
+    if (!hint) return;
+    const timer = setTimeout(() => setHint(""), 3500);
+    return () => clearTimeout(timer);
+  }, [hint]);
+
   useEffect(() => {
     if (!immersive) return;
     setSceneImmersive(true);
@@ -77,13 +125,17 @@ export default function Library({ map, onChooseMap }: { map: PalaceMap; onChoose
       event.preventDefault();
       scene.current?.dispose();
       scene.current = undefined;
+      setImmersive(false);
+      setDirectoryOpen(true);
       setThreeDimensional(false);
     };
     try {
-      scene.current = createLibraryScene(surface, map, setHovered, (book) => {
+      scene.current = createLibraryScene(surface, setHovered, (place) => visitRef.current(place, surface), (book) => {
         openPreview(book, surface);
       }, setBay);
     } catch {
+      setImmersive(false);
+      setDirectoryOpen(true);
       setThreeDimensional(false);
     }
     surface.addEventListener("webglcontextlost", contextLost);
@@ -92,10 +144,10 @@ export default function Library({ map, onChooseMap }: { map: PalaceMap; onChoose
       scene.current?.dispose();
       scene.current = undefined;
     };
-  }, [map]);
+  }, []);
 
   useEffect(() => { scene.current?.setBooks(books); }, [books]);
-  useEffect(() => { scene.current?.markBook(selected); }, [selected]);
+  useEffect(() => { scene.current?.setReading(!!selected); }, [selected]);
   useEffect(() => { list.current?.scrollTo(0, 0); }, [query]);
 
   function reloadCatalog() {
@@ -107,6 +159,7 @@ export default function Library({ map, onChooseMap }: { map: PalaceMap; onChoose
   }
 
   function openPreview(book: Book, trigger: HTMLElement) {
+    setHint("");
     previewTrigger.current = trigger;
     scene.current?.stopMovement();
     setSelectedPath(book.path);
@@ -143,7 +196,7 @@ export default function Library({ map, onChooseMap }: { map: PalaceMap; onChoose
     <button type="button" className="tool-button directory-toggle" aria-label="书目"
       title={directoryOpen ? "收起书目" : "展开书目"} ref={directoryToggle}
       aria-controls="library-directory" aria-expanded={directoryOpen} onClick={() => setDirectoryOpen((open) => !open)}>
-      <List size={19} aria-hidden="true" />
+      <List size={18} aria-hidden="true" /><span>书目</span>
     </button>
   );
 
@@ -157,18 +210,14 @@ export default function Library({ map, onChooseMap }: { map: PalaceMap; onChoose
     }}>
       <header className="toolbar">
         <div className="identity">
-          <button className="tool-button map-back" type="button" aria-label="选择地图" title="选择地图" onClick={onChooseMap}>
-            <ArrowLeft size={17} aria-hidden="true" />
-            <span>地图</span>
-          </button>
           <div className="identity-copy">
-            <h1 ref={heading} tabIndex={-1}>{map.name}</h1>
+            <h1>浮灯水榭</h1>
             <span>{repository ?? "笔记库"}</span>
           </div>
         </div>
         <div className="toolbar-actions">
           <button type="button" className="tool-button" title="刷新文件" aria-label="刷新文件"
-            disabled={loading} onClick={reloadCatalog}><RefreshCw size={17} aria-hidden="true" /></button>
+            disabled={loading || saving} onClick={reloadCatalog}><RefreshCw size={17} aria-hidden="true" /></button>
           <button type="button" className="tool-button" ref={immersiveEntry}
             title="沉浸式全屏" aria-label="沉浸式全屏" disabled={!threeDimensional || !!selected}
             onClick={() => toggleImmersive(true)}><Maximize size={17} aria-hidden="true" /></button>
@@ -197,20 +246,33 @@ export default function Library({ map, onChooseMap }: { map: PalaceMap; onChoose
               ? "请先打开一个笔记库"
               : "这个笔记库还没有可上架的文件"}</p>
           )}
+          {hint && !selected && <p className="scene-status" role="status">{hint}</p>}
+          {threeDimensional && !selected && (
+            <nav className="places" aria-label="记忆地点">
+              {route.map((place) => (
+                <button type="button" key={place} data-pinned={!!pins?.[place]}
+                  title={pins?.[place] ?? "前往" + places[place].name}
+                  onClick={(event) => visit(place, event.currentTarget)}>
+                  {places[place].name}
+                </button>
+              ))}
+              <button type="button" onClick={() => { setHint(""); scene.current?.shelves(); }}>书架</button>
+            </nav>
+          )}
           {threeDimensional && hovered && !selected && (
-            <div className="book-tooltip" role="status"><BookOpen size={15} aria-hidden="true" />{hovered.title}</div>
+            <div className="book-tooltip" role="status"><BookOpen size={15} aria-hidden="true" />{hovered}</div>
           )}
           {threeDimensional && !selected && bayCount > 1 && (
-            <div className="gallery-navigation" role="group" aria-label="书廊导航">
-              <button type="button" title="上一段书廊（Page Up）" aria-label="上一段书廊" aria-keyshortcuts="PageUp" disabled={bay <= 0}
+            <div className="gallery-navigation" role="group" aria-label="书架翻页">
+              <button type="button" title="上一组书架（Page Up）" aria-label="上一组书架" aria-keyshortcuts="PageUp" disabled={bay <= 0}
                 onClick={(event) => stepBay(event, -1)}><ChevronLeft size={18} aria-hidden="true" /></button>
-              <span className="bay-position" role="status" aria-label="当前书廊">{bay + 1} / {bayCount}</span>
-              <button type="button" title="下一段书廊（Page Down）" aria-label="下一段书廊" aria-keyshortcuts="PageDown" disabled={bay >= bayCount - 1}
+              <span className="bay-position" role="status" aria-label="当前书架组">{bay + 1} / {bayCount}</span>
+              <button type="button" title="下一组书架（Page Down）" aria-label="下一组书架" aria-keyshortcuts="PageDown" disabled={bay >= bayCount - 1}
                 onClick={(event) => stepBay(event, 1)}><ChevronRight size={18} aria-hidden="true" /></button>
             </div>
           )}
           {selected && catalog && <BookPreview key={selected.path} book={selected} root={catalog.root} demo={isPreview}
-            knownPaths={knownPaths} onClose={closePreview} />}
+            knownPaths={knownPaths} books={books} pins={pins} onPin={pin} saving={saving} pinError={pinError} onClose={closePreview} />}
         </section>
 
         <aside className="directory" id="library-directory" aria-label="书目" hidden={!directoryOpen}>
