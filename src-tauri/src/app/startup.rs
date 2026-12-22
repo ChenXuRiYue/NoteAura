@@ -85,6 +85,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             crate::app::titlebar::native_titlebar_layout,
             crate::application::git::commands::open_repo,
+            crate::application::git::commands::open_note_library,
             crate::application::git::commands::get_overview,
             crate::application::git::commands::get_status,
             crate::application::git::commands::stage_all,

@@ -1,8 +1,7 @@
-import { ClipboardIcon, ClockIcon, GitForkIcon } from "@phosphor-icons/react";
+import { ClipboardIcon, ClockIcon } from "@phosphor-icons/react";
 
 import type { GitViewDescriptor } from "./types";
 import { ChangesView } from "./views/ChangesView";
-import { BranchesView } from "./views/BranchesView";
 import { HistoryView } from "./views/HistoryView";
 
 /**
@@ -13,21 +12,14 @@ import { HistoryView } from "./views/HistoryView";
 export const gitViews: GitViewDescriptor[] = [
   {
     id: "changes",
-    name: "变更",
+    name: "待记录",
     icon: ClipboardIcon,
     panel: ChangesView,
     pinned: true,
   },
   {
-    id: "branches",
-    name: "分支",
-    icon: GitForkIcon,
-    panel: BranchesView,
-    pinned: false,
-  },
-  {
     id: "history",
-    name: "历史",
+    name: "版本历史",
     icon: ClockIcon,
     panel: HistoryView,
     pinned: true,

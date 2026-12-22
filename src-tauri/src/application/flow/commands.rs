@@ -102,6 +102,7 @@ pub(crate) fn flow_validate(workflow: String) -> Result<FlowSummary, String> {
     na_flow::parse_workflow(&workflow).map_err(|e| e.to_string())
 }
 
+/// 已废弃的旧图编辑器入口。构造器本身仍是 Flow 领域能力。
 #[tauri::command]
 pub(crate) fn flow_build_draft(
     request: FlowBuildRequest,
@@ -278,12 +279,14 @@ pub(crate) fn flow_set_enabled(
     Ok(record)
 }
 
+/// 已废弃的旧任务流库目录入口。
 #[tauri::command]
 pub(crate) fn flow_list_folders(state: State<'_, AppState>) -> Result<Vec<String>, String> {
     let data = state.data.lock().unwrap();
     flow_folders_from_data(&data)
 }
 
+/// 已废弃的旧任务流库目录入口。
 #[tauri::command]
 pub(crate) fn flow_create_folder(
     path: String,
@@ -298,6 +301,7 @@ pub(crate) fn flow_create_folder(
     save_flow_folders_to_data(&mut data, folders)
 }
 
+/// 已废弃的旧任务流库目录入口。
 #[tauri::command]
 pub(crate) fn flow_delete_folder(
     path: String,

@@ -3,12 +3,10 @@ import { describe, expect, it } from "vitest";
 import { gitViews } from "./registry";
 
 describe("Git view registry", () => {
-  it("keeps credentials out of the daily Git workspace", () => {
-    expect(gitViews.map((view) => view.id)).toEqual([
-      "changes",
-      "branches",
-      "history",
+  it("limits the note library to changes and version history", () => {
+    expect(gitViews.map(({ id, name }) => [id, name])).toEqual([
+      ["changes", "待记录"],
+      ["history", "版本历史"],
     ]);
-    expect(gitViews.some((view) => view.id === "safety")).toBe(false);
   });
 });

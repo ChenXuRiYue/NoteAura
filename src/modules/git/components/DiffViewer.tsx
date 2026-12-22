@@ -9,7 +9,7 @@ interface DiffViewerProps {
 }
 
 interface DiffLine {
-  type: "add" | "del" | "context" | "hunk" | "header";
+  type: "add" | "del" | "context";
   content: string;
   oldLineNo: number | null;
   newLineNo: number | null;
@@ -20,18 +20,20 @@ function parsePatch(patch: string): DiffLine[] {
   const result: DiffLine[] = [];
   let oldLine = 0;
   let newLine = 0;
+  let inHunk = false;
 
   for (const raw of lines) {
-    if (raw.startsWith("@@")) {
-      const match = raw.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-      if (match) {
-        oldLine = parseInt(match[1], 10);
-        newLine = parseInt(match[2], 10);
-      }
-      result.push({ type: "hunk", content: raw, oldLineNo: null, newLineNo: null });
-    } else if (raw.startsWith("diff ") || raw.startsWith("index ") || raw.startsWith("---") || raw.startsWith("+++")) {
-      result.push({ type: "header", content: raw, oldLineNo: null, newLineNo: null });
-    } else if (raw.startsWith("+")) {
+    const hunk = raw.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hunk) {
+      oldLine = Number(hunk[1]);
+      newLine = Number(hunk[2]);
+      inHunk = true;
+      continue;
+    }
+    if (raw.startsWith("diff ")) inHunk = false;
+    if (!inHunk) continue;
+
+    if (raw.startsWith("+")) {
       result.push({ type: "add", content: raw.slice(1), oldLineNo: null, newLineNo: newLine });
       newLine++;
     } else if (raw.startsWith("-")) {
@@ -53,10 +55,10 @@ function parsePatch(patch: string): DiffLine[] {
 export function DiffViewer({ patch, filePath, additions, deletions }: DiffViewerProps) {
   const lines = useMemo(() => parsePatch(patch), [patch]);
 
-  if (!patch.trim()) {
+  if (lines.length === 0) {
     return (
       <div className="flex h-40 items-center justify-center text-xs text-muted-foreground">
-        无法生成 diff（可能是新文件或二进制文件）
+        此文件没有可显示的文字改动
       </div>
     );
   }
@@ -67,25 +69,14 @@ export function DiffViewer({ patch, filePath, additions, deletions }: DiffViewer
       <div className="flex items-center gap-3 border-b bg-muted/30 px-4 py-1.5">
         <span className="min-w-0 flex-1 truncate font-mono text-xs">{filePath}</span>
         <div className="flex shrink-0 items-center gap-2 text-xs">
-          {additions > 0 && <span className="font-mono text-green-600">+{additions}</span>}
-          {deletions > 0 && <span className="font-mono text-red-500">-{deletions}</span>}
+          {additions > 0 && <span className="text-green-700 dark:text-green-400">新增 {additions} 行</span>}
+          {deletions > 0 && <span className="text-red-600 dark:text-red-400">删除 {deletions} 行</span>}
         </div>
       </div>
 
       {/* Diff 内容 */}
       <div className="flex-1 overflow-y-auto overscroll-contain font-mono text-xs leading-5">
-        {lines.map((line, i) => {
-          if (line.type === "header") return null;
-
-          if (line.type === "hunk") {
-            return (
-              <div key={i} className="bg-primary/5 px-4 py-0.5 text-primary/70 select-none">
-                {line.content}
-              </div>
-            );
-          }
-
-          return (
+        {lines.map((line, i) => (
             <div
               key={i}
               className={cn(
@@ -117,8 +108,7 @@ export function DiffViewer({ patch, filePath, additions, deletions }: DiffViewer
                 {line.content}
               </span>
             </div>
-          );
-        })}
+        ))}
       </div>
     </div>
   );

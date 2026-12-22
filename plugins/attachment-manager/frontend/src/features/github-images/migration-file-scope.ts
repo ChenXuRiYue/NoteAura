@@ -56,7 +56,7 @@ export function buildMigrationContentFiles(items: AttachmentItem[]): MigrationCo
 export function buildMigrationFolderTree(files: MigrationContentFile[]): MigrationFolderNode {
   const root: MutableFolderNode = {
     path: "",
-    name: "仓库根目录",
+    name: "笔记库根目录",
     directFileCount: 0,
     children: new Map(),
   };

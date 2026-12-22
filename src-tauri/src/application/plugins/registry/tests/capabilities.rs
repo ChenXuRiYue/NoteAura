@@ -3,13 +3,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use na_files::replace_tree;
-use na_git::GitRepo;
+use na_git::{CommitIdentity, GitRepo};
 use serde_json::json;
 
 use super::super::backend_payload::enrich_backend_payload;
 use super::super::host_methods::{
-    extension_file_root, extension_source_directory, extension_store_namespace,
+    extension_file_root, extension_source_directory, extension_store_namespace, git_history,
+    git_version_file, git_version_files,
 };
+use super::super::image_preview::workspace_image;
 use super::super::path_update;
 use super::super::state::InstalledExtension;
 use super::super::{ExtensionManifest, ExtensionRegistry};
@@ -26,6 +28,94 @@ fn run_git(directory: &Path, args: &[&str]) {
         "git {} failed: {}",
         args.join(" "),
         String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn git_history_accepts_the_librarys_first_page_payload() {
+    let data = tempfile::tempdir().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let repo = GitRepo::init(directory.path()).unwrap();
+    let state = app_state(na_data::DataHub::open(data.path()).unwrap());
+    let payload = json!({ "head": null, "offset": 0, "limit": 512 });
+    let identity = CommitIdentity {
+        name: "Library test".into(),
+        email: "library@example.test".into(),
+    };
+    fs::write(directory.path().join("note.md"), "# Note\n").unwrap();
+    let commit = repo.commit_selected_with_identity(&["note.md"], "First note", &identity).unwrap();
+    *state.repo.lock().unwrap() = Some(repo);
+
+    let page = git_history(&state, &payload).unwrap();
+    assert_eq!(page["head"], commit.id);
+    assert_eq!(page["entries"][0]["message"], "First note");
+    assert_eq!(page["entries"].as_array().unwrap().len(), 1);
+    assert!(page["nextOffset"].is_null());
+}
+
+#[test]
+fn library_previews_read_saved_content_and_the_previous_text_of_removed_files() {
+    let data = tempfile::tempdir().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let repo = GitRepo::init(directory.path()).unwrap();
+    let state = app_state(na_data::DataHub::open(data.path()).unwrap());
+    let identity = CommitIdentity {
+        name: "Library test".into(),
+        email: "library@example.test".into(),
+    };
+    let note = directory.path().join("笔记.md");
+    fs::write(&note, "# 当时的笔记\n").unwrap();
+    fs::write(directory.path().join("attachment.bin"), b"a\0b").unwrap();
+    let long_note = format!("{}字", "a".repeat(128 * 1024 - 1));
+    fs::write(directory.path().join("long.md"), &long_note).unwrap();
+    fs::write(directory.path().join("large.md"), vec![b'a'; 1024 * 1024 + 1]).unwrap();
+    let saved = repo.commit_selected_with_identity(
+        &["笔记.md", "attachment.bin", "long.md", "large.md"], "Save notes", &identity,
+    ).unwrap();
+    fs::remove_file(&note).unwrap();
+    let removed = repo.commit_selected_with_identity(&["笔记.md"], "Remove note", &identity).unwrap();
+    fs::write(note, "# Today\n").unwrap();
+    *state.repo.lock().unwrap() = Some(repo);
+
+    assert_eq!(
+        git_version_files(&state, &json!({ "versionId": removed.id })).unwrap(),
+        json!(["笔记.md"]),
+    );
+    let preview = |version: &str, path: &str| {
+        git_version_file(&state, &json!({ "versionId": version, "path": path })).unwrap()
+    };
+    for (version, removed) in [(&saved.id, false), (&removed.id, true)] {
+        assert_eq!(preview(version, "笔记.md"), json!({
+            "status": "text", "content": "# 当时的笔记\n", "removed": removed, "truncated": false,
+        }));
+    }
+    assert_eq!(preview(&saved.id, "attachment.bin"), json!({ "status": "unsupported" }));
+    assert_eq!(preview(&saved.id, "large.md"), json!({ "status": "too_large" }));
+    assert_eq!(preview(&saved.id, "missing.md"), json!({ "status": "missing" }));
+    assert_eq!(preview(&saved.id, "long.md"), json!({
+        "status": "text", "content": &long_note[..128 * 1024 - 1], "removed": false, "truncated": true,
+    }));
+}
+
+#[test]
+fn library_reads_workspace_images_within_the_size_limit() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = "图示.svg";
+    fs::write(directory.path().join(path), "<svg/>").unwrap();
+    assert_eq!(
+        workspace_image(directory.path(), path).unwrap(),
+        json!({ "status": "image", "dataUrl": "data:image/svg+xml;base64,PHN2Zy8+" })
+    );
+    assert!(workspace_image(directory.path(), "../图示.svg").is_err());
+    assert_eq!(
+        workspace_image(directory.path(), "不存在.png").unwrap(),
+        json!({ "status": "missing" })
+    );
+    let large = fs::File::create(directory.path().join("large.png")).unwrap();
+    large.set_len(12 * 1024 * 1024 + 1).unwrap();
+    assert_eq!(
+        workspace_image(directory.path(), "large.png").unwrap(),
+        json!({ "status": "too_large" })
     );
 }
 

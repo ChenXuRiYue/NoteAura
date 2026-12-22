@@ -85,7 +85,7 @@ export function App() {
     setError(null);
     try {
       const workspace = await invoke<WorkspaceInfo>("get_workspace_info");
-      if (!workspace.active_repo) throw new Error("请先打开一个 Git 仓库");
+      if (!workspace.active_repo) throw new Error("请先打开笔记库");
       const next = await invoke<AttachmentScanReport>("attachments_scan", {
         repoPath: workspace.active_repo,
       });

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": "1",
+  "id": "dev.noteaura.library",
+  "name": "笔记记忆宫殿",
+  "icon": "lucide:door-open",
+  "description": "进入浮灯水榭，浏览藏书，把笔记留在熟悉的地点。",
+  "version": "0.5.0",
+  "publisher": "Note Aura",
+  "contributes": {
+    "views": [
+      {
+        "id": "library.main",
+        "title": "笔记记忆宫殿",
+        "description": "在三维书架上查找和阅读笔记。",
+        "location": "activitybar",
+        "entry": "frontend/dist/index.html"
+      }
+    ]
+  },
+  "permissions": ["repository:read", "files:read", "shell:open", "network:read", "store:read", "store:write"]
+}

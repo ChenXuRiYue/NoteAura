@@ -17,6 +17,7 @@ const flowSections: NavItem[] = [
   { id: "dictionary", name: "字典", icon: BookOpenTextIcon },
 ];
 
+/** @deprecated 内置 Flow 页面已下线。 */
 export function FlowPanel() {
   const {
     flows,

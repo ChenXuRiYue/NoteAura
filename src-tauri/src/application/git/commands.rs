@@ -18,10 +18,10 @@ use crate::{publish_flow_event, set_active_repo_state, AppState};
 pub(crate) fn flow_node_definitions() -> Vec<FlowNodeDefinition> {
     vec![FlowNodeDefinition {
         uses: "noteaura/git/commit-all@v1".to_string(),
-        name: "提交全部变更".to_string(),
+        name: "记录全部改动".to_string(),
         node_type: "git".to_string(),
-        summary: "暂存并提交指定仓库的全部变更".to_string(),
-        description: "没有变更时返回 skipped，不创建空提交。".to_string(),
+        summary: "为指定笔记库的全部改动保存一个版本".to_string(),
+        description: "有文件改动时才会保存版本。".to_string(),
         inputs_schema: std::collections::BTreeMap::from([
             ("repo".to_string(), "string".to_string()),
             ("message".to_string(), "string".to_string()),
@@ -38,6 +38,24 @@ pub(crate) fn flow_node_definitions() -> Vec<FlowNodeDefinition> {
 pub(crate) fn open_repo(path: String, state: State<'_, AppState>) -> Result<RepoOverview, String> {
     let repo = GitRepo::open(&path).map_err(|e| e.to_string())?;
     set_active_repo_state(repo, &state)
+}
+
+#[tauri::command]
+pub(crate) fn open_note_library(
+    path: String,
+    enable_history: bool,
+    state: State<'_, AppState>,
+) -> Result<Option<RepoOverview>, String> {
+    let path = std::fs::canonicalize(path).map_err(|error| error.to_string())?;
+    if !path.is_dir() {
+        return Err("请选择一个文件夹".to_string());
+    }
+    let repo = match GitRepo::open_working_folder(&path).map_err(|error| error.to_string())? {
+        Some(repo) => repo,
+        None if enable_history => GitRepo::init(path).map_err(|error| error.to_string())?,
+        None => return Ok(None),
+    };
+    set_active_repo_state(repo, &state).map(Some)
 }
 
 /// 获取仓库概况(需已打开)
@@ -116,15 +134,21 @@ pub(crate) fn commit_all(
     Ok(commit)
 }
 
-/// 暂存指定文件并提交
+/// 将选中文件的当前内容保存为一个版本
 #[tauri::command]
 pub(crate) fn commit_selected(
     paths: Vec<String>,
     message: String,
+    repo_path: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<CommitInfo, String> {
     let lock = state.repo.lock().unwrap();
     let repo = lock.as_ref().ok_or("尚未打开仓库")?;
+    if let Some(expected_path) = repo_path {
+        if repo.workdir() != Some(std::path::Path::new(&expected_path)) {
+            return Err("当前笔记库已切换，请重新选择要记录的文件".to_string());
+        }
+    }
     let repo_path = repo
         .workdir()
         .map(|path| path.to_string_lossy().to_string());
@@ -138,9 +162,8 @@ pub(crate) fn commit_selected(
         .iter()
         .map(|p| std::path::Path::new(p.as_str()))
         .collect();
-    repo.stage_files(&path_refs).map_err(|e| e.to_string())?;
     let commit = repo
-        .commit_with_identity(&message, &identity)
+        .commit_selected_with_identity(&path_refs, &message, &identity)
         .map_err(|e| e.to_string())?;
     drop(lock);
     if let Some(repo_path) = repo_path {

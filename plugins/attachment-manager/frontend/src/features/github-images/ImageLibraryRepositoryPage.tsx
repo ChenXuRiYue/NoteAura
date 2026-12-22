@@ -173,7 +173,7 @@ export function ImageLibraryRepositoryPage({
 
         {remotes.length === 0 ? (
           <div className="text-muted-foreground na-body border-border/60 border border-dashed px-4 py-8 text-center">
-            Git 模块中没有带可用 Token 的 HTTPS GitHub 远程
+            请在「设置 → Git → 已打开仓库」中配置带访问令牌的 GitHub HTTPS 地址，或在此添加。
           </div>
         ) : (
           <div className="divide-border/40 divide-y border-y">

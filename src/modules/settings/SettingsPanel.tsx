@@ -7,10 +7,12 @@ import {
 } from "lucide-react";
 
 import { useSidebarPreferences } from "@/app/SidebarPreferencesContext";
+import { useWorkspaceRepository } from "@/app/WorkspaceRepository";
 import type { SidebarItemInfo } from "@/app/sidebarPreferences";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { ScrollArea } from "@/shared/ui/scroll-area";
+import { BranchesView } from "@/modules/git/views/BranchesView";
 import { Switch } from "@/shared/ui/switch";
 import { cn } from "@/shared/lib/utils";
 import { GitSettings } from "./GitSettings";
@@ -31,6 +33,7 @@ const SETTINGS_NAV_GROUPS = [
     items: [
       { id: "git-config", name: "全局提交身份", description: "用户名 · 邮箱 · 默认访问" },
       { id: "git-repositories", name: "已打开仓库", description: "远端 · 仓库提交身份 · 凭据" },
+      { id: "git-branches", name: "分支管理", description: "创建、切换和删除本地分支" },
     ],
   },
   {
@@ -195,6 +198,7 @@ function SidebarItemSection({
 }
 
 export function SettingsPanel() {
+  const workspace = useWorkspaceRepository();
   const [activeViewId, setActiveViewId] = useState("software-data");
   const [visitedViewIds, setVisitedViewIds] = useState<Set<string>>(() => new Set(["software-data"]));
   const [draggedId, setDraggedId] = useState<string | null>(null);
@@ -276,6 +280,21 @@ export function SettingsPanel() {
               <div className={cn("min-h-0 flex-1", activeViewId !== "git-config" && "hidden")} aria-hidden={activeViewId !== "git-config"}>
                 <GitSettings />
               </div>
+            )}
+            {activeViewId === "git-branches" && (
+              <section className="flex min-h-0 flex-1 flex-col" aria-labelledby="git-branches-heading">
+                <div className="shrink-0 border-b px-4 py-3">
+                  <h2 id="git-branches-heading" className="na-title-section">分支管理</h2>
+                  {workspace.overview && (
+                    <p className="mt-1 truncate na-caption text-muted-foreground" title={workspace.overview.path}>
+                      {workspace.overview.path}
+                    </p>
+                  )}
+                </div>
+                {workspace.overview
+                  ? <div className="min-h-0 flex-1"><BranchesView {...workspace} /></div>
+                  : <p className="px-4 py-3 na-caption text-muted-foreground">请先打开一个仓库。</p>}
+              </section>
             )}
             {visitedViewIds.has("sidebar") && (
               <div className={cn("min-h-0 flex-1 flex-col", activeViewId !== "sidebar" && "hidden")} aria-hidden={activeViewId !== "sidebar"}>

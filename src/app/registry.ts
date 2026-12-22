@@ -1,7 +1,6 @@
-import { CirclesThreeIcon, GearSixIcon, GitCommitIcon, StackSimpleIcon } from "@phosphor-icons/react";
+import { BooksIcon, GearSixIcon, StackSimpleIcon } from "@phosphor-icons/react";
 
 import type { CoreModuleDescriptor } from "./types";
-import { FlowPanel } from "@/modules/flow/FlowPanel";
 import { GitPanel } from "@/modules/git/GitPanel";
 import { PluginManagerPanel } from "@/modules/plugin-manager/PluginManagerPanel";
 import { SettingsPanel } from "@/modules/settings/SettingsPanel";
@@ -10,18 +9,10 @@ import { SettingsPanel } from "@/modules/settings/SettingsPanel";
 export const coreModules: CoreModuleDescriptor[] = [
   {
     id: "git",
-    name: "Git",
-    description: "状态、差异、提交、分支与远端。",
-    icon: GitCommitIcon,
+    name: "笔记库",
+    description: "查看文件改动、保存版本和浏览版本历史。",
+    icon: BooksIcon,
     panel: GitPanel,
-    fullHeight: true,
-  },
-  {
-    id: "flow",
-    name: "Flow",
-    description: "事件、节点与任务编排。",
-    icon: CirclesThreeIcon,
-    panel: FlowPanel,
     fullHeight: true,
   },
   {

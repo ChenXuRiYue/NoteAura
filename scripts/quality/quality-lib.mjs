@@ -21,6 +21,7 @@ const IGNORED_DIRECTORIES = new Set([
   "test-results",
 ]);
 const IGNORED_PATH_PREFIXES = [
+  ".tools.local/",
   "src-tauri/binaries/",
   "src-tauri/gen/",
   "src-tauri/resources/",

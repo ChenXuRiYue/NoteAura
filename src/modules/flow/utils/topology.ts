@@ -110,8 +110,8 @@ const triggerNames: Record<string, string> = {
   schedule: "定时运行",
   file_watch: "文件变化",
   store_changed: "数据变化",
-  "git.commit.created": "Git 提交完成",
-  "git.push.completed": "Git 推送完成",
+  "git.commit.created": "版本已保存",
+  "git.push.completed": "版本已上传",
 };
 
 export function flowTriggerName(kind: string) {

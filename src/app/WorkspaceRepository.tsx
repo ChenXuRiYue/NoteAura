@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { confirm } from "@tauri-apps/plugin-dialog";
 
 import type { RepoOverview } from "@/modules/git/types";
 
@@ -13,6 +14,7 @@ interface WorkspaceRepository {
   recentRepos: string[];
   sessionGeneration: number;
   openRepository: (path: string) => Promise<void>;
+  openNoteLibrary: (path: string) => Promise<boolean>;
   refreshRepository: () => Promise<void>;
 }
 
@@ -36,6 +38,24 @@ export function WorkspaceRepositoryProvider({ children }: { children: ReactNode 
     const generation = ++request.current;
     const nextOverview = await invoke<RepoOverview>("open_repo", { path });
     if (generation === request.current) updateOverview(nextOverview);
+  }, [updateOverview]);
+
+  const openNoteLibrary = useCallback(async (path: string) => {
+    const generation = ++request.current;
+    let nextOverview = await invoke<RepoOverview | null>("open_note_library", { path, enableHistory: false });
+    if (generation !== request.current) return false;
+    if (!nextOverview) {
+      const enableHistory = await confirm("为这个文件夹启用版本记录后，即可保存和比较笔记的不同版本。", {
+        title: "启用版本记录",
+        okLabel: "启用并打开",
+        cancelLabel: "取消",
+      });
+      if (!enableHistory || generation !== request.current) return false;
+      nextOverview = await invoke<RepoOverview>("open_note_library", { path, enableHistory: true });
+    }
+    if (generation !== request.current) return false;
+    updateOverview(nextOverview);
+    return true;
   }, [updateOverview]);
 
   const refreshRepository = useCallback(async () => {
@@ -63,7 +83,7 @@ export function WorkspaceRepositoryProvider({ children }: { children: ReactNode 
   }, [openRepository, refreshRepository]);
 
   return (
-    <WorkspaceRepositoryContext.Provider value={{ overview, recentRepos, sessionGeneration, openRepository, refreshRepository }}>
+    <WorkspaceRepositoryContext.Provider value={{ overview, recentRepos, sessionGeneration, openRepository, openNoteLibrary, refreshRepository }}>
       {children}
     </WorkspaceRepositoryContext.Provider>
   );

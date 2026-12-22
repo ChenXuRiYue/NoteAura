@@ -217,7 +217,7 @@ pub fn default_folder_for_summary(summary: &FlowSummary) -> String {
         Some("schedule") => "定时".to_string(),
         Some("workflow_dispatch") => "手动".to_string(),
         Some("file_watch") => "监听".to_string(),
-        Some(kind) if kind.starts_with("git.") => "Git 事件".to_string(),
+        Some(kind) if kind.starts_with("git.") => "笔记库事件".to_string(),
         Some(_) => "事件".to_string(),
         None => DEFAULT_FLOW_FOLDER.to_string(),
     }

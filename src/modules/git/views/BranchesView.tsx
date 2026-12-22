@@ -33,7 +33,7 @@ function stableHash(value: string): string {
   return (hash >>> 0).toString(36);
 }
 
-export function BranchesView({ overview, sessionGeneration, refreshRepository }: GitViewProps) {
+export function BranchesView({ overview, sessionGeneration, refreshRepository }: Pick<GitViewProps, "overview" | "sessionGeneration" | "refreshRepository">) {
   const [branches, setBranches] = useState<BranchInfo[]>([]);
   const [newName, setNewName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -122,19 +122,19 @@ export function BranchesView({ overview, sessionGeneration, refreshRepository }:
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      {/* 顶部:创建分支 */}
       <div className="flex items-center gap-2 border-b border-border/50 px-3 py-2.5">
         <Input
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
           placeholder="新分支名…"
           className="h-7 flex-1 text-xs"
-          onKeyDown={(e) => e.key === "Enter" && handleCreate()}
+          onKeyDown={(e) => e.key === "Enter" && !loading && handleCreate()}
         />
         <Button size="sm" className="h-7" onClick={handleCreate} disabled={loading || !newName.trim()}>
           <Plus className="size-3.5" />
+          创建分支
         </Button>
-        <Button variant="ghost" size="sm" className="h-7 px-2" onClick={refresh}>
+        <Button variant="ghost" size="sm" className="h-7 px-2" onClick={refresh} disabled={loading} aria-label="刷新分支">
           <RefreshCw className="size-3.5" />
         </Button>
       </div>
@@ -165,6 +165,7 @@ export function BranchesView({ overview, sessionGeneration, refreshRepository }:
                     <button
                       type="button"
                       onClick={() => handleCheckout(b.name)}
+                      disabled={loading}
                       className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
                       title="切换到此分支"
                     >
@@ -173,6 +174,7 @@ export function BranchesView({ overview, sessionGeneration, refreshRepository }:
                     <button
                       type="button"
                       onClick={() => handleDelete(b.name)}
+                      disabled={loading}
                       className="rounded p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                       title="删除分支"
                     >

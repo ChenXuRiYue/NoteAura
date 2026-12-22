@@ -22,7 +22,6 @@ interface GitViewUiState {
 
 const GIT_VIEW_STATE_NS = "ui-state";
 const GIT_VIEW_STATE_KEY = "git.view.active";
-const GIT_MORE_STATE_KEY = "git.nav.more.open";
 const GIT_VIEW_STATE_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 
 function parseGitViewUiState(value: unknown): GitViewUiState | null {
@@ -40,8 +39,7 @@ function parseGitViewUiState(value: unknown): GitViewUiState | null {
 
 export function GitPanel() {
   const [activeId, setActiveId] = useState(gitViews[0]?.id ?? "");
-  const { overview, recentRepos, sessionGeneration, openRepository, refreshRepository } = useWorkspaceRepository();
-  const [, setStatusCount] = useState(0);
+  const workspace = useWorkspaceRepository();
   const active = gitViews.find((v) => v.id === activeId) ?? gitViews[0];
   const ActiveView = active?.panel;
 
@@ -94,24 +92,16 @@ export function GitPanel() {
       <div className="na-module-body">
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <SecondaryNavigation
-            label="Git 分类"
+            label="笔记库视图"
             items={navItems}
             activeId={activeId}
             onSelect={selectView}
-            moreStateKey={GIT_MORE_STATE_KEY}
           />
 
           {/* 内容展示区 */}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             {ActiveView && (
-              <ActiveView
-                overview={overview}
-                recentRepos={recentRepos}
-                sessionGeneration={sessionGeneration}
-                openRepository={openRepository}
-                refreshRepository={refreshRepository}
-                onStatusCountChange={setStatusCount}
-              />
+              <ActiveView {...workspace} />
             )}
           </div>
         </div>

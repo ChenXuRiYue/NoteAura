@@ -171,7 +171,7 @@ describe("GitHubImagePanel", () => {
     render(<GitHubImagePanel />);
     await waitFor(() => expect(screen.getByText("文档图库")).toBeInTheDocument());
 
-    fireEvent.click(screen.getByTitle("管理图库仓库"));
+    fireEvent.click(screen.getByTitle("图库设置"));
     expect(screen.getByRole("heading", { name: "图库仓库" })).toBeInTheDocument();
     expect(screen.getByText("选择 Git 远程")).toBeInTheDocument();
   });
@@ -179,7 +179,7 @@ describe("GitHubImagePanel", () => {
   it("confirms gallery deletion inside the plugin", async () => {
     render(<GitHubImagePanel />);
     await waitFor(() => expect(screen.getByText("文档图库")).toBeInTheDocument());
-    fireEvent.click(screen.getByTitle("管理图库仓库"));
+    fireEvent.click(screen.getByTitle("图库设置"));
 
     fireEvent.click(screen.getByTitle("删除图库"));
     let dialog = screen.getByRole("dialog", { name: "确认删除图库" });

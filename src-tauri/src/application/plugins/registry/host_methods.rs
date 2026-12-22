@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use na_data::validate_namespace_name;
 use na_files::replace_tree;
@@ -12,6 +12,7 @@ use crate::application::flow::commands::flow_records_from_data;
 use crate::application::git::remote::{add_remote, get_remote_configs};
 use crate::AppState;
 
+use super::image_preview::workspace_image;
 use super::path_update;
 use super::payload::{field, optional_field, serialize};
 use super::state::ExtensionRegistry;
@@ -21,9 +22,13 @@ pub(super) fn required_permission(method: &str) -> Option<&'static str> {
         "repositories.active" | "repositories.configs" | "workspace.info" => {
             Some("repository:read")
         }
-        "git.overview" | "git.log" => Some("git:read"),
+        "git.overview" | "git.log" | "git.history" | "git.versionFiles" | "git.versionFile" => {
+            Some("git:read")
+        }
         "flow.list" => Some("flow:read"),
-        "files.list" | "files.scan" | "files.search" | "files.readText" => Some("files:read"),
+        "files.list" | "files.scan" | "files.search" | "files.readText" | "files.readImage" => {
+            Some("files:read")
+        }
         "files.replaceTree" => Some("files:write"),
         "git.pathUpdate.prepare" | "git.pathUpdate.commit" | "repositories.addRemote" => {
             Some("git:write")
@@ -44,6 +49,9 @@ pub(super) fn dispatch(
     match method {
         "repositories.active" | "git.overview" => repository_overview(&state),
         "git.log" => git_log(&state, &payload),
+        "git.history" => git_history(&state, &payload),
+        "git.versionFiles" => git_version_files(&state, &payload),
+        "git.versionFile" => git_version_file(&state, &payload),
         "flow.list" => flow_list(&state),
         "store.get" => store_get_for_plugin(plugin_id, &payload, state),
         "store.set" => store_set_for_plugin(plugin_id, &payload, state),
@@ -80,6 +88,10 @@ pub(super) fn dispatch(
                 field(&payload, "path")?,
                 optional_field(&payload, "maxBytes")?,
             )?)
+        }
+        "files.readImage" => {
+            let root = extension_file_root(&state, &payload)?;
+            workspace_image(Path::new(&root), &field::<String>(&payload, "path")?)
         }
         "files.replaceTree" => replace_tree_for_plugin(plugin_id, &payload, &state),
         "git.pathUpdate.prepare" => path_update::prepare(&state, plugin_id, &payload),
@@ -142,6 +154,46 @@ fn git_log(state: &AppState, payload: &Value) -> Result<Value, String> {
         .ok_or_else(|| "repository_not_open".to_string())?;
     serde_json::to_value(repo.log(limit).map_err(|_| "git_log_failed".to_string())?)
         .map_err(|_| "serialization_failed".to_string())
+}
+
+pub(super) fn git_history(state: &AppState, payload: &Value) -> Result<Value, String> {
+    let offset = optional_field::<usize>(payload, "offset")?.unwrap_or(0);
+    let limit = optional_field::<usize>(payload, "limit")?.unwrap_or(256).clamp(1, 512);
+    let requested_head = optional_field::<Option<String>>(payload, "head")?.flatten();
+    let lock = state.repo.lock().unwrap();
+    let repo = lock.as_ref().ok_or_else(|| "repository_not_open".to_string())?;
+    let head = match requested_head {
+        Some(head) => Some(head),
+        None => repo.history_head().map_err(|_| "git_history_failed".to_string())?,
+    };
+    let Some(head) = head else {
+        return Ok(json!({ "head": null, "entries": [], "nextOffset": null }));
+    };
+    let mut entries = repo.history_page(&head, offset, limit + 1)
+        .map_err(|_| "git_history_failed".to_string())?;
+    let next_offset = (entries.len() > limit).then(|| offset.saturating_add(limit));
+    entries.truncate(limit);
+    let entries: Vec<_> = entries.into_iter().map(|entry| {
+        json!({ "id": entry.id, "message": entry.message, "time": entry.time })
+    }).collect();
+    Ok(json!({ "head": head, "entries": entries, "nextOffset": next_offset }))
+}
+
+pub(super) fn git_version_files(state: &AppState, payload: &Value) -> Result<Value, String> {
+    let version = field::<String>(payload, "versionId")?;
+    let lock = state.repo.lock().unwrap();
+    let repo = lock.as_ref().ok_or_else(|| "repository_not_open".to_string())?;
+    let files = repo.commit_files(&version).map_err(|_| "git_version_files_failed".to_string())?;
+    Ok(json!(files.iter().filter_map(|file| file.path.to_str()).collect::<Vec<_>>()))
+}
+
+pub(super) fn git_version_file(state: &AppState, payload: &Value) -> Result<Value, String> {
+    let version = field::<String>(payload, "versionId")?;
+    let path = field::<String>(payload, "path")?;
+    let lock = state.repo.lock().unwrap();
+    let repo = lock.as_ref().ok_or_else(|| "repository_not_open".to_string())?;
+    serialize(repo.version_file_preview(&version, Path::new(&path))
+        .map_err(|_| "git_version_file_failed".to_string())?)
 }
 
 fn flow_list(state: &AppState) -> Result<Value, String> {

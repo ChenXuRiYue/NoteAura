@@ -12,6 +12,7 @@ const supportedPluginIcons = new Set([
   "lucide:chart",
   "lucide:code",
   "lucide:database",
+  "lucide:door-open",
   "lucide:globe",
   "lucide:paperclip",
   "lucide:search",
