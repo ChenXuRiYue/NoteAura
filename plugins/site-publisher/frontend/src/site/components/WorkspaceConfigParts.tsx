@@ -42,10 +42,8 @@ export function WorkspaceGroupRow({
       onClick={onSelect}
       aria-pressed={viewing}
       className={cn(
-        "flex min-h-[76px] w-full min-w-0 items-start gap-3 border-l-2 border-transparent px-3 py-3 text-left transition-colors",
-        viewing
-          ? "border-l-primary bg-background text-foreground"
-          : "hover:bg-background/70",
+        "flex min-h-[76px] w-full min-w-0 items-start gap-2 rounded-md px-2.5 py-3 text-left transition-colors",
+        viewing ? "na-nav-selected" : "hover:bg-accent/40",
       )}
     >
       <span className={cn(
@@ -54,7 +52,7 @@ export function WorkspaceGroupRow({
       )} />
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2">
-          <span className="na-body-strong truncate">{group.name || "未命名任务"}</span>
+          <span className={cn("na-body-strong truncate", viewing && "font-semibold")}>{group.name || "未命名任务"}</span>
           {current && <Badge variant="secondary" className="h-5 px-1.5 na-caption">当前</Badge>}
         </span>
         <span className="na-caption mt-1 block truncate text-muted-foreground">
@@ -78,7 +76,7 @@ export function EnvVarRow({
   onRemove: () => void;
 }) {
   return (
-    <div className="grid gap-2 rounded-md border bg-background p-2 sm:grid-cols-[auto_minmax(120px,0.45fr)_minmax(160px,1fr)_auto]">
+    <div className="grid min-w-0 gap-2 rounded-md border bg-background p-2 @min-[420px]/env:grid-cols-[auto_minmax(120px,0.45fr)_minmax(160px,1fr)_auto]">
       <Switch
         checked={item.enabled}
         onCheckedChange={(enabled) => onChange({ ...item, enabled })}
@@ -161,7 +159,7 @@ export function CollapsibleConfigSection({
     <details className="group rounded-md border bg-background">
       <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 transition-colors hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
         <div className="min-w-0">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <div className="truncate na-body-strong">{title}</div>
             {status}
           </div>

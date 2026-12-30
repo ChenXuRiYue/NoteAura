@@ -98,7 +98,7 @@ export function AttachmentMigrationPanel({
 
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col">
-      <div className="border-border/50 flex min-h-10 shrink-0 items-center gap-2 border-b px-1">
+      <div className="flex min-h-10 shrink-0 items-center gap-2 px-1">
         <CloudUpload className="size-4" />
         <h2 className="na-title-panel shrink-0">附件迁移</h2>
         <span className="text-muted-foreground/50 na-caption">/</span>
@@ -113,7 +113,7 @@ export function AttachmentMigrationPanel({
         </div>
       )}
 
-      <div className="border-border/50 mt-2 grid h-[520px] min-h-[440px] min-w-0 max-h-[calc(100vh-160px)] overflow-hidden border-t md:grid-cols-[minmax(0,1fr)_272px]">
+      <div className="mt-2 grid h-[520px] min-h-[440px] min-w-0 max-h-[calc(100vh-160px)] gap-2 overflow-hidden md:grid-cols-[minmax(0,1fr)_272px]">
         <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
           {selectedLibrary ? (
             <>

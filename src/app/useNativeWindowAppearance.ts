@@ -1,101 +1,137 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { TitlebarMode } from "@/shared/components/Workbench";
+
+declare global {
+  interface Window {
+    /** The frame selected by the native main window, available at first paint. */
+    __NOTE_AURA_TITLEBAR__?: Exclude<TitlebarMode, "system">;
+  }
+}
 
 interface NativeTitlebarLayout {
   fullscreen: boolean;
   leadingInset: number;
 }
 
-/** 原生标题栏不随网页缩放，保持其底色与网页外框一致。 */
 export function useNativeWindowAppearance() {
-  const nativeMac = isTauri() && /Mac/.test(navigator.platform);
+  // The initialization script is shared by the app. Only the main window's
+  // native frame and permissions are configured for a custom caption.
+  const [appWindow] = useState(() => {
+    if (!isTauri()) return null;
+    const current = getCurrentWindow();
+    return current.label === "main" ? current : null;
+  });
+  const titlebar = (appWindow && window.__NOTE_AURA_TITLEBAR__) || "system";
+  const [maximized, setMaximized] = useState(false);
+
   useEffect(() => {
-    if (!isTauri()) return;
-    let disposed = false;
-    let resizeFrame = 0;
-    let measurement = 0;
-    let unlistenResize: (() => void) | undefined;
-    let controlsTimer: ReturnType<typeof setTimeout> | undefined;
-    let controlsRequest: Promise<void> | undefined;
+    if (!appWindow) return;
     const root = document.documentElement;
-    if (nativeMac) root.dataset.nativeTitlebar = "overlay";
-    const syncAppearance = () => {
-      void (async () => {
-        const nativeWindow = getCurrentWindow();
-        const dark = root.classList.contains("dark");
-        await nativeWindow.setBackgroundColor(dark ? "#171717" : "#f7f7f7");
-        await nativeWindow.setTheme(dark ? "dark" : "light");
-      })().catch(() => {
-        // 浏览器预览或不支持原生外观设置的平台仍可正常渲染工作区。
-      });
+    const syncBackground = () => {
+      const color = getComputedStyle(root).getPropertyValue("--na-shell-background").trim();
+      if (color) void appWindow.setBackgroundColor(color).catch(() => {});
     };
-    // 按钮隐藏/唤出不一定改变窗口尺寸，单独测量实际覆盖网页的原生区域。
-    const syncControls = (): Promise<void> => {
-      if (controlsRequest) return controlsRequest;
-      clearTimeout(controlsTimer);
-      controlsRequest = (async () => {
-        try {
-          const layout = await invoke<NativeTitlebarLayout>("native_titlebar_layout");
-          if (disposed || !layout || !Number.isFinite(layout.leadingInset)) return;
-          root.dataset.nativeFullscreen = String(layout.fullscreen);
-          root.style.setProperty("--na-native-controls-width", `${Math.max(6, layout.leadingInset)}px`);
-        } catch {
-          // 测量失败时保留已确认的间距，默认避让三色按钮。
-        }
-      })().finally(() => {
-        controlsRequest = undefined;
-        if (!disposed && root.dataset.nativeFullscreen === "true") {
-          // 只在全屏期间检查自动隐藏的原生标题栏；同一时间至多一个请求。
-          controlsTimer = setTimeout(() => { void syncControls(); }, 100);
-        }
-      });
-      return controlsRequest;
+    syncBackground();
+    const observer = new MutationObserver(syncBackground);
+    observer.observe(root, { attributes: true, attributeFilter: ["class"] });
+    const stop = titlebar === "system" ? undefined : watchTitlebar(appWindow, root, titlebar, setMaximized);
+    return () => {
+      observer.disconnect();
+      stop?.();
     };
-    const syncLayout = async () => {
-      const request = ++measurement;
-      void syncControls();
-      try {
-        const nativeWindow = getCurrentWindow();
-        const [size, scale] = await Promise.all([nativeWindow.innerSize(), nativeWindow.scaleFactor()]);
-        if (disposed || request !== measurement || !size.width || !scale) return;
-        const zoom = size.width / scale / window.innerWidth;
-        if (Number.isFinite(zoom) && zoom > 0) root.style.setProperty("--na-page-zoom", String(zoom));
-      } catch {
-        // 原生按钮测量失败不会影响页面缩放补偿。
+  }, [appWindow, titlebar]);
+
+  return { titlebar, maximized } as const;
+}
+
+// Keep the shared caption row in OS logical pixels. Only AppKit needs to watch
+// for native buttons sliding in and out of fullscreen without a resize.
+function watchTitlebar(
+  appWindow: ReturnType<typeof getCurrentWindow>,
+  root: HTMLElement,
+  titlebar: Exclude<TitlebarMode, "system">,
+  setMaximized: (value: boolean) => void,
+) {
+  let disposed = false;
+  let resizeFrame = 0;
+  let measurement = 0;
+  let pending = false;
+  let repeat = false;
+  let timer: number | undefined;
+  const listeners: Array<() => void> = [];
+
+  async function syncControls() {
+    if (disposed) return;
+    if (pending) {
+      // A native fullscreen completion can arrive during the previous request.
+      repeat = true;
+      return;
+    }
+    window.clearTimeout(timer);
+    pending = true;
+    try {
+      const layout = await invoke<NativeTitlebarLayout>("native_titlebar_layout");
+      if (disposed || !layout || !Number.isFinite(layout.leadingInset)) return;
+      root.dataset.nativeFullscreen = String(layout.fullscreen);
+      root.style.setProperty("--na-native-controls-width", `${Math.max(6, layout.leadingInset)}px`);
+    } catch {
+      // Retain the last measured inset, or the safe initial inset at launch.
+    } finally {
+      pending = false;
+      if (!disposed && (repeat || root.dataset.nativeFullscreen === "true")) {
+        timer = window.setTimeout(syncControls, repeat ? 0 : 100);
       }
-    };
-    const resized = () => {
-      cancelAnimationFrame(resizeFrame);
-      resizeFrame = requestAnimationFrame(() => { void syncLayout(); });
-    };
-    syncAppearance();
-    if (nativeMac) {
-      void syncLayout();
-      window.addEventListener("resize", resized);
-      window.addEventListener("focus", resized);
-      void getCurrentWindow().onResized(resized).then((unlisten) => {
-        if (disposed) unlisten();
-        else unlistenResize = unlisten;
+      repeat = false;
+    }
+  }
+
+  async function syncLayout() {
+    const request = ++measurement;
+    if (titlebar === "overlay") {
+      void syncControls();
+    } else {
+      void appWindow.isMaximized().then((value) => {
+        if (!disposed && request === measurement) setMaximized(value);
       }).catch(() => {
-        // 保留网页 resize/focus 作为后备。
+        // toggleMaximize still works if the initial state query is unavailable.
       });
     }
-    const observer = new MutationObserver(syncAppearance);
-    observer.observe(root, { attributes: true, attributeFilter: ["class"] });
-    return () => {
-      disposed = true;
-      observer.disconnect();
-      cancelAnimationFrame(resizeFrame);
-      clearTimeout(controlsTimer);
-      unlistenResize?.();
-      window.removeEventListener("resize", resized);
-      window.removeEventListener("focus", resized);
-      delete root.dataset.nativeTitlebar;
-      delete root.dataset.nativeFullscreen;
-      root.style.removeProperty("--na-page-zoom");
-      root.style.removeProperty("--na-native-controls-width");
-    };
-  }, [nativeMac]);
-  return nativeMac;
+    try {
+      const [size, scale] = await Promise.all([appWindow.innerSize(), appWindow.scaleFactor()]);
+      if (disposed || request !== measurement) return;
+      const zoom = size.width / scale / window.innerWidth;
+      if (Number.isFinite(zoom) && zoom > 0) root.style.setProperty("--na-page-zoom", String(zoom));
+    } catch {
+      // Control visibility and zoom are independent measurements.
+    }
+  }
+
+  function resized() {
+    cancelAnimationFrame(resizeFrame);
+    resizeFrame = requestAnimationFrame(syncLayout);
+  }
+  void syncLayout();
+  window.addEventListener("resize", resized);
+  window.addEventListener("focus", resized);
+  for (const subscription of [appWindow.onResized(resized), appWindow.onScaleChanged(resized)]) {
+    void subscription.then((unlisten) => {
+      if (disposed) unlisten();
+      else listeners.push(unlisten);
+    }).catch(() => {
+      // DOM resize and focus remain available if native events are unavailable.
+    });
+  }
+  return () => {
+    disposed = true;
+    cancelAnimationFrame(resizeFrame);
+    window.clearTimeout(timer);
+    for (const unlisten of listeners) unlisten();
+    window.removeEventListener("resize", resized);
+    window.removeEventListener("focus", resized);
+    delete root.dataset.nativeFullscreen;
+    root.style.removeProperty("--na-page-zoom");
+    root.style.removeProperty("--na-native-controls-width");
+  };
 }

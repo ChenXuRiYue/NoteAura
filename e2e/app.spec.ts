@@ -184,8 +184,10 @@ test("enables version history for an ordinary folder after confirmation", async 
   });
 });
 
-test("dismisses sidebar tooltips when the pointer enters the work area", async ({ page }) => {
+test("dismisses sidebar tooltips when the pointer enters the work area", async ({ page, tauri }) => {
   await page.goto("/");
+  await expect(page.getByRole("complementary", { name: "笔记库视图" })).toBeVisible();
+  expect(await tauri.callsFor("open_repo")).toHaveLength(1);
   const tooltip = page.locator('[data-slot="tooltip-content"]');
 
   const primaryTrigger = page.getByRole("button", { name: "插件" });

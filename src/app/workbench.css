@@ -1,0 +1,179 @@
+/* The titlebar and primary rail share the window backdrop. The secondary
+   rail lives on the same raised surface as its module, including plugins. */
+@layer components {
+  .na-app-shell {
+    --na-toolbar-height: 36px;
+    --na-brand-size: 16px;
+    --na-brand-inset: calc((var(--na-rail-width) - var(--na-nav-button-size)) / 2);
+    --na-frame-unit: calc(1px / var(--na-page-zoom, 1));
+    --na-surface-radius: calc(14 * var(--na-frame-unit));
+    --na-surface-inset: calc(8 * var(--na-frame-unit));
+    --na-surface-shadow: rgb(0 0 0 / 7%);
+    --na-ambient-shadow: rgb(0 0 0 / 3%);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100%;
+    overflow: hidden;
+    background: var(--na-shell-background);
+  }
+
+  .dark .na-app-shell {
+    --na-surface-shadow: rgb(0 0 0 / 25%);
+    --na-ambient-shadow: rgb(0 0 0 / 15%);
+  }
+
+  .na-workbench-header {
+    --na-body-font-size: 12px;
+    --na-body-line-height: 16px;
+    --na-titlebar-clearance: calc(var(--na-brand-inset) + var(--na-nav-button-size) + 8px);
+    --na-end-clearance: var(--na-caption-width, 0px);
+    position: relative;
+    z-index: 20;
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(var(--na-titlebar-clearance), 1fr)
+      min(44%, 28rem, 100% - var(--na-titlebar-clearance) - var(--na-end-clearance))
+      minmax(var(--na-end-clearance), 1fr);
+    align-items: center;
+    height: var(--na-toolbar-height);
+    user-select: none;
+  }
+
+  .na-workbench-heading {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding-inline-start: var(--na-brand-inset);
+    pointer-events: none;
+  }
+
+  .na-workbench-heading .na-title-section {
+    color: var(--sidebar-foreground);
+    font-weight: 600;
+  }
+
+  .na-app-brand {
+    pointer-events: auto;
+  }
+
+  .na-app-workspace {
+    display: flex;
+    justify-content: center;
+    min-width: 0;
+    pointer-events: none;
+  }
+
+  .na-app-workspace > * {
+    pointer-events: auto;
+  }
+
+  .na-workspace-trigger {
+    height: var(--na-nav-button-size);
+    color: var(--foreground);
+  }
+
+  .na-workspace-trigger svg {
+    color: var(--na-nav-muted);
+  }
+
+  .na-workspace-menu {
+    top: calc(100% + 4px);
+    max-width: calc(100vw * var(--na-page-zoom, 1) - 24px);
+    max-height: calc(100dvh * var(--na-page-zoom, 1) - var(--na-toolbar-height) - 12px);
+  }
+
+  .na-app-sidebar {
+    grid-area: 2 / 1;
+  }
+
+  .na-workbench-body {
+    display: flex;
+    grid-area: 2 / 2;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    margin-inline-end: var(--na-surface-inset);
+    border-radius: var(--na-surface-radius) var(--na-surface-radius) 0 0;
+    background: var(--background);
+    box-shadow:
+      0 var(--na-frame-unit) calc(5 * var(--na-frame-unit)) var(--na-surface-shadow),
+      0 calc(3 * var(--na-frame-unit)) calc(12 * var(--na-frame-unit)) var(--na-ambient-shadow);
+  }
+
+  .na-workbench-navigation {
+    display: flex;
+    flex: none;
+  }
+
+  .na-workbench-content {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    container: workbench / inline-size;
+  }
+
+  /* Both native frames use logical pixels. The two rails and top row compensate
+     once. The window grid and document remain in ordinary CSS pixels. */
+  :is([data-native-titlebar="overlay"], [data-native-titlebar="windows"])
+    :is(.na-app-sidebar, .na-secondary-sidebar, .na-workbench-header) {
+    zoom: calc(1 / var(--na-page-zoom, 1));
+  }
+
+  .na-app-shell[data-native-titlebar="overlay"] {
+    --na-brand-inset: var(--na-native-controls-width, 72px);
+  }
+
+  [data-native-titlebar="windows"] {
+    --na-caption-button-width: 46px;
+    --na-caption-width: calc(3 * var(--na-caption-button-width));
+  }
+
+  .na-window-controls {
+    display: flex;
+    justify-self: end;
+    align-self: stretch;
+  }
+
+  .na-window-controls button {
+    display: grid;
+    place-items: center;
+    width: var(--na-caption-button-width);
+    color: var(--foreground);
+    cursor: default;
+    outline-offset: -3px;
+  }
+
+  .na-window-controls button:hover {
+    background: var(--na-nav-hover);
+  }
+
+  .na-window-controls button:active {
+    background: color-mix(in oklab, var(--foreground) 12%, transparent);
+  }
+
+  .na-window-controls [data-window-action="close"]:hover {
+    color: white;
+    background: #c42b1c;
+  }
+
+  .na-window-controls [data-window-action="close"]:active {
+    background: #a32318;
+  }
+
+  /* Full-bleed plugin content must not remove the only native drag / close targets. */
+  .na-app-shell[data-plugin-fullscreen] :is(.na-app-sidebar, .na-workbench-navigation),
+  [data-plugin-fullscreen][data-native-titlebar="system"] .na-workbench-header {
+    display: none;
+  }
+
+  [data-plugin-fullscreen] .na-workbench-body {
+    margin: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}

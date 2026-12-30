@@ -15,7 +15,7 @@ interface DataSpaceSectionProps {
   onSync: () => void;
 }
 
-const compactButtonClass = "h-7 gap-1 px-2 text-[11px] [&_svg]:size-3";
+const compactButtonClass = "h-7 gap-1 px-2 text-xs [&_svg]:size-3";
 
 export function DataSpaceSection({
   spaces,
@@ -77,7 +77,7 @@ export function DataSpaceSection({
         </div>
       </div>
 
-      <div className="grid gap-2 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-center">
+      <div className="grid grid-cols-1 gap-2 @md/settings:grid-cols-[96px_minmax(0,1fr)] @md/settings:items-center">
         <label htmlFor="data-sync-space" className="na-label text-muted-foreground">当前环境</label>
         <select
           id="data-sync-space"
@@ -94,7 +94,7 @@ export function DataSpaceSection({
 
       {creating && (
         <form
-          className="mt-3 grid gap-2 border-t border-border/60 pt-3 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-center"
+          className="mt-3 grid grid-cols-1 gap-2 border-t border-border/60 pt-3 @md/settings:grid-cols-[96px_minmax(0,1fr)] @md/settings:items-center"
           onSubmit={(event) => {
             event.preventDefault();
             void handleSubmit();
@@ -110,7 +110,7 @@ export function DataSpaceSection({
             disabled={busyAction !== null}
             autoFocus
           />
-          <div className="sm:col-start-2 flex justify-end gap-1.5">
+          <div className="@md/settings:col-start-2 flex justify-end gap-1.5">
             <Button
               type="button"
               variant="ghost"

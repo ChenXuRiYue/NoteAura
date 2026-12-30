@@ -1,3 +1,4 @@
+import { NavigationIcon } from "@/shared/icons/navigation";
 import { cn } from "@/shared/lib/utils";
 
 import type { AttachmentScanReport } from "../../types";
@@ -18,29 +19,29 @@ export function InventorySidebar({
 }) {
   return (
     <aside
-      className="border-border/50 flex min-h-0 shrink-0 flex-col border-r max-[900px]:hidden"
+      className="na-thin-scroll flex min-h-0 shrink-0 flex-col overflow-y-auto"
       style={{ width }}
     >
-      <div className="border-border/30 na-title-section flex h-10 shrink-0 items-center border-b px-3">
+      <div className="na-title-section flex h-10 shrink-0 items-center px-3">
         附件类型
       </div>
       <nav className="space-y-0.5 p-1">
         {filters.map((item) => {
-          const Icon = item.icon;
+          const active = filter === item.id;
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => onFilterChange(item.id)}
-              aria-current={filter === item.id ? "page" : undefined}
+              aria-current={active ? "page" : undefined}
               className={cn(
                 "na-body flex h-8 w-full items-center gap-2 rounded-md px-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                filter === item.id
-                  ? "bg-primary/8 text-foreground"
+                active
+                  ? "na-nav-selected font-semibold"
                   : "text-muted-foreground hover:bg-accent/40 hover:text-foreground",
               )}
             >
-              <Icon className={cn("size-4 shrink-0", filter === item.id && "text-primary")} />
+              <NavigationIcon name={item.icon} active={active} className="size-4 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{item.label}</span>
               <span className="na-caption tabular-nums">{counts[item.id]}</span>
             </button>
@@ -48,7 +49,7 @@ export function InventorySidebar({
         })}
       </nav>
       {report && (
-        <dl className="border-border/30 text-muted-foreground na-caption mt-auto space-y-1 border-t px-3 py-2">
+        <dl className="text-muted-foreground na-caption mt-auto space-y-1 px-3 py-2">
           <div className="flex justify-between gap-2"><dt>扫描耗时</dt><dd>{report.durationMs} ms</dd></div>
           <div className="flex justify-between gap-2"><dt>笔记</dt><dd>{report.notesScanned}</dd></div>
           <div className="flex justify-between gap-2"><dt>跳过</dt><dd>{report.skippedEntries}</dd></div>

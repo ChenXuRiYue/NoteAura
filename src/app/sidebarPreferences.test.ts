@@ -1,4 +1,3 @@
-import { PanelLeft } from "lucide-react";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -17,7 +16,7 @@ const items: SidebarItemInfo[] = [
     id: "git",
     name: "Git",
     description: "Git",
-    icon: PanelLeft,
+    icon: "book",
     group: "main",
     kind: "core",
     canHide: true,
@@ -26,7 +25,7 @@ const items: SidebarItemInfo[] = [
     id: "flow",
     name: "Flow",
     description: "Flow",
-    icon: PanelLeft,
+    icon: "workflow",
     group: "main",
     kind: "core",
     canHide: true,
@@ -35,7 +34,7 @@ const items: SidebarItemInfo[] = [
     id: "plugins",
     name: "插件",
     description: "插件",
-    icon: PanelLeft,
+    icon: "plugins",
     group: "system",
     kind: "function",
     canHide: true,
@@ -44,7 +43,7 @@ const items: SidebarItemInfo[] = [
     id: "settings",
     name: "设置",
     description: "设置",
-    icon: PanelLeft,
+    icon: "settings",
     group: "system",
     kind: "function",
     canHide: false,

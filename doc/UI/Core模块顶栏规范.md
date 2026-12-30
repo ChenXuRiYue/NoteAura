@@ -1,6 +1,6 @@
-# Core 模块顶栏规范 (DomainTrail)
+# Core 模块内的资源定位 (DomainTrail)
 
-> 本文约束 Git、数据、Flow 等 Core 主视图及工作台插件页面的顶栏。
+> 本文中的“顶栏”仅指面板内可选的资源定位区。整个窗口由 `Workbench` 渲染唯一一条应用顶栏。已由应用顶栏或导航表达的模块信息无需重复，禁止为模块添加横跨窗口的第二条标题栏。
 > 首个参考实现：`plugins/site-publisher/frontend/src/site/SitePanel.tsx` 的 `<header>`。
 >
 > 本文属于专项规范，上位约束依次为 [NoteAura设计语言.md](./NoteAura设计语言.md) 和 [全局UI规范.md](./全局UI规范.md)；发生冲突时以上位规范为准。
@@ -41,7 +41,7 @@
 
 ## 三、多级域标题组件 `DomainTrail`
 
-`DomainTrail` 是工作台顶栏最左侧的标准定位组件，路径为:
+需要展示局部资源层级时，在所属面板中使用 `DomainTrail`。以下为可选路径结构。
 
 ```text
 src/shared/components/DomainTrail.tsx

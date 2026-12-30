@@ -1,5 +1,3 @@
-import { BooksIcon, GearSixIcon, StackSimpleIcon } from "@phosphor-icons/react";
-
 import type { CoreModuleDescriptor } from "./types";
 import { GitPanel } from "@/modules/git/GitPanel";
 import { PluginManagerPanel } from "@/modules/plugin-manager/PluginManagerPanel";
@@ -11,7 +9,7 @@ export const coreModules: CoreModuleDescriptor[] = [
     id: "git",
     name: "笔记库",
     description: "查看文件改动、保存版本和浏览版本历史。",
-    icon: BooksIcon,
+    icon: "book",
     panel: GitPanel,
     fullHeight: true,
   },
@@ -19,7 +17,7 @@ export const coreModules: CoreModuleDescriptor[] = [
     id: "plugins",
     name: "插件",
     description: "安装、更新和管理随应用提供的插件。",
-    icon: StackSimpleIcon,
+    icon: "plugins",
     panel: PluginManagerPanel,
     group: "system",
     navigationKind: "function",
@@ -29,7 +27,7 @@ export const coreModules: CoreModuleDescriptor[] = [
     id: "settings",
     name: "设置",
     description: "管理数据空间与 Git 配置、界面。",
-    icon: GearSixIcon,
+    icon: "settings",
     panel: SettingsPanel,
     group: "system",
     navigationKind: "function",

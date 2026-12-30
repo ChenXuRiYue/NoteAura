@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import { gitViews } from "./registry";
+import { LibraryStart } from "./components/LibraryStart";
 import type { NavItem } from "@/shared/components/IconNav";
 import { SecondaryNavigation } from "@/shared/components/SecondaryNavigation";
 import { useWorkspaceRepository } from "@/app/WorkspaceRepository";
@@ -86,6 +87,8 @@ export function GitPanel() {
     })();
     return () => { cancelled = true; };
   }, []);
+
+  if (!workspace.overview) return <LibraryStart recentRepos={workspace.recentRepos} openNoteLibrary={workspace.openNoteLibrary} />;
 
   return (
     <div className="na-module-panel">

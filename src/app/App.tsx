@@ -27,6 +27,7 @@ import { useSidebarPreferencesController } from "./useSidebarPreferencesControll
 import { useNativeWindowAppearance } from "./useNativeWindowAppearance";
 import { useWorkspaceRepository, WorkspaceRepositoryProvider } from "./WorkspaceRepository";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
+import { WindowsCaption } from "./WindowsCaption";
 
 const PROJECT_REPO_URL = "https://github.com/ChenXuRiYue/NoteAura";
 const NAV_MORE_STATE_KEY = "app.nav.more.open";
@@ -55,7 +56,7 @@ const registeredCoreItems: WorkbenchItem[] = coreModules.map(({ panel: Panel, ..
 }));
 
 function AppShell() {
-  const nativeMac = useNativeWindowAppearance();
+  const { titlebar, maximized } = useNativeWindowAppearance();
   const { overview } = useWorkspaceRepository();
   const workspacePath = overview?.path;
   const { contributions } = useExtensionContributions();
@@ -124,75 +125,74 @@ function AppShell() {
           onClick={openProjectRepo}
           className="na-app-brand na-nav-control na-nav-icon-button"
         >
-          <BrandIcon className="size-4" />
+          <BrandIcon className="size-(--na-brand-size)" />
         </button>
       </TooltipTrigger>
-      <TooltipContent side={nativeMac ? "bottom" : "right"}>{APP_DISPLAY_NAME} 项目主页</TooltipContent>
+      <TooltipContent side="bottom">{APP_DISPLAY_NAME} 项目主页</TooltipContent>
     </Tooltip>
   );
 
   return (
     <SidebarPreferencesProvider value={sidebarPreferencesController}>
       <TooltipProvider delayDuration={300}>
-        <div className="na-app-shell" data-plugin-fullscreen={extensionModalBackdrop === "fullscreen" || undefined}>
-          {/* 左侧侧边栏 */}
-          <aside
-            data-testid="primary-sidebar"
-            aria-label="主导航"
-            inert={extensionModalBackdrop !== null}
-            aria-hidden={extensionModalBackdrop !== null || undefined}
-            className="na-app-sidebar"
-          >
-            <div className="na-app-brand-row">
-              {!nativeMac && brandButton}
-            </div>
-            <IconNav
-              items={navItems}
-              activeId={activeId}
-              onSelect={setActiveId}
-              scrollable
-              className="min-h-0 flex-1 pb-1"
-              moreStateKey={NAV_MORE_STATE_KEY}
-            />
-
-            {extensionModalBackdrop && (
-              <div
-                aria-hidden="true"
-                data-plugin-modal-backdrop={extensionModalBackdrop}
-                className={cn(
-                  "absolute inset-0 z-[100] cursor-default",
-                  extensionModalBackdrop === "immersive" ? "bg-black/60" : "bg-black/55",
-                )}
+        <Workbench
+          titlebar={titlebar}
+          title={active?.name ?? APP_DISPLAY_NAME}
+          brand={brandButton}
+          workspace={<WorkspaceSwitcher />}
+          controls={titlebar === "windows" && <WindowsCaption maximized={maximized} />}
+          fullscreen={extensionModalBackdrop === "fullscreen"}
+          sidebar={
+            <aside
+              data-testid="primary-sidebar"
+              aria-label="主导航"
+              inert={extensionModalBackdrop !== null}
+              aria-hidden={extensionModalBackdrop !== null || undefined}
+              className="na-app-sidebar"
+            >
+              <IconNav
+                items={navItems}
+                activeId={activeId}
+                onSelect={setActiveId}
+                scrollable
+                className="min-h-0 flex-1 pb-1"
+                moreStateKey={NAV_MORE_STATE_KEY}
               />
-            )}
-          </aside>
 
-          {/* 右侧操作面板 */}
-          <main data-testid="workbench-content" className="na-app-main flex min-h-0 min-w-0 flex-1 flex-col">
-            <Workbench leading={nativeMac ? brandButton : undefined} header={<WorkspaceSwitcher />}>
-              {isFullHeightPanel ? (
-                <div className="h-full min-h-0 flex-1 overflow-hidden">
-                  {persistentFullHeightItems.map((item) => (
-                    <div
-                      key={item.id}
-                      className={cn("h-full", active?.id !== item.id && "hidden")}
-                      aria-hidden={active?.id !== item.id}
-                    >
-                      {item.content}
-                    </div>
-                  ))}
-                  {active && active.id !== "settings" && active.content}
-                </div>
-              ) : (
-                <ScrollArea className="min-h-0 flex-1">
-                  <div className="mx-auto flex max-w-3xl flex-col gap-4 px-7 py-6">
-                    {active?.content}
-                  </div>
-                </ScrollArea>
+              {extensionModalBackdrop && (
+                <div
+                  aria-hidden="true"
+                  data-plugin-modal-backdrop={extensionModalBackdrop}
+                  className={cn(
+                    "absolute inset-0 z-[100] cursor-default",
+                    extensionModalBackdrop === "immersive" ? "bg-black/60" : "bg-black/55",
+                  )}
+                />
               )}
-            </Workbench>
-          </main>
-        </div>
+            </aside>
+          }
+        >
+          {isFullHeightPanel ? (
+            <div className="h-full min-h-0 flex-1 overflow-hidden">
+              {persistentFullHeightItems.map((item) => (
+                <div
+                  key={item.id}
+                  className={cn("h-full", active?.id !== item.id && "hidden")}
+                  aria-hidden={active?.id !== item.id}
+                >
+                  {item.content}
+                </div>
+              ))}
+              {active && active.id !== "settings" && active.content}
+            </div>
+          ) : (
+            <ScrollArea className="min-h-0 flex-1">
+              <div className="mx-auto flex max-w-3xl flex-col gap-4 px-7 py-6">
+                {active?.content}
+              </div>
+            </ScrollArea>
+          )}
+        </Workbench>
       </TooltipProvider>
     </SidebarPreferencesProvider>
   );

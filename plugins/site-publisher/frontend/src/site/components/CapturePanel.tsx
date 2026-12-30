@@ -74,11 +74,11 @@ export function CapturePanel({
   const saveStateLabel = !scanReport ? "待扫描" : dirty ? "未保存" : "已保存";
 
   return (
-    <section className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-background">
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,3fr)_minmax(380px,2fr)] 2xl:grid-cols-[minmax(0,7fr)_minmax(460px,5fr)]">
-        <div className="flex min-w-0 flex-col border-b border-border/50 lg:border-b-0 lg:border-r">
-          <div className="shrink-0 border-b border-border/50 bg-muted/10 px-5 py-3">
-            <div className="flex items-center justify-between gap-3">
+    <section className="na-thin-scroll @container/publish h-full overflow-y-auto">
+      <div className="grid h-full min-h-96 grid-cols-1 grid-rows-[3fr_2fr] @min-[760px]/publish:min-h-64 @min-[760px]/publish:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)] @min-[760px]/publish:grid-rows-1">
+        <div className="flex min-h-0 min-w-0 flex-col">
+          <div className="shrink-0 px-3 py-2 @min-[760px]/publish:px-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex min-w-0 items-center gap-2">
                   <div className="na-title-panel truncate">候选文档</div>
@@ -97,6 +97,7 @@ export function CapturePanel({
                     onClick={() => onViewModeChange("tree")}
                     disabled={!scanReport}
                     title="树形"
+                    aria-pressed={captureViewMode === "tree"}
                     className={cn(
                       "flex size-7 items-center justify-center rounded transition-colors disabled:cursor-not-allowed disabled:opacity-50",
                       captureViewMode === "tree"
@@ -111,6 +112,7 @@ export function CapturePanel({
                     onClick={() => onViewModeChange("list")}
                     disabled={!scanReport}
                     title="列表"
+                    aria-pressed={captureViewMode === "list"}
                     className={cn(
                       "flex size-7 items-center justify-center rounded transition-colors disabled:cursor-not-allowed disabled:opacity-50",
                       captureViewMode === "list"
@@ -144,25 +146,28 @@ export function CapturePanel({
               </div>
             </div>
 
-            <div className="mt-3 flex items-center gap-2">
+            <div className="relative mt-2 flex items-center gap-2">
               {showSearch && (
-                <div className="relative min-w-[220px] flex-1">
+                <div className="relative min-w-0 flex-1">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     value={filters.query}
                     onChange={(event) => updateFilters({ query: event.target.value })}
                     placeholder="搜索文档路径"
-                    className="h-8 pl-8 text-xs"
+                    className="h-8 border-transparent bg-muted pl-8 text-xs shadow-none"
                   />
                 </div>
               )}
-              <details className="relative shrink-0">
+              <details className="shrink-0">
                 <summary className="flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md border bg-background px-2.5 na-caption text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground [&::-webkit-details-marker]:hidden">
                   <SlidersHorizontal className="size-3.5" />
                   筛选
                   {filtersActive && <span className="size-1.5 rounded-full bg-primary" />}
                 </summary>
-                <div className="absolute right-0 top-[calc(100%_+_0.5rem)] z-20 w-[min(36rem,calc(100vw_-_10rem))] rounded-md border bg-popover p-3 text-popover-foreground shadow-lg">
+                <div className={cn(
+                  "na-thin-scroll absolute top-full z-20 mt-1 max-h-[max(8rem,100dvh-10rem)] w-full max-w-xl overflow-y-auto rounded-md border bg-popover p-3 text-popover-foreground shadow-lg",
+                  showSearch ? "right-0" : "left-0",
+                )}>
                   <div className="flex flex-wrap items-center gap-2">
                     <select
                       value={filters.kind}
@@ -263,8 +268,8 @@ export function CapturePanel({
                 </div>
               )
             ) : (
-              <div className="flex min-h-80 flex-col items-center justify-center gap-2 px-5 py-8 text-center">
-                <Search className="size-8 text-muted-foreground" />
+              <div className="flex min-h-full flex-col items-center justify-center gap-2 px-5 py-3 text-center">
+                <Search className="size-6 text-muted-foreground" />
                 <div className="na-body-strong">{totalCount > 0 ? "没有符合条件的文档" : "还没有扫描结果"}</div>
                 <p className="na-caption max-w-sm text-muted-foreground">
                   {totalCount > 0 ? "调整筛选条件后再查看。" : "选择笔记来源后会自动识别 README、doc、docs、notes 等文档目录。"}
@@ -274,12 +279,12 @@ export function CapturePanel({
           </div>
         </div>
 
-        <aside className="flex min-w-0 flex-col bg-sidebar/70">
-          <div className="flex items-start justify-between gap-3 border-b px-5 py-3">
+        <aside aria-label="发布范围" className="flex min-h-0 min-w-0 flex-col">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-2 @min-[760px]/publish:px-5">
             <div className="min-w-0">
               <div className="na-title-panel">发布范围</div>
               <div className="na-caption mt-1 truncate text-muted-foreground">
-                {selectedCount > 0 ? `${selectedCount} 个入口,${selectedMarkdownCount} 个 Markdown` : "选择左侧入口后显示。"}
+                {selectedCount > 0 ? `${selectedCount} 个入口，${selectedMarkdownCount} 个 Markdown` : "从候选文档中选择入口"}
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
@@ -307,11 +312,11 @@ export function CapturePanel({
             {selectedCaptureTree.length ? (
               <CapturePreviewTree nodes={selectedCaptureTree} />
             ) : (
-              <div className="flex min-h-80 flex-col items-center justify-center gap-2 px-5 py-8 text-center">
-                <FolderTree className="size-8 text-muted-foreground" />
+              <div className="flex min-h-full flex-col items-center justify-center gap-2 px-5 py-3 text-center">
+                <FolderTree className="size-6 text-muted-foreground" />
                 <div className="na-body-strong">暂无已选目录</div>
-                <p className="na-caption max-w-xs text-muted-foreground">
-                  勾选左侧候选目录后,这里会按目录层级展示将发布的文档范围。
+                <p className="na-caption hidden max-w-xs text-muted-foreground @min-[760px]/publish:block">
+                  勾选候选目录后，这里会按目录层级展示将发布的文档范围。
                 </p>
               </div>
             )}

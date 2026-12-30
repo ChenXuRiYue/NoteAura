@@ -19,7 +19,12 @@ function ScrollArea({
     >
       <ScrollAreaPrimitive.Viewport
         data-slot="scroll-area-viewport"
-        className="size-full min-h-0 min-w-0 rounded-[inherit] outline-none transition-[color,box-shadow] focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className={cn(
+          "size-full min-h-0 min-w-0 rounded-[inherit] outline-none transition-[color,box-shadow] focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          // Radix measures content in a table. Constrain its intrinsic width
+          // only when horizontal scrolling is intentionally disabled.
+          orientation === "vertical" && "[&>div]:w-full [&>div]:table-fixed",
+        )}
       >
         {children}
       </ScrollAreaPrimitive.Viewport>

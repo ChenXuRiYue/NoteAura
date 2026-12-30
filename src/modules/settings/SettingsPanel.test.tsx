@@ -1,7 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Blocks, GitBranch, Settings, Workflow } from "lucide-react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -21,7 +20,7 @@ const items: SidebarItemInfo[] = [
     id: "git",
     name: "Git",
     description: "状态、差异、提交、分支与远端。",
-    icon: GitBranch,
+    icon: "book",
     group: "main",
     kind: "core",
     canHide: true,
@@ -30,7 +29,7 @@ const items: SidebarItemInfo[] = [
     id: "flow",
     name: "Flow",
     description: "事件、节点与任务编排。",
-    icon: Workflow,
+    icon: "workflow",
     group: "main",
     kind: "core",
     canHide: true,
@@ -39,7 +38,7 @@ const items: SidebarItemInfo[] = [
     id: "plugins",
     name: "插件",
     description: "安装、更新和管理插件。",
-    icon: Blocks,
+    icon: "plugins",
     group: "system",
     kind: "function",
     canHide: true,
@@ -48,7 +47,7 @@ const items: SidebarItemInfo[] = [
     id: "settings",
     name: "设置",
     description: "调整界面与行为。",
-    icon: Settings,
+    icon: "settings",
     group: "system",
     kind: "function",
     canHide: false,
@@ -141,7 +140,7 @@ describe("SettingsPanel", () => {
 
     await userEvent.click(within(settingsNavigation).getByRole("button", { name: "侧边栏" }));
     expect(within(settingsNavigation).getByRole("button", { name: "侧边栏" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByText("显示:3 / 4")).toBeVisible();
+    expect(screen.getByText("显示 3 / 4")).toBeVisible();
 
     const mainSection = screen.getByRole("heading", { name: "主导航" }).closest("section");
     const systemSection = screen.getByRole("heading", { name: "底部功能" }).closest("section");

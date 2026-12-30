@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, expect, type Page, type Worker } from "@playwright/test";
 import { test as base, type MockWindow } from "./tauri";
@@ -29,7 +29,7 @@ interface TitlebarHarness {
 // chrome.tabs.setZoom changes real browser page zoom (including DPR and layout).
 // Resizing the Playwright viewport alone cannot exercise that behavior.
 export const test = base.extend<{ titlebar: TitlebarHarness }>({
-  context: async ({ baseURL, viewport, deviceScaleFactor }, use, testInfo) => {
+  context: async ({ baseURL, viewport, deviceScaleFactor, channel }, use, testInfo) => {
     const extension = testInfo.outputPath("page-zoom-extension");
     await mkdir(extension, { recursive: true });
     await writeFile(join(extension, "manifest.json"), JSON.stringify({
@@ -38,7 +38,7 @@ export const test = base.extend<{ titlebar: TitlebarHarness }>({
     }));
     await writeFile(join(extension, "worker.js"), "chrome.runtime.onInstalled.addListener(() => {});");
     const context = await chromium.launchPersistentContext("", {
-      channel: "chromium", headless: true, baseURL, viewport, deviceScaleFactor,
+      channel: channel ?? "chromium", headless: true, baseURL, viewport, deviceScaleFactor,
       args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
     });
     try { await use(context); }
@@ -54,18 +54,16 @@ export const test = base.extend<{ titlebar: TitlebarHarness }>({
     const errors: string[] = [];
     page.on("pageerror", (error) => { errors.push(error.message); });
     await page.addInitScript(({ width, scale }) => {
-      Object.defineProperty(navigator, "platform", { value: "MacIntel", configurable: true });
       const target = window as unknown as MockWindow;
       target.isTauri = true;
+      target.__NOTE_AURA_TITLEBAR__ = "overlay";
       target.__NA_NATIVE_WIDTH__ = width;
       target.__NA_NATIVE_SCALE__ = scale;
     }, { width: state.width, scale });
     await page.setViewportSize({ width: state.width, height: state.height });
     await page.goto("/");
-    const config = JSON.parse(await readFile(new URL("../../src-tauri/tauri.conf.json", import.meta.url), "utf8"));
-    const windowConfig = config.app.windows[0];
-    expect(windowConfig.titleBarStyle).toBe("Overlay");
-    expect(windowConfig.trafficLightPosition).toEqual({ x: 8, y: 22 });
+    await expect(page.locator(".na-app-shell")).toHaveAttribute("data-native-titlebar", "overlay");
+    await expect(page.locator(".na-workbench-header")).toHaveAttribute("data-tauri-drag-region");
     // Independent of --na-page-zoom: native buttons must not follow an erroneous
     // app measurement. Their fixed logical geometry matches the macOS config.
     await page.evaluate(() => {
@@ -144,13 +142,15 @@ export const test = base.extend<{ titlebar: TitlebarHarness }>({
         samples.push({ label, state, zoom, buttonsVisible, ...sample });
         const close = (actual: number, expected: number) => expect(actual, label).toBeCloseTo(expected, 0);
         close(sample.header.y, 0);
-        close(sample.header.x, state.fullscreen ? 0 : 36);
-        close(sample.header.width, state.width - (state.fullscreen ? 0 : 36));
+        close(sample.header.x, 0);
+        close(sample.header.width, state.width);
         for (const [key, value] of Object.entries({ x: 36, y: 36, width: state.width - 44, height: state.height - 36 })) {
           close(sample.body[key as keyof typeof sample.body], value);
         }
         close(sample.sidebar.x, 0);
-        close(sample.sidebar.y, 0);
+        close(sample.surfaceRadius, 14);
+        close(sample.sidebar.y, 36);
+        close(sample.sidebar.height, state.height - 36);
         close(sample.brand.height, 28);
         close(sample.icon.width, 16);
         close(sample.fontSize, 12);
@@ -171,7 +171,7 @@ export const test = base.extend<{ titlebar: TitlebarHarness }>({
         close(sample.workspace.y + sample.workspace.height / 2, headerCenter);
         close(sample.primaryButton.width, sample.workspace.height);
         if (sample.secondary && sample.secondaryButton) {
-          close(sample.secondary.x, sample.body.x + 1);
+          close(sample.secondary.x, sample.body.x);
           close(sample.secondary.width, sample.header.height);
           close(sample.secondaryButton.y, sample.primaryButton.y);
           close(sample.secondaryButton.height, sample.primaryButton.height);
@@ -201,7 +201,7 @@ export const test = base.extend<{ titlebar: TitlebarHarness }>({
   },
 });
 
-async function setBrowserZoom(worker: Worker, page: Page, factor: number) {
+export async function setBrowserZoom(worker: Worker, page: Page, factor: number) {
   return worker.evaluate(async ({ url, factor }) => {
     const { chrome } = globalThis as unknown as { chrome: ChromeZoomApi };
     const tab = (await chrome.tabs.query({})).find((candidate) => candidate.url === url);
@@ -230,6 +230,7 @@ async function measure(page: Page, zoom: number) {
     return {
       header: rect(header), brand: rect(brand), icon: rect(required(".na-workbench-header .na-app-brand img")),
       body: rect(required(".na-workbench-body")), sidebar: rect(required(".na-app-sidebar")),
+      surfaceRadius: parseFloat(getComputedStyle(required(".na-workbench-body")).borderTopLeftRadius) * zoom,
       primaryButton: rect(required('.na-app-sidebar nav button[aria-label="笔记库"]')),
       secondary: secondary && rect(secondary),
       secondaryButton: secondary && rect(required(".na-secondary-sidebar nav button")),

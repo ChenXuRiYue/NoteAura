@@ -1,4 +1,31 @@
-//! Measure the native controls instead of treating fullscreen as hidden controls.
+//! Pick the frame and its matching toolbar together, before the first paint.
+//! Only the main window owns application chrome. Other windows keep their defaults.
+
+use tauri::utils::config::{LogicalPosition, WindowConfig};
+use tauri::utils::TitleBarStyle;
+
+pub(crate) fn configure(windows: &mut [WindowConfig], os: &str) -> &'static str {
+    let Some(main) = windows.iter_mut().find(|window| window.label == "main") else {
+        return "";
+    };
+    match os {
+        "windows" => {
+            // Tao retains the resizable frame, shadow and system shortcuts.
+            // The workbench owns the single caption row, including its buttons.
+            main.decorations = false;
+            main.shadow = true;
+            ";if (window === window.top) window.__NOTE_AURA_TITLEBAR__ = 'windows';"
+        }
+        "macos" => {
+            main.decorations = true;
+            main.title_bar_style = TitleBarStyle::Overlay;
+            main.traffic_light_position = Some(LogicalPosition { x: 8.0, y: 22.0 });
+            main.hidden_title = true;
+            ";if (window === window.top) window.__NOTE_AURA_TITLEBAR__ = 'overlay';"
+        }
+        _ => "",
+    }
+}
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]

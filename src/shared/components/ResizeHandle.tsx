@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { cn } from "@/shared/lib/utils";
 
 interface ResizeHandleProps {
@@ -10,6 +10,8 @@ interface ResizeHandleProps {
   onResize: (newSize: number) => void;
   /** 最小尺寸(px) */
   minSize?: number;
+  /** 当前容器能分配给面板的最大尺寸 */
+  maxSize?: number;
   /** 磁吸预设值(px):接近时自动吸附 */
   snapTo?: number;
   /** 磁吸范围(px):在 snapTo ± snapThreshold 内触发吸附,默认 8 */
@@ -34,85 +36,83 @@ export function ResizeHandle({
   size,
   onResize,
   minSize = 100,
+  maxSize,
   snapTo,
   snapThreshold = 8,
   className,
   edge = "end",
   ariaLabel = "调整面板大小",
 }: ResizeHandleProps) {
-  const dragging = useRef(false);
-  const startPos = useRef(0);
-  const startSize = useRef(0);
+  const endDrag = useRef<() => void>(undefined);
+  useEffect(() => () => endDrag.current?.(), []);
 
-  const applySnap = useCallback(
-    (raw: number): number => {
-      const clamped = Math.max(minSize, raw);
-      if (snapTo != null && Math.abs(clamped - snapTo) <= snapThreshold) {
-        return snapTo;
-      }
-      return clamped;
-    },
-    [minSize, snapTo, snapThreshold],
-  );
+  const horizontal = direction === "horizontal";
+  const sign = edge === "start" ? -1 : 1;
+  const resize = (value: number) => {
+    onResize(Math.max(minSize, Math.min(maxSize ?? Infinity, value)));
+  };
+  const reset = () => {
+    if (snapTo != null) resize(snapTo);
+  };
 
-  const onMouseDown = useCallback(
-    (e: React.MouseEvent) => {
-      e.preventDefault();
-      dragging.current = true;
-      startPos.current = direction === "horizontal" ? e.clientX : e.clientY;
-      startSize.current = size;
-      document.body.style.userSelect = "none";
-      document.body.style.cursor =
-        direction === "horizontal" ? "col-resize" : "row-resize";
-
-      const onMove = (ev: MouseEvent) => {
-        if (!dragging.current) return;
-        const delta =
-          direction === "horizontal"
-            ? ev.clientX - startPos.current
-            : ev.clientY - startPos.current;
-        const raw = startSize.current + delta * (edge === "start" ? -1 : 1);
-        onResize(applySnap(raw));
-      };
-
-      const onUp = () => {
-        dragging.current = false;
-        document.body.style.userSelect = "";
-        document.body.style.cursor = "";
-        window.removeEventListener("mousemove", onMove);
-        window.removeEventListener("mouseup", onUp);
-      };
-
-      window.addEventListener("mousemove", onMove);
-      window.addEventListener("mouseup", onUp);
-    },
-    [direction, edge, size, onResize, applySnap],
-  );
-
-  // 双击重置到预设值
-  const onDoubleClick = useCallback(() => {
-    if (snapTo != null) {
-      onResize(snapTo);
+  function onMouseDown(event: React.MouseEvent) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    endDrag.current?.();
+    const { userSelect, cursor } = document.body.style;
+    const start = horizontal ? event.clientX : event.clientY;
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = horizontal ? "col-resize" : "row-resize";
+    function move(ev: MouseEvent) {
+      const delta = (horizontal ? ev.clientX : ev.clientY) - start;
+      const next = size + delta * sign;
+      resize(snapTo != null && Math.abs(next - snapTo) <= snapThreshold ? snapTo : next);
     }
-  }, [snapTo, onResize]);
+    function finish() {
+      document.body.style.userSelect = userSelect;
+      document.body.style.cursor = cursor;
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", finish);
+      window.removeEventListener("blur", finish);
+      endDrag.current = undefined;
+    }
+    endDrag.current = finish;
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", finish);
+    window.addEventListener("blur", finish);
+  }
+
+  function onKeyDown(event: React.KeyboardEvent) {
+    const step = event.shiftKey ? 32 : 8;
+    if (event.key === (horizontal ? "ArrowLeft" : "ArrowUp")) resize(size - sign * step);
+    else if (event.key === (horizontal ? "ArrowRight" : "ArrowDown")) resize(size + sign * step);
+    else if (event.key === "Home") resize(minSize);
+    else if (event.key === "End" && maxSize != null) resize(maxSize);
+    else if (event.key === "Enter" && snapTo != null) reset();
+    else return;
+    event.preventDefault();
+  }
 
   return (
     <div
       role="separator"
       aria-label={ariaLabel}
       aria-orientation={direction === "horizontal" ? "vertical" : "horizontal"}
+      tabIndex={0}
       aria-valuemin={minSize}
+      aria-valuemax={maxSize}
       aria-valuenow={Math.round(size)}
       onMouseDown={onMouseDown}
-      onDoubleClick={onDoubleClick}
+      onDoubleClick={reset}
+      onKeyDown={onKeyDown}
       className={cn(
-        "group shrink-0 transition-colors",
+        "group z-10 shrink-0 rounded-full hover:bg-primary/20 active:bg-primary/50 focus-visible:bg-primary/60 focus-visible:outline-none motion-safe:transition-colors",
         direction === "horizontal"
-          ? "w-1 cursor-col-resize hover:bg-primary/20"
-          : "h-1 cursor-row-resize hover:bg-primary/20",
+          ? "w-1 cursor-col-resize"
+          : "h-1 cursor-row-resize",
         className,
       )}
-      title="拖拽调整大小，双击重置"
+      title={snapTo == null ? "拖动或使用方向键调整大小" : "拖动或使用方向键调整大小，双击重置"}
     />
   );
 }

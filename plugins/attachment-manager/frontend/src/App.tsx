@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, LoaderCircle, RefreshCw } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 
+import { usePanelWidth } from "@/shared/hooks/usePanelWidth";
 import { PluginNavigation } from "@/shared/components/PluginNavigation";
 import { ResizeHandle } from "@/shared/components/ResizeHandle";
 import { Button } from "@/shared/ui/button";
@@ -17,6 +18,7 @@ import { ImagePreviewDialog } from "./features/inventory/AttachmentPreview";
 import { InventoryPanel } from "./features/inventory/InventoryPanel";
 import { InventorySidebar } from "./features/inventory/InventorySidebar";
 import {
+  type Filter,
   countAttachments,
   countLinks,
   filterAndSortAttachments,
@@ -65,6 +67,9 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const width = usePanelWidth(panel);
+  const [openedDetail, setOpenedDetail] = useState<string | null>(null);
   const ui = useAttachmentControls();
   const {
     activeModule, setActiveModule, inventorySelectedPath, setInventorySelectedPath,
@@ -191,22 +196,22 @@ export function App() {
   }, [activeModule, inventoryPage, inventoryPageCount]);
 
   const selectModule = useCallback((id: string) => {
-    const next = id as AttachmentModule;
-    setActiveModule(next);
+    setOpenedDetail(null);
+    setActiveModule(id as AttachmentModule);
   }, []);
 
-  const resizeInventory = useCallback((value: number) => {
-    const available = window.innerWidth - detailWidth - 40 - 360;
-    setInventoryWidth(Math.min(value, 320, Math.max(160, available)));
-  }, [detailWidth]);
-
-  const resizeDetail = useCallback((value: number) => {
-    const visibleInventoryWidth = window.innerWidth > 900 && activeModule === "inventory"
-      ? inventoryWidth
-      : 0;
-    const available = window.innerWidth - visibleInventoryWidth - 40 - 360;
-    setDetailWidth(Math.min(value, 480, Math.max(240, available)));
-  }, [activeModule, inventoryWidth]);
+  // Leave room for the inventory even when persisted widths came from a larger monitor.
+  const compact = width !== null && width <= 720;
+  const showTypes = activeModule === "inventory" && (width === null || width > 900);
+  const showDetail = selected && (!compact || openedDetail === selected.path);
+  const available = (width ?? 1080) - 360;
+  const maxTypes = Math.min(320, available - (showDetail ? 244 : 0) - 4);
+  const typesWidth = Math.min(inventoryWidth, maxTypes);
+  const maxDetail = Math.min(480, available - (showTypes ? typesWidth + 4 : 0) - 4);
+  const changeFilter = (next: Filter) => {
+    setFilter(next);
+    if (next !== "link") setLinkFilter("all");
+  };
 
   const selectedPreviewKey = selected && report ? previewKey(report.repoPath, selected) : "";
   const selectedPreview = (selectedPreviewKey ? getCachedAttachmentPreview(selectedPreviewKey) : null)
@@ -218,7 +223,7 @@ export function App() {
 
   return (
     <div className="na-module-panel">
-      <div className="na-module-body flex-row">
+      <div ref={panel} className="na-module-body flex-row">
         <PluginNavigation label="附件分类" items={modules} activeId={activeModule} onSelect={selectModule} />
         {error && activeModule !== "gallery" ? (
           <div className="flex min-h-0 flex-1 items-center justify-center p-6">
@@ -233,37 +238,36 @@ export function App() {
             </div>
           </div>
         ) : (
-          <div className="relative flex min-h-0 flex-1 overflow-hidden">
-            {activeModule === "inventory" && (
+          <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+            {showTypes && (
               <>
                 <InventorySidebar
                   report={report}
                   filter={filter}
                   counts={counts}
-                  width={inventoryWidth}
-                  onFilterChange={(next) => {
-                    setFilter(next);
-                    if (next !== "link") setLinkFilter("all");
-                  }}
+                  width={typesWidth}
+                  onFilterChange={changeFilter}
                 />
                 <ResizeHandle
                   direction="horizontal"
-                  size={inventoryWidth}
-                  onResize={resizeInventory}
+                  size={typesWidth}
+                  maxSize={maxTypes}
+                  onResize={setInventoryWidth}
                   minSize={160}
                   snapTo={208}
                   ariaLabel="调整类型栏宽度"
-                  className="max-[900px]:hidden"
                 />
               </>
             )}
 
-            <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            <main className="@container/inventory flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" inert={Boolean(compact && showDetail)}>
               {activeModule === "inventory" ? (
                 <InventoryPanel
                   report={report}
                   loading={loading}
                   filter={filter}
+                  typeCounts={showTypes ? undefined : counts}
+                  onFilterChange={changeFilter}
                   linkFilter={linkFilter}
                   linkCounts={linkCounts}
                   query={query}
@@ -279,7 +283,7 @@ export function App() {
                   onLinkFilterChange={setLinkFilter}
                   onSortChange={setSortMode}
                   onViewChange={setViewMode}
-                  onSelect={setInventorySelectedPath}
+                  onSelect={(path) => { setInventorySelectedPath(path); setOpenedDetail(path); }}
                   onPageChange={setInventoryPage}
                 />
               ) : (
@@ -329,23 +333,26 @@ export function App() {
                         setSelectedDomain(null);
                         setDomainSelectedPath(null);
                       }}
-                      onSelectAttachment={setDomainSelectedPath}
+                      onSelectAttachment={(path) => { setDomainSelectedPath(path); setOpenedDetail(path); }}
                     />
                   )}
                 </div>
               )}
             </main>
 
-            {selected && report && (
+            {showDetail && selected && report && (
               <AttachmentDetailPanel
                 item={selected}
                 repoPath={report.repoPath}
                 preview={selectedPreview}
                 previewLoading={selectedPreviewLoading}
                 previewError={selectedPreviewError}
-                width={detailWidth}
-                onResize={resizeDetail}
+                compact={compact}
+                width={Math.min(detailWidth, maxDetail)}
+                maxWidth={maxDetail}
+                onResize={setDetailWidth}
                 onClose={() => {
+                  setOpenedDetail(null);
                   if (activeModule === "inventory") setInventorySelectedPath(null);
                   if (activeModule === "domains") setDomainSelectedPath(null);
                 }}

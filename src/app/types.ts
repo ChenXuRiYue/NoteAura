@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import type { Icon } from "@phosphor-icons/react";
+import type { NavigationIconName } from "@/shared/icons/navigation";
 
 /** Core 模块分组：main = 主导航；system = 底部固定系统入口。 */
 export type CoreModuleGroup = "main" | "system";
@@ -14,7 +14,7 @@ export interface CoreModuleDescriptor {
   /** 简短描述，展示在面板顶部 */
   description: string;
   /** 侧边栏图标 */
-  icon: Icon;
+  icon: NavigationIconName;
   /** 右侧操作面板组件 */
   panel: ComponentType;
   /** 分区归属，缺省视为主导航模块。 */

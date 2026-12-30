@@ -82,17 +82,17 @@ export function GitRemoteSettings() {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5 sm:px-6">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5 @md/settings:px-6">
           <section aria-labelledby="git-repositories-heading">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h2 id="git-repositories-heading" className="na-title-section">已打开仓库</h2>
-                  <Badge variant="secondary" className="h-5 px-1.5 text-[10px]">{repositories.length}</Badge>
+                  <Badge variant="secondary" className="h-5 px-1.5 text-xs">{repositories.length}</Badge>
                 </div>
                 <p className="mt-1 na-caption text-muted-foreground">远端、仓库提交身份与访问凭据</p>
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {!overview && recentRepos[0] && (
                   <Button type="button" variant="ghost" size="sm" className={compactButtonClass} onClick={handleOpenRecent}>
                     <FolderOpen />
@@ -130,16 +130,16 @@ export function GitRemoteSettings() {
                         <div className="min-w-0 flex-1">
                           <div className="flex min-w-0 flex-wrap items-center gap-2">
                             <span className="na-body-strong truncate">{repository.name}</span>
-                            <Badge variant="outline" className="h-5 px-1.5 text-[10px]">
+                            <Badge variant="outline" className="h-5 px-1.5 text-xs">
                               {repository.remotes.length} 个远端
                             </Badge>
                           </div>
-                          <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                          <p title={repository.path ?? undefined} className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
                             {repository.path ? shortPath(repository.path) : "未关联本地仓库"}
                           </p>
                           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                             <span className="na-caption text-muted-foreground">使用情况</span>
-                            {usage.map((label) => <Badge key={label} variant="secondary" className="h-5 px-1.5 text-[10px]">{label}</Badge>)}
+                            {usage.map((label) => <Badge key={label} variant="secondary" className="h-5 px-1.5 text-xs">{label}</Badge>)}
                           </div>
                         </div>
                       </div>
@@ -160,8 +160,8 @@ export function GitRemoteSettings() {
                           return (
                             <div key={`${remote.source}:${key}`} className="py-2">
                               <div className="flex min-w-0 items-center gap-2">
-                                <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[10px]">{remote.name}</Badge>
-                                <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">{remote.url}</span>
+                                <Badge variant="outline" title={remote.name} className="h-5 max-w-24 shrink-0 px-1.5 text-xs"><span className="truncate">{remote.name}</span></Badge>
+                                <span title={remote.url} className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{remote.url}</span>
                                 <Button
                                   type="button"
                                   variant="ghost"
@@ -176,15 +176,15 @@ export function GitRemoteSettings() {
                               </div>
 
                               {expanded && (
-                                <div className="mt-2 flex flex-col gap-2.5 pl-1 sm:pr-9">
+                                <div className="mt-2 flex flex-col gap-2.5 pl-1 @md/settings:pr-9">
                                   <div className="flex flex-wrap gap-1.5">
-                                    <Badge variant="outline" className="h-5 px-1.5 text-[10px]">{sourceLabel(remote.source)}</Badge>
-                                    <Badge variant="outline" className="h-5 px-1.5 text-[10px]">{credentialLabel(remote.credential_mode)}</Badge>
-                                    {!isLocal && <Badge variant="outline" className="h-5 px-1.5 text-[10px]">{verifyLabel(remote.verify_status)}</Badge>}
+                                    <Badge variant="outline" className="h-5 px-1.5 text-xs">{sourceLabel(remote.source)}</Badge>
+                                    <Badge variant="outline" className="h-5 px-1.5 text-xs">{credentialLabel(remote.credential_mode)}</Badge>
+                                    {!isLocal && <Badge variant="outline" className="h-5 px-1.5 text-xs">{verifyLabel(remote.verify_status)}</Badge>}
                                   </div>
-                                  {remote.push_url && <p className="truncate font-mono text-[11px] text-muted-foreground">push {remote.push_url}</p>}
+                                  {remote.push_url && <p className="truncate font-mono text-xs text-muted-foreground">push {remote.push_url}</p>}
                                   {isLocal && (
-                                    <div className="grid gap-2 sm:grid-cols-[72px_minmax(0,1fr)] sm:items-center">
+                                    <div className="grid grid-cols-1 gap-2 @md/settings:grid-cols-[72px_minmax(0,1fr)] @md/settings:items-center">
                                       <span className="na-label text-muted-foreground">远端地址</span>
                                       <Input value={draft.url} onChange={(event) => updateRemoteDraft(key, { url: event.target.value })} className="h-8 text-xs" />
                                       <span className="na-label text-muted-foreground">提交名称</span>
@@ -193,8 +193,8 @@ export function GitRemoteSettings() {
                                       <Input value={draft.commitEmail} onChange={(event) => updateRemoteDraft(key, { commitEmail: event.target.value })} placeholder="留空使用全局身份" className="h-8 text-xs" />
                                       <span className="na-label text-muted-foreground">Access Token</span>
                                       <Input aria-label="Access Token" type="password" value={draft.token} onChange={(event) => updateRemoteDraft(key, { token: event.target.value })} placeholder="重新输入以验证远端" className="h-8 text-xs" />
-                                      <p className="sm:col-start-2 na-caption text-muted-foreground">保存更改时需要重新输入该远端的 Access Token。</p>
-                                      <div className="flex justify-end gap-1.5 sm:col-start-2">
+                                      <p className="@md/settings:col-start-2 na-caption text-muted-foreground">保存更改时需要重新输入该远端的 Access Token。</p>
+                                      <div className="flex flex-wrap justify-end gap-1.5 @md/settings:col-start-2">
                                         <Button type="button" size="sm" className={compactButtonClass} onClick={() => void handleUpdateRemote(remote)} disabled={isBusy || !draft.url.trim() || !draft.token.trim()}>
                                           <Save />
                                           {isBusy ? "校验中" : "保存更改"}
@@ -224,10 +224,10 @@ export function GitRemoteSettings() {
               <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 na-body-strong">
                 <Plus className="size-3.5 text-muted-foreground" />
                 添加远端
-                <span className="ml-auto na-caption text-muted-foreground">当前仓库 · {shortPath(overview.path)}</span>
+                <span title={overview.path} className="ml-auto na-caption min-w-0 truncate text-muted-foreground">当前仓库 · {shortPath(overview.path)}</span>
               </summary>
               <form
-                className="grid gap-2 border-t border-border/50 px-3 py-3 sm:grid-cols-[72px_minmax(0,1fr)] sm:items-center"
+                className="grid grid-cols-1 gap-2 border-t border-border/50 px-3 py-3 @md/settings:grid-cols-[72px_minmax(0,1fr)] @md/settings:items-center"
                 onSubmit={(event) => {
                   event.preventDefault();
                   void handleAddRemote();
@@ -243,7 +243,7 @@ export function GitRemoteSettings() {
                 <Input id="git-add-remote-name-override" value={addRemoteDraft.commitName} onChange={(event) => setAddRemoteDraft((draft) => ({ ...draft, commitName: event.target.value }))} placeholder="留空使用全局身份" className="h-8 text-xs" />
                 <label htmlFor="git-add-remote-email-override" className="na-label text-muted-foreground">提交邮箱</label>
                 <Input id="git-add-remote-email-override" type="email" value={addRemoteDraft.commitEmail} onChange={(event) => setAddRemoteDraft((draft) => ({ ...draft, commitEmail: event.target.value }))} placeholder="留空使用全局身份" className="h-8 text-xs" />
-                <div className="flex justify-end sm:col-start-2">
+                <div className="flex justify-end @md/settings:col-start-2">
                   <Button type="submit" size="sm" className={compactButtonClass} disabled={savingNewRemote || !addRemoteDraft.name.trim() || !addRemoteDraft.url.trim() || !addRemoteDraft.token.trim()}>
                     <Plus />
                     {savingNewRemote ? "校验中" : "添加远端"}

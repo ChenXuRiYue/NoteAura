@@ -1,7 +1,9 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { cn } from "@/shared/lib/utils";
 
 interface DiffViewerProps {
+  leading?: ReactNode;
+  emptyText?: string;
   patch: string;
   filePath: string;
   additions: number;
@@ -52,30 +54,34 @@ function parsePatch(patch: string): DiffLine[] {
  * Diff 预览 — GitHub Desktop 风格
  * 无圆角无外框,直接铺满容器。长行自动换行。
  */
-export function DiffViewer({ patch, filePath, additions, deletions }: DiffViewerProps) {
+export function DiffViewer({ patch, filePath, additions, deletions, leading, emptyText }: DiffViewerProps) {
   const lines = useMemo(() => parsePatch(patch), [patch]);
 
-  if (lines.length === 0) {
-    return (
-      <div className="flex h-40 items-center justify-center text-xs text-muted-foreground">
-        此文件没有可显示的文字改动
-      </div>
-    );
-  }
-
   return (
-    <div className="flex h-full flex-col">
+    <div className="@container/diff flex h-full flex-col">
       {/* 文件头 */}
-      <div className="flex items-center gap-3 border-b bg-muted/30 px-4 py-1.5">
-        <span className="min-w-0 flex-1 truncate font-mono text-xs">{filePath}</span>
-        <div className="flex shrink-0 items-center gap-2 text-xs">
-          {additions > 0 && <span className="text-green-700 dark:text-green-400">新增 {additions} 行</span>}
-          {deletions > 0 && <span className="text-red-600 dark:text-red-400">删除 {deletions} 行</span>}
+      <div className={cn("flex h-10 shrink-0 items-center gap-2 px-3", leading && "pl-1")}>
+        {leading}
+        <span className="na-code min-w-0 flex-1 truncate" title={filePath}>{filePath}</span>
+        <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums">
+          {additions > 0 && <span className="text-green-700 dark:text-green-400">
+            <span className="@max-[340px]/diff:sr-only">新增 {additions} 行</span>
+            <span aria-hidden className="@min-[340px]/diff:hidden">+{additions}</span>
+          </span>}
+          {deletions > 0 && <span className="text-red-600 dark:text-red-400">
+            <span className="@max-[340px]/diff:sr-only">删除 {deletions} 行</span>
+            <span aria-hidden className="@min-[340px]/diff:hidden">−{deletions}</span>
+          </span>}
         </div>
       </div>
 
       {/* Diff 内容 */}
-      <div className="flex-1 overflow-y-auto overscroll-contain font-mono text-xs leading-5">
+      <div className="na-thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain font-mono text-xs leading-5">
+        {lines.length === 0 && (
+          <div className="na-body flex h-full items-center justify-center p-3 text-center font-sans text-muted-foreground">
+            {emptyText ?? "此文件没有可显示的文字改动"}
+          </div>
+        )}
         {lines.map((line, i) => (
             <div
               key={i}
@@ -86,10 +92,10 @@ export function DiffViewer({ patch, filePath, additions, deletions }: DiffViewer
               )}
             >
               {/* 行号 */}
-              <span className="w-9 shrink-0 select-none border-r px-1 text-right text-muted-foreground/40">
+              <span className="w-9 shrink-0 select-none px-1 text-right text-muted-foreground/80">
                 {line.oldLineNo ?? ""}
               </span>
-              <span className="w-9 shrink-0 select-none border-r px-1 text-right text-muted-foreground/40">
+              <span className="w-9 shrink-0 select-none px-1 text-right text-muted-foreground/80">
                 {line.newLineNo ?? ""}
               </span>
               {/* +/- 标记 */}

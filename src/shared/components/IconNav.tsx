@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { DotsThreeCircleIcon, type Icon } from "@phosphor-icons/react";
 import { invoke } from "@tauri-apps/api/core";
 
+import { NavigationIcon, type NavigationIconName } from "@/shared/icons/navigation";
 import {
   Tooltip,
   TooltipContent,
@@ -13,7 +13,7 @@ import { cn } from "@/shared/lib/utils";
 export interface NavItem {
   id: string;
   name: string;
-  icon: Icon;
+  icon: NavigationIconName;
   /** false → 归入 ... 折叠区。默认 true */
   pinned?: boolean;
   /** "system" → 固定在底部系统区。默认 "main" */
@@ -59,6 +59,28 @@ function parseMoreUiState(value: unknown): MoreUiState | null {
     open: state.open,
     updatedAt: state.updatedAt,
   };
+}
+
+function NavButton({ item, activeId, onSelect }: Pick<IconNavProps, "activeId" | "onSelect"> & { item: NavItem }) {
+  const isActive = item.id === activeId;
+  return (
+    <Tooltip disableHoverableContent>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={() => { onSelect(item.id); }}
+          aria-label={item.name}
+          aria-current={isActive ? "page" : undefined}
+          className="na-nav-control na-nav-icon-button"
+        >
+          <NavigationIcon name={item.icon} active={isActive} />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="right" className="text-xs">
+        {item.name}
+      </TooltipContent>
+    </Tooltip>
+  );
 }
 
 /**
@@ -139,35 +161,12 @@ export function IconNav({
     }
   }, [moreOpen, onMoreOpenChange, persistMoreOpen, setMoreOpenState]);
 
-  function NavButton({ item }: { item: NavItem }) {
-    const Icon = item.icon;
-    const isActive = item.id === activeId;
-    return (
-      <Tooltip disableHoverableContent>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            onClick={() => { onSelect(item.id); }}
-            aria-label={item.name}
-            aria-current={isActive ? "page" : undefined}
-            className="na-nav-control na-nav-icon-button"
-          >
-            <Icon className="size-[18px]" weight={isActive ? "fill" : "regular"} aria-hidden="true" />
-          </button>
-        </TooltipTrigger>
-        <TooltipContent side="right" className="text-xs">
-          {item.name}
-        </TooltipContent>
-      </Tooltip>
-    );
-  }
-
   return (
     <nav className={cn("flex w-full flex-col items-center gap-1", className)}>
-      <div className={cn("flex w-full flex-col items-center gap-1", scrollable && "min-h-0 flex-1 overflow-y-auto py-1")}>
+      <div className={cn("flex w-full flex-col items-center gap-1", scrollable && "min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain py-1 [scrollbar-width:none]")}>
         {/* 固定展示区 */}
         {pinnedItems.map((item) => (
-          <NavButton key={item.id} item={item} />
+          <NavButton key={item.id} item={item} activeId={activeId} onSelect={onSelect} />
         ))}
 
         {/* 溢出折叠区 */}
@@ -183,7 +182,7 @@ export function IconNav({
                   aria-expanded={moreOpen}
                   className="na-nav-control na-nav-icon-button"
                 >
-                  <DotsThreeCircleIcon className="size-[18px]" weight={moreOpen ? "fill" : "regular"} aria-hidden="true" />
+                  <NavigationIcon name="more" active={moreOpen} />
                 </button>
               </TooltipTrigger>
               <TooltipContent side="right" className="text-xs">
@@ -191,7 +190,7 @@ export function IconNav({
               </TooltipContent>
             </Tooltip>
             {moreOpen && overflowItems.map((item) => (
-              <NavButton key={item.id} item={item} />
+              <NavButton key={item.id} item={item} activeId={activeId} onSelect={onSelect} />
             ))}
           </>
         )}
@@ -203,7 +202,7 @@ export function IconNav({
           <div className="mt-auto" />
           <div className="h-3 shrink-0" />
           {systemItems.map((item) => (
-            <NavButton key={item.id} item={item} />
+            <NavButton key={item.id} item={item} activeId={activeId} onSelect={onSelect} />
           ))}
         </>
       )}
