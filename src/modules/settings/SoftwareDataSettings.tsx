@@ -72,23 +72,23 @@ export function SoftwareDataSettings() {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       <ScrollArea className="min-h-0 flex-1">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-5 sm:px-6">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-5 @md/settings:px-6">
           <section aria-labelledby="software-data-location-heading">
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted/60 text-muted-foreground">
                 <Database className="size-3.5" />
               </div>
               <h2 id="software-data-location-heading" className="min-w-0 flex-1 na-title-section">软件数据位置</h2>
-              <Badge variant="outline" className="h-5 px-1.5 text-[10px]">本机数据</Badge>
+              <Badge variant="outline" className="h-5 px-1.5 text-xs">本机数据</Badge>
             </div>
             <p className="mb-3 na-caption text-muted-foreground">
               {APP_DISPLAY_NAME} 产生的设置、环境、插件状态和运行记录统一存放在这里，并可独立同步。
             </p>
-            <div className="grid gap-2 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-center">
+            <div className="grid grid-cols-1 gap-2 @md/settings:grid-cols-[96px_minmax(0,1fr)] @md/settings:items-center">
               <span className="na-label text-muted-foreground">数据目录</span>
               <div className="flex min-w-0 items-center gap-2 rounded-md bg-muted/30 px-2.5 py-2">
                 <FolderTree className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="truncate font-mono text-[11px] text-muted-foreground">
+                <span title={syncConfig?.local_database_path ?? undefined} className="truncate font-mono text-xs text-muted-foreground">
                   {loading ? "读取中" : syncConfig?.local_database_path ?? "绑定远程仓库后自动生成"}
                 </span>
               </div>
@@ -108,7 +108,7 @@ export function SoftwareDataSettings() {
                   <RefreshCw className="size-3.5" />
                 </div>
                 <h2 id="software-data-sync-heading" className="min-w-0 flex-1 na-title-section">同步策略</h2>
-                <Badge variant="secondary" className="h-5 px-1.5 text-[10px]">
+                <Badge variant="secondary" className="h-5 px-1.5 text-xs">
                   已连接
                 </Badge>
               </div>
@@ -120,8 +120,8 @@ export function SoftwareDataSettings() {
                   </div>
                   <Switch checked={autoSync} onCheckedChange={setAutoSync} disabled={saving} aria-label="自动同步软件数据" />
                 </div>
-                <div className="grid gap-2 sm:grid-cols-[96px_minmax(0,1fr)_auto] sm:items-center">
-                  <label htmlFor="software-data-interval" className="na-label text-muted-foreground">同步间隔</label>
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @md/settings:grid-cols-[96px_minmax(0,1fr)_auto]">
+                  <label htmlFor="software-data-interval" className="na-label col-span-full text-muted-foreground @md/settings:col-auto">同步间隔</label>
                   <Input
                     id="software-data-interval"
                     type="number"

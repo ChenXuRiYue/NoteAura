@@ -1,3 +1,5 @@
+import { requestHost } from "@/shared/pluginRequest";
+import { connectPluginTheme } from "@/shared/theme";
 import { connectPluginNavigation } from "@/shared/components/PluginNavigation";
 
 let hostPort: MessagePort | null = null;
@@ -43,7 +45,7 @@ window.addEventListener("message", (event: MessageEvent) => {
     || (event.data?.theme !== "light" && event.data?.theme !== "dark")
     || !event.ports[0]
     || hostPort) return;
-  document.documentElement.classList.toggle("dark", event.data.theme === "dark");
+  connectPluginTheme(event.ports[0], event.data.sessionId, event.data.theme);
   hostPort = event.ports[0];
   hostSessionId = event.data.sessionId;
   if (event.data.navigation === true) connectPluginNavigation(hostPort, event.data.sessionId);
@@ -76,27 +78,5 @@ export async function invokeHost<T>(method: string, payload: unknown = {}): Prom
     throw new Error("该页面需要在 Note Aura 插件宿主中运行");
   }
   const port = hostPort ?? await hostPortReady;
-  const id = crypto.randomUUID();
-  return new Promise<T>((resolve, reject) => {
-    const onMessage = (event: MessageEvent) => {
-      const message = event.data as {
-        type?: string;
-        id?: string;
-        ok?: boolean;
-        result?: T;
-        error?: { message?: string };
-      };
-      if (message.type !== "noteaura:response" || message.id !== id) return;
-      port.removeEventListener("message", onMessage);
-      if (message.ok) resolve(message.result as T);
-      else reject(new Error(message.error?.message ?? "宿主调用失败"));
-    };
-    port.addEventListener("message", onMessage);
-    port.postMessage({
-      type: "noteaura:request",
-      id,
-      method,
-      payload,
-    });
-  });
+  return requestHost<T>(port, method, payload);
 }

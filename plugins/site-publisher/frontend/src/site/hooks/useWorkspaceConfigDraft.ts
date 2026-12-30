@@ -213,12 +213,17 @@ export function useWorkspaceConfigDraft({
   const confirmDiscardIfDirty = () => !dirty
     || window.confirm("当前任务详情还有未保存的改动，查看其他任务/新建/删除会丢弃这些改动。确定要继续吗？");
   const handleViewGroup = (id: string) => {
-    if (id !== viewingGroup?.id && confirmDiscardIfDirty()) setViewingGroupId(id);
+    if (id === viewingGroup?.id) return true;
+    if (!confirmDiscardIfDirty()) return false;
+    setViewingGroupId(id);
+    return true;
   };
   const handleCreateGroup = () => {
-    if (!confirmDiscardIfDirty()) return;
+    if (!confirmDiscardIfDirty()) return false;
     const nextId = onCreateGroup();
-    if (nextId) setViewingGroupId(nextId);
+    if (!nextId) return false;
+    setViewingGroupId(nextId);
+    return true;
   };
   const handleDeleteGroup = (id: string) => {
     if (!confirmDiscardIfDirty()) return;

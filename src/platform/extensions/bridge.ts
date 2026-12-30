@@ -1,3 +1,4 @@
+import type { HostThemeMessage } from "@/shared/theme";
 import type {
   HostNavigationSelectMessage,
   PluginNavigationItem,
@@ -107,6 +108,20 @@ export function attachExtensionBridge(
   let navigation: PluginNavigationState | null = null;
   let modalBackdrop: ExtensionModalBackdrop | null = null;
 
+  let theme = currentTheme();
+  const observer = new MutationObserver(() => {
+    const next = currentTheme();
+    if (disposed || theme === next) return;
+    theme = next;
+    channel.port1.postMessage({
+      type: "noteaura:theme",
+      apiVersion: EXTENSION_API_VERSION,
+      sessionId,
+      theme,
+    } satisfies HostThemeMessage);
+  });
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+
   channel.port1.onmessage = (event: MessageEvent<unknown>) => {
     if (disposed) return;
     if (isPluginReadyMessage(event.data, sessionId)) {
@@ -187,6 +202,7 @@ export function attachExtensionBridge(
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      observer.disconnect();
       if (navigation !== null) {
         navigation = null;
         options.onNavigationChange?.(null);

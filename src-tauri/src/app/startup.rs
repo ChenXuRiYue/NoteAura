@@ -43,7 +43,13 @@ pub fn run() {
         .unwrap_or_else(|error| panic!("无法汇聚 Flow 节点来源: {error}"));
     let extension_assets = extensions.clone();
 
+    let mut context = tauri::generate_context!();
+    let titlebar_script = crate::app::titlebar::configure(
+        &mut context.config_mut().app.windows,
+        std::env::consts::OS,
+    );
     let app = tauri::Builder::default()
+        .append_invoke_initialization_script(titlebar_script)
         .register_uri_scheme_protocol("na-plugin", move |_context, request| {
             registry::asset_response(&extension_assets, &request)
         })
@@ -181,7 +187,7 @@ pub fn run() {
             crate::application::plugins::host::plugin_host_status,
             crate::application::plugins::host::plugin_host_ping,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application");
     app.run(|app_handle, event| {
         if matches!(event, tauri::RunEvent::Exit) {

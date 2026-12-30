@@ -13,12 +13,12 @@
     "windows": [
       {
         "title": "Note Aura",
-        "titleBarStyle": "Overlay",
-        "trafficLightPosition": { "x": 8, "y": 22 },
-        "hiddenTitle": true,
-        "backgroundColor": "#f7f7f7",
-        "width": 800,
-        "height": 600
+        "decorations": true,
+        "backgroundColor": "#f6f7f9",
+        "width": 1080,
+        "height": 720,
+        "minWidth": 640,
+        "minHeight": 480
       }
     ],
     "security": {

@@ -20,7 +20,9 @@ export function AttachmentDetailPanel({
   preview,
   previewLoading,
   previewError,
+  compact,
   width,
+  maxWidth,
   onResize,
   onClose,
   onExpand,
@@ -30,7 +32,9 @@ export function AttachmentDetailPanel({
   preview: Preview | null;
   previewLoading: boolean;
   previewError: string | null;
+  compact: boolean;
   width: number;
+  maxWidth: number;
   onResize: (value: number) => void;
   onClose: () => void;
   onExpand: () => void;
@@ -45,30 +49,40 @@ export function AttachmentDetailPanel({
 
   return (
     <>
-      <ResizeHandle
-        direction="horizontal"
-        edge="start"
-        size={width}
-        onResize={onResize}
-        minSize={240}
-        snapTo={320}
-        ariaLabel="调整详情栏宽度"
-        className="max-[720px]:hidden"
-      />
+      {!compact && (
+        <ResizeHandle
+          direction="horizontal"
+          edge="start"
+          size={width}
+          onResize={onResize}
+          minSize={240}
+          maxSize={maxWidth}
+          snapTo={320}
+          ariaLabel="调整详情栏宽度"
+        />
+      )}
       <aside
-        className="border-border/50 bg-background flex min-h-0 shrink-0 flex-col border-l max-[720px]:absolute max-[720px]:inset-y-0 max-[720px]:left-10 max-[720px]:z-20 max-[720px]:w-[calc(100%-2.5rem)]"
-        style={{ width: `min(${width}px, calc(100vw - 2.5rem))` }}
+        className={`bg-background flex min-h-0 min-w-0 shrink-0 flex-col ${compact ? "absolute inset-0 z-20" : ""}`}
+        style={{ width: compact ? undefined : width }}
+        aria-label="附件详情"
+        onKeyDown={(event) => {
+          if (compact && event.key === "Escape") onClose();
+        }}
       >
-        <div className="border-border/50 flex h-10 shrink-0 items-center justify-between gap-2 border-b px-3">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="-ml-1 size-7 min-[721px]:hidden"
-            onClick={onClose}
-            title="返回附件列表"
-          >
-            <ArrowLeft className="size-4" />
-          </Button>
+        <div className="flex h-10 shrink-0 items-center justify-between gap-2 px-3">
+          {compact && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="-ml-1 size-7"
+              onClick={onClose}
+              title="返回附件列表"
+              aria-label="返回附件列表"
+              autoFocus
+            >
+              <ArrowLeft className="size-4" />
+            </Button>
+          )}
           <h2 className="na-title-panel min-w-0 truncate" title={item.name}>{item.name}</h2>
           <div className="flex shrink-0 items-center gap-1">
             {item.kind !== "link" && (

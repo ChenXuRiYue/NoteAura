@@ -1,4 +1,4 @@
-import { File, HardDrive, Image as ImageIcon, Link2, Music, Unlink } from "lucide-react";
+import type { NavigationIconName } from "@/shared/icons/navigation";
 
 import type { AttachmentItem, AttachmentKind, LinkKind } from "../../types";
 
@@ -7,12 +7,12 @@ export type LinkFilter = "all" | LinkKind;
 export type ViewMode = "grid" | "list";
 export type SortMode = "name" | "size" | "references";
 
-export const filters: { id: Filter; label: string; icon: typeof File }[] = [
-  { id: "all", label: "全部附件", icon: HardDrive },
-  { id: "image", label: "图片", icon: ImageIcon },
-  { id: "audio", label: "音频", icon: Music },
-  { id: "link", label: "链接", icon: Link2 },
-  { id: "orphan", label: "孤立附件", icon: Unlink },
+export const filters: { id: Filter; label: string; icon: NavigationIconName }[] = [
+  { id: "all", label: "全部附件", icon: "inbox" },
+  { id: "image", label: "图片", icon: "image" },
+  { id: "audio", label: "音频", icon: "audio" },
+  { id: "link", label: "链接", icon: "link" },
+  { id: "orphan", label: "孤立附件", icon: "orphan" },
 ];
 
 export const linkFilters: { id: LinkFilter; label: string }[] = [

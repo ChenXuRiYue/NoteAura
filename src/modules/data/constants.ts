@@ -1,4 +1,3 @@
-import { DatabaseIcon } from "@phosphor-icons/react";
 import { Braces, List, ListTree } from "lucide-react";
 
 import type { NavItem } from "@/shared/components/IconNav";
@@ -16,7 +15,7 @@ export const VIEW_MODES: Array<{
 ];
 
 export const STORE_NAV_ITEMS: NavItem[] = [
-  { id: "detail", name: "配置", icon: DatabaseIcon },
+  { id: "detail", name: "配置", icon: "database" },
 ];
 
 export const DEFAULT_VIEW_MODE = VIEW_MODES[0].id;

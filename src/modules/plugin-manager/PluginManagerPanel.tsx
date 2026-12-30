@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   Box,
   Check,
-  ChevronLeft,
   Code2,
   Download,
   LoaderCircle,
@@ -17,6 +16,8 @@ import {
   Workflow,
 } from "lucide-react";
 
+import { SplitView } from "@/shared/components/SplitView";
+import { NavigationIcon } from "@/shared/icons/navigation";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
@@ -81,7 +82,6 @@ export function PluginManagerPanel() {
   const selected = filteredPlugins.find((plugin) => plugin.id === selectedId)
     ?? filteredPlugins[0]
     ?? null;
-  const SelectedIcon = resolveExtensionIcon(selected?.icon, selected?.id);
   const installedCount = plugins.filter((plugin) => plugin.installedVersion !== null).length;
 
   const handleInstall = useCallback(async (plugin: MarketPlugin) => {
@@ -140,6 +140,99 @@ export function PluginManagerPanel() {
     }
   }, [loadPlugins]);
 
+  const catalog = (
+    <>
+      <div className="space-y-2 px-3 py-2">
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="搜索插件"
+              aria-label="搜索插件"
+              className="h-8 border-transparent bg-muted pl-8 shadow-none"
+            />
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-8 shrink-0"
+            onClick={() => void loadPlugins()}
+            disabled={loading}
+            title="刷新插件列表"
+            aria-label="刷新插件列表"
+          >
+            <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
+          </Button>
+        </div>
+        <div className="grid grid-cols-2 rounded-md bg-muted p-0.5" aria-label="插件状态筛选">
+          {(["all", "installed"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setFilter(value)}
+              aria-pressed={filter === value}
+              className={cn(
+                "na-caption h-7 rounded-sm font-medium transition-colors",
+                filter === value
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {value === "all" ? `全部 ${plugins.length}` : `已安装 ${installedCount}`}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <ScrollArea className="mx-2 min-h-0 flex-1">
+        {loading && plugins.length === 0 ? (
+          <p className="na-body px-4 py-5 text-muted-foreground">正在加载插件...</p>
+        ) : filteredPlugins.length === 0 ? (
+          <p className="na-body px-4 py-5 text-muted-foreground">没有符合条件的插件。</p>
+        ) : filteredPlugins.map((plugin) => {
+          const current = selected?.id === plugin.id;
+          const updateAvailable = isUpdateAvailable(plugin);
+          return (
+            <button
+              key={plugin.id}
+              aria-current={current || undefined}
+              type="button"
+              onClick={() => {
+                setSelectedId(plugin.id);
+                setDetailOpen(true);
+              }}
+              className={cn(
+                "mb-1 flex w-full items-start gap-2 rounded-md px-2 py-2.5 text-left transition-colors focus-visible:-outline-offset-2",
+                current ? "na-nav-selected" : "hover:bg-[var(--na-nav-hover)]",
+              )}
+            >
+              <div className={cn("na-nav-icon-button", !current && "text-[var(--na-nav-muted)]")}>
+                <NavigationIcon name={resolveExtensionIcon(plugin.icon, plugin.id)} active={current} />
+              </div>
+              <span className="min-w-0 flex-1">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="na-body-strong truncate">{plugin.name}</span>
+                  {updateAvailable ? (
+                    <Badge variant="secondary" className="shrink-0">可更新</Badge>
+                  ) : plugin.installedVersion !== null ? (
+                    <Check className="size-3.5 shrink-0 text-muted-foreground" />
+                  ) : null}
+                </span>
+                <span className="na-caption mt-0.5 block truncate text-muted-foreground">
+                  {plugin.publisher} · {plugin.version}
+                </span>
+                <span className="na-caption mt-1 line-clamp-2 break-words text-muted-foreground">{plugin.description}</span>
+              </span>
+            </button>
+          );
+        })}
+      </ScrollArea>
+    </>
+  );
+
   return (
     <div className="na-module-panel">
       <div className="na-module-body">
@@ -151,118 +244,24 @@ export function PluginManagerPanel() {
           </div>
         )}
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-[300px_minmax(0,1fr)]">
-          <aside className={cn(
-            "min-h-0 flex-col border-r border-border/50 bg-sidebar/70",
-            detailOpen ? "hidden md:flex" : "flex",
-          )}>
-            <div className="space-y-2 border-b border-border/50 px-3 py-2">
-              <div className="flex items-center gap-2">
-                <div className="relative min-w-0 flex-1">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder="搜索插件"
-                    className="h-8 pl-8"
-                  />
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 shrink-0"
-                  onClick={() => void loadPlugins()}
-                  disabled={loading}
-                  title="刷新插件列表"
-                  aria-label="刷新插件列表"
-                >
-                  <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
-                </Button>
-              </div>
-              <div className="grid grid-cols-2 rounded-md border border-border/70 bg-muted/30 p-0.5" aria-label="插件状态筛选">
-                {(["all", "installed"] as const).map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => setFilter(value)}
-                    className={cn(
-                      "na-caption h-7 rounded-sm font-medium transition-colors",
-                      filter === value
-                        ? "bg-background text-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {value === "all" ? `全部 ${plugins.length}` : `已安装 ${installedCount}`}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <ScrollArea className="min-h-0 flex-1">
-              {loading && plugins.length === 0 ? (
-                <p className="na-body px-4 py-5 text-muted-foreground">正在加载插件...</p>
-              ) : filteredPlugins.length === 0 ? (
-                <p className="na-body px-4 py-5 text-muted-foreground">没有符合条件的插件。</p>
-              ) : filteredPlugins.map((plugin) => {
-                const current = selected?.id === plugin.id;
-                const updateAvailable = isUpdateAvailable(plugin);
-                const PluginIcon = resolveExtensionIcon(plugin.icon, plugin.id);
-                return (
-                  <button
-                    key={plugin.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedId(plugin.id);
-                      setDetailOpen(true);
-                    }}
-                    className="flex w-full items-start gap-3 border-b border-border/30 px-3 py-2.5 text-left transition-colors hover:bg-[var(--na-nav-hover)]"
-                  >
-                    <div className={cn(
-                      "na-nav-icon-button rounded-[9px]",
-                      current ? "na-nav-selected" : "text-[var(--na-nav-muted)]",
-                    )}>
-                      <PluginIcon className="size-[18px]" weight={current ? "fill" : "regular"} aria-hidden="true" />
-                    </div>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex min-w-0 items-center gap-2">
-                        <span className="na-body-strong truncate">{plugin.name}</span>
-                        {updateAvailable ? (
-                          <Badge variant="secondary" className="shrink-0">可更新</Badge>
-                        ) : plugin.installedVersion !== null ? (
-                          <Check className="size-3.5 shrink-0 text-muted-foreground" />
-                        ) : null}
-                      </span>
-                      <span className="na-caption mt-0.5 block truncate text-muted-foreground">
-                        {plugin.publisher} · {plugin.version}
-                      </span>
-                      <span className="na-caption mt-1 line-clamp-2 text-muted-foreground">{plugin.description}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </ScrollArea>
-          </aside>
-
-          <main className={cn("min-h-0 min-w-0 overflow-hidden", detailOpen ? "block" : "hidden md:block")}>
+        <SplitView
+          listLabel="插件列表"
+          list={catalog}
+          initialWidth={288}
+          minListWidth={232}
+          minDetailWidth={400}
+          detailOpen={detailOpen && Boolean(selected)}
+          onBack={() => setDetailOpen(false)}
+        >
+          <div className="@container/plugin h-full min-w-0">
             {selected ? (
               <ScrollArea className="h-full" orientation="vertical">
-                <div className="p-4">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="mb-3 -ml-2 md:hidden"
-                    onClick={() => setDetailOpen(false)}
-                  >
-                    <ChevronLeft className="size-4" />
-                    返回插件
-                  </Button>
+                <div className="p-3 [overflow-wrap:anywhere] @md/plugin:p-4">
                   <section className="rounded-md border border-border/70">
-                    <div className="flex flex-wrap items-start justify-between gap-4 border-b px-4 py-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b p-3">
                       <div className="flex min-w-0 items-start gap-3">
                         <div className="flex size-10 shrink-0 items-center justify-center rounded-md border bg-muted/35">
-                          <SelectedIcon className="size-5 text-muted-foreground" />
+                          <NavigationIcon name={resolveExtensionIcon(selected.icon, selected.id)} className="size-5 text-muted-foreground" />
                         </div>
                         <div className="min-w-0">
                           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -278,7 +277,7 @@ export function PluginManagerPanel() {
                         </div>
                       </div>
                       {selected.installedVersion !== null && !isUpdateAvailable(selected) ? (
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           {isReinstallAvailable(selected) && (
                             <Button
                               type="button"
@@ -331,7 +330,7 @@ export function PluginManagerPanel() {
 
                     <div className="px-4 py-4">
                       <p className="na-body text-muted-foreground">{selected.description}</p>
-                      <div className="mt-4 grid gap-px overflow-hidden rounded-md border bg-border sm:grid-cols-3">
+                      <div className="mt-4 grid gap-px overflow-hidden rounded-md border bg-border @lg/plugin:grid-cols-3">
                         <div className="flex items-center gap-2 bg-background px-3 py-2.5">
                           <UserRound className="size-4 text-muted-foreground" />
                           <div className="min-w-0"><p className="na-label text-muted-foreground">维护者</p><p className="na-body-strong truncate">{selected.publisher}</p></div>
@@ -355,7 +354,7 @@ export function PluginManagerPanel() {
                     </div>
                   </section>
 
-                  <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                  <div className="mt-4 grid grid-cols-1 gap-4 @2xl/plugin:grid-cols-2">
                     <section className="rounded-md border border-border/70">
                       <div className="flex items-center justify-between gap-3 border-b px-4 py-2.5">
                         <div className="flex items-center gap-2"><ShieldCheck className="size-4 text-muted-foreground" /><h4 className="na-title-section">申请权限</h4></div>
@@ -424,8 +423,8 @@ export function PluginManagerPanel() {
                 选择一个插件查看详情
               </div>
             )}
-          </main>
-        </div>
+          </div>
+        </SplitView>
       </div>
     </div>
   );

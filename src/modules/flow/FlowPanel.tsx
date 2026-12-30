@@ -1,5 +1,3 @@
-import { ArchiveIcon, BookOpenTextIcon, ClockIcon } from "@phosphor-icons/react";
-
 import type { NavItem } from "@/shared/components/IconNav";
 import { SecondaryNavigation } from "@/shared/components/SecondaryNavigation";
 import { FlowGraphEditor } from "./components/FlowGraphEditor";
@@ -12,9 +10,9 @@ import { SummaryView } from "./views/SummaryView";
 import { YamlEditor } from "./views/YamlEditor";
 
 const flowSections: NavItem[] = [
-  { id: "library", name: "任务流库", icon: ArchiveIcon },
-  { id: "history", name: "运行历史", icon: ClockIcon },
-  { id: "dictionary", name: "字典", icon: BookOpenTextIcon },
+  { id: "library", name: "任务流库", icon: "archive" },
+  { id: "history", name: "运行历史", icon: "history" },
+  { id: "dictionary", name: "字典", icon: "book" },
 ];
 
 /** @deprecated 内置 Flow 页面已下线。 */

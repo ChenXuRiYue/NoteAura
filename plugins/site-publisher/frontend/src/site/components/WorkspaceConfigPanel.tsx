@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   CheckCircle2,
   ExternalLink,
@@ -11,6 +12,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 
+import { SplitView } from "@/shared/components/SplitView";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
@@ -84,48 +86,63 @@ export function WorkspaceConfigPanel({
   });
   const hasSourceRepoOptions = sourceRepoOptions.length > 0;
 
+  const [detailOpen, setDetailOpen] = useState(false);
+  const createTask = () => {
+    if (handleCreateGroup()) setDetailOpen(true);
+  };
+
+  const tasks = (
+    <>
+      <div className="flex shrink-0 items-center justify-between gap-2 px-2.5 py-1.5">
+        <h2 className="na-title-section truncate">发布任务</h2>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="size-7 shrink-0"
+          onClick={createTask}
+          aria-label="新建任务"
+          title="新建任务"
+        >
+          <Plus className="size-3.5" />
+        </Button>
+      </div>
+
+      <div className="na-thin-scroll min-h-0 flex-1 space-y-1 overflow-y-auto p-1">
+        {groups.length === 0 ? (
+          <div className="mx-3 my-4 rounded-md border border-dashed bg-background px-4 py-7 text-center">
+            <div className="na-body-strong">还没有发布任务</div>
+            <p className="na-caption mt-1 text-muted-foreground">先新建一个发布任务。</p>
+            <Button size="sm" variant="outline" className="mt-3" onClick={createTask}>
+              <Plus className="size-3.5" />
+              新建任务
+            </Button>
+          </div>
+        ) : (
+          groups.map((group) => (
+            <WorkspaceGroupRow
+              key={group.id}
+              group={group}
+              viewing={group.id === viewingGroup?.id}
+              current={group.id === activeGroupId}
+              onSelect={() => { if (handleViewGroup(group.id)) setDetailOpen(true); }}
+            />
+          ))
+        )}
+      </div>
+    </>
+  );
+
   return (
-    <section className="flex h-full min-h-0 w-full overflow-hidden bg-background">
-      <aside aria-label="发布任务列表" className="flex w-44 shrink-0 flex-col border-r border-border/30 md:w-48 xl:w-52">
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/30 px-2.5 py-1.5">
-          <h2 className="na-title-section truncate">发布任务</h2>
-          <Button
-            size="icon"
-            variant="ghost"
-            className="size-7 shrink-0"
-            onClick={handleCreateGroup}
-            aria-label="新建任务"
-            title="新建任务"
-          >
-            <Plus className="size-3.5" />
-          </Button>
-        </div>
-
-        <div className="na-thin-scroll min-h-0 flex-1 overflow-y-auto py-1">
-          {groups.length === 0 ? (
-            <div className="mx-3 my-4 rounded-md border border-dashed bg-background px-4 py-7 text-center">
-              <div className="na-body-strong">还没有发布任务</div>
-              <p className="na-caption mt-1 text-muted-foreground">先新建一个发布任务。</p>
-              <Button size="sm" variant="outline" className="mt-3" onClick={handleCreateGroup}>
-                <Plus className="size-3.5" />
-                新建任务
-              </Button>
-            </div>
-          ) : (
-            groups.map((group) => (
-              <WorkspaceGroupRow
-                key={group.id}
-                group={group}
-                viewing={group.id === viewingGroup?.id}
-                current={group.id === activeGroupId}
-                onSelect={() => handleViewGroup(group.id)}
-              />
-            ))
-          )}
-        </div>
-      </aside>
-
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+    <SplitView
+      listLabel="发布任务列表"
+      list={tasks}
+      initialWidth={208}
+      minListWidth={176}
+      minDetailWidth={440}
+      detailOpen={detailOpen && Boolean(draft)}
+      onBack={() => setDetailOpen(false)}
+    >
+      <main className="@container/task na-thin-scroll flex h-full min-w-0 flex-col overflow-y-auto bg-background">
         {!draft ? (
           <div className="flex h-full flex-col items-center justify-center px-6 text-center">
             <Settings2 className="size-8 text-muted-foreground" />
@@ -133,16 +150,16 @@ export function WorkspaceConfigPanel({
             <p className="na-body mt-2 max-w-sm text-muted-foreground">
               发布任务会保存一套可复用的源仓库、发布仓库和环境变量。
             </p>
-            <Button className="mt-4" size="sm" onClick={handleCreateGroup}>
+            <Button className="mt-4" size="sm" onClick={createTask}>
               <Plus className="size-3.5" />
               新建任务
             </Button>
           </div>
         ) : (
           <>
-            <div className="flex shrink-0 items-center justify-between gap-4 border-b border-border/60 px-6 py-4">
-              <div className="min-w-0">
-                <div className="flex min-w-0 items-center gap-2">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3 py-2 @min-[600px]/task:px-5">
+              <div className="min-w-0 flex-[1_1_15rem]">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <div className="na-title-panel truncate">{draft.name || "未命名任务"}</div>
                   {draftIsCurrent && (
                     <Badge variant="secondary" className="h-5 shrink-0 px-1.5 na-caption">当前上下文</Badge>
@@ -157,7 +174,7 @@ export function WorkspaceConfigPanel({
                   {draftIsCurrent ? "当前任务" : "仅查看详情"} · {draft.sourceRepoPath ? shortPath(draft.sourceRepoPath) : "未选择源仓库"} · 文档范围 {draft.documentScope.length} 项
                 </p>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">
                 {!draftIsCurrent && (
                   <Button
                     variant="outline"
@@ -187,9 +204,9 @@ export function WorkspaceConfigPanel({
               </div>
             </div>
 
-            <div className="na-thin-scroll min-h-0 flex-1 overflow-y-auto">
-              <div className="grid min-h-full xl:grid-cols-[minmax(320px,0.92fr)_minmax(440px,1.08fr)]">
-                <div className="min-w-0 space-y-6 border-b border-border/50 px-6 py-5 xl:border-b-0 xl:border-r">
+            <div className="na-thin-scroll flex-1 [@media(min-height:360px)]:min-h-0 [@media(min-height:360px)]:overflow-y-auto">
+              <div className="grid min-h-full grid-cols-1 @min-[900px]/task:grid-cols-[minmax(320px,0.92fr)_minmax(440px,1.08fr)]">
+                <div className="min-w-0 space-y-5 border-b border-border/50 px-3 py-4 @min-[600px]/task:px-5 @min-[900px]/task:border-b-0 @min-[900px]/task:border-r">
                   <section className="space-y-3">
                     <div>
                       <div className="na-body-strong">任务名称</div>
@@ -280,7 +297,7 @@ export function WorkspaceConfigPanel({
                         <p className="na-caption mt-1 text-muted-foreground">可以先为空,后续发布链路再读取。</p>
                       </div>
                     ) : (
-                      <div className="flex flex-col gap-2">
+                      <div className="@container/env flex flex-col gap-2">
                         {draft.env.map((item) => (
                           <EnvVarRow
                             key={item.id}
@@ -300,7 +317,7 @@ export function WorkspaceConfigPanel({
                   </section>
                 </div>
 
-                <section className="min-w-0 space-y-4 px-6 py-5">
+                <section className="@container/target min-w-0 space-y-4 px-3 py-4 @min-[600px]/task:px-5">
                   <CollapsibleConfigSection
                     title="发布仓库"
                     subtitle={target
@@ -318,7 +335,7 @@ export function WorkspaceConfigPanel({
                       </div>
                     )}
                   >
-                    <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_minmax(340px,0.86fr)]">
+                    <div className="grid grid-cols-1 gap-5 @min-[740px]/target:grid-cols-[minmax(0,1fr)_minmax(340px,0.86fr)]">
                       <div className="min-w-0 space-y-2">
                         <div className="flex items-center justify-between gap-2">
                           <p className="na-caption text-muted-foreground">优先选择独立 Pages 仓库。</p>
@@ -405,7 +422,7 @@ export function WorkspaceConfigPanel({
                               </div>
                             </div>
 
-                            <div className="grid gap-3 sm:grid-cols-2">
+                            <div className="grid gap-3 @min-[540px]/target:grid-cols-2">
                               <label className="space-y-1.5">
                                 <span className="na-caption text-muted-foreground">目标分支</span>
                                 <Input
@@ -471,6 +488,6 @@ export function WorkspaceConfigPanel({
           </>
         )}
       </main>
-    </section>
+    </SplitView>
   );
 }

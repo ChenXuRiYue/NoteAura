@@ -1,64 +1,40 @@
-import {
-  ArchiveIcon,
-  ChartBarIcon,
-  CheckCircleIcon,
-  ClipboardTextIcon,
-  CloudArrowUpIcon,
-  CodeIcon,
-  DatabaseIcon,
-  DoorOpenIcon,
-  GlobeIcon,
-  GraphIcon,
-  ImageSquareIcon,
-  LinkSimpleHorizontalIcon,
-  MagicWandIcon,
-  MagnifyingGlassIcon,
-  PackageIcon,
-  RobotIcon,
-  ScanIcon,
-  ShieldCheckIcon,
-  SlidersHorizontalIcon,
-  TerminalIcon,
-  type Icon,
-} from "@phosphor-icons/react";
+import type { NavigationIconName } from "@/shared/icons/navigation";
 
-const extensionIcons: Record<string, Icon> = {
-  archive: ArchiveIcon,
-  bot: RobotIcon,
-  chart: ChartBarIcon,
-  "check-circle": CheckCircleIcon,
-  "clipboard-text": ClipboardTextIcon,
-  "cloud-arrow-up": CloudArrowUpIcon,
-  code: CodeIcon,
-  database: DatabaseIcon,
-  "door-open": DoorOpenIcon,
-  globe: GlobeIcon,
-  "image-square": ImageSquareIcon,
-  library: DoorOpenIcon,
-  paperclip: LinkSimpleHorizontalIcon,
-  scan: ScanIcon,
-  search: MagnifyingGlassIcon,
-  send: CloudArrowUpIcon,
-  settings: SlidersHorizontalIcon,
-  shield: ShieldCheckIcon,
-  terminal: TerminalIcon,
-  wand: MagicWandIcon,
-  workflow: GraphIcon,
-};
+// Manifests specify a semantic icon. The host owns both navigation states.
+const extensionIcons = new Map<string, NavigationIconName>([
+  ["archive", "archive"],
+  ["bot", "bot"],
+  ["chart", "chart"],
+  ["check-circle", "confirm"],
+  ["clipboard-text", "tasks"],
+  ["cloud-arrow-up", "upload"],
+  ["code", "code"],
+  ["database", "database"],
+  ["door-open", "palace"],
+  ["globe", "globe"],
+  ["image-square", "image"],
+  ["library", "palace"],
+  ["paperclip", "attachment"],
+  ["scan", "scan"],
+  ["search", "search"],
+  ["send", "send"],
+  ["settings", "settings"],
+  ["shield", "shield"],
+  ["terminal", "terminal"],
+  ["wand", "wand"],
+  ["workflow", "workflow"],
+]);
 
-const legacyPluginIcons: Record<string, Icon> = {
-  "dev.noteaura.attachment-manager": LinkSimpleHorizontalIcon,
-  "dev.noteaura.library": DoorOpenIcon,
-  "dev.noteaura.site-publisher": CloudArrowUpIcon,
-};
+const legacyPluginIcons = new Map<string, NavigationIconName>([
+  ["dev.noteaura.attachment-manager", "attachment"],
+  ["dev.noteaura.library", "palace"],
+  ["dev.noteaura.site-publisher", "send"],
+]);
 
-/** Resolve manifest icons, while keeping old installed plugin versions distinct. */
 export function resolveExtensionIcon(
   value: string | null | undefined,
   pluginId?: string,
-): Icon {
+): NavigationIconName {
   const name = value?.match(/^(?:lucide|phosphor):(.+)$/)?.[1];
-  if (name && Object.prototype.hasOwnProperty.call(extensionIcons, name)) return extensionIcons[name];
-  if (pluginId && Object.prototype.hasOwnProperty.call(legacyPluginIcons, pluginId)) return legacyPluginIcons[pluginId];
-  return PackageIcon;
+  return extensionIcons.get(name ?? "") ?? legacyPluginIcons.get(pluginId ?? "") ?? "package";
 }

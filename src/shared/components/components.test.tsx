@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { File, Folder, Settings } from "lucide-react";
+import { File, Folder } from "lucide-react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DomainTrail } from "./DomainTrail";
@@ -93,10 +93,34 @@ describe("FileTree", () => {
 
 describe("IconNav", () => {
   const items: NavItem[] = [
-    { id: "files", name: "文件", icon: File },
-    { id: "settings", name: "设置", icon: Settings, pinned: false },
-    { id: "system", name: "系统", icon: Settings, group: "system" },
+    { id: "files", name: "文件", icon: "book" },
+    { id: "settings", name: "设置", icon: "settings", pinned: false },
+    { id: "system", name: "系统", icon: "plugins", group: "system" },
   ];
+
+  it("changes the glyph with selection and expansion without moving the buttons", async () => {
+    const user = userEvent.setup();
+    const props = { items, onSelect: vi.fn() };
+    const { rerender } = render(<IconNav {...props} activeId="files" />);
+    const files = screen.getByRole("button", { name: "文件" });
+    const more = screen.getByRole("button", { name: "更多" });
+    const book = files.querySelector("svg")!;
+    expect(book).toHaveAttribute("aria-hidden", "true");
+    expect(files).toHaveAttribute("aria-current", "page");
+    const selectedBook = book.innerHTML;
+    const closed = more.querySelector("svg")!.innerHTML;
+    await user.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+    expect(more.querySelector("svg")!.innerHTML).not.toBe(closed);
+    expect(book.innerHTML).toBe(selectedBook);
+
+    rerender(<IconNav {...props} activeId="settings" />);
+    expect(files).not.toHaveAttribute("aria-current");
+    expect(book.innerHTML).not.toBe(selectedBook);
+    expect(screen.getByRole("button", { name: "设置" })).toHaveAttribute("aria-current", "page");
+    await user.click(more);
+    expect(more.querySelector("svg")!.innerHTML).toBe(closed);
+  });
 
   it("selects pinned/system items and reveals overflow items on demand", async () => {
     const user = userEvent.setup();
@@ -173,6 +197,40 @@ describe("IconNav", () => {
 });
 
 describe("ResizeHandle", () => {
+  it("supports keyboard resizing and clamps the reset size to the available width", () => {
+    const onResize = vi.fn();
+    render(
+      <ResizeHandle direction="horizontal" size={200} minSize={180} maxSize={220}
+        snapTo={248} onResize={onResize} ariaLabel="调整文件列表宽度" />,
+    );
+    const handle = screen.getByRole("separator", { name: "调整文件列表宽度" });
+    expect(handle).toHaveAttribute("aria-valuemax", "220");
+    expect(handle).toHaveAttribute("tabindex", "0");
+    for (const key of ["ArrowLeft", "ArrowRight", "Home", "End", "Enter", "ArrowDown"]) {
+      fireEvent.keyDown(handle, { key });
+    }
+    fireEvent.keyDown(handle, { key: "ArrowLeft", shiftKey: true });
+    expect(onResize.mock.calls).toEqual([[192], [208], [180], [220], [220], [180]]);
+  });
+
+  it("restores the cursor and releases mouse listeners on blur and unmount", () => {
+    const onResize = vi.fn();
+    const { unmount } = render(<ResizeHandle direction="horizontal" size={200} onResize={onResize} />);
+    const handle = screen.getByRole("separator");
+    const previous = { cursor: document.body.style.cursor, userSelect: document.body.style.userSelect };
+    fireEvent.mouseDown(handle, { button: 2 });
+    expect(document.body.style.cursor).toBe(previous.cursor);
+    for (const finish of [() => fireEvent.blur(window), unmount]) {
+      fireEvent.mouseDown(handle, { clientX: 12 });
+      expect(document.body.style.cursor).toBe("col-resize");
+      finish();
+      expect(document.body.style.cursor).toBe(previous.cursor);
+      expect(document.body.style.userSelect).toBe(previous.userSelect);
+      fireEvent.mouseMove(window, { clientX: 48 });
+      expect(onResize).not.toHaveBeenCalled();
+    }
+  });
+
   it("exposes separator orientation/value and snaps horizontal drag", () => {
     const onResize = vi.fn();
     render(

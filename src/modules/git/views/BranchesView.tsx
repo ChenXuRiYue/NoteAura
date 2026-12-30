@@ -127,6 +127,7 @@ export function BranchesView({ overview, sessionGeneration, refreshRepository }:
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
           placeholder="新分支名…"
+          aria-label="新分支名"
           className="h-7 flex-1 text-xs"
           onKeyDown={(e) => e.key === "Enter" && !loading && handleCreate()}
         />
@@ -156,17 +157,17 @@ export function BranchesView({ overview, sessionGeneration, refreshRepository }:
                 )}
               >
                 <GitBranch className={cn("size-3.5 shrink-0", b.is_head ? "text-primary" : "text-muted-foreground")} />
-                <span className={cn("flex-1 truncate", b.is_head && "font-medium")}>{b.name}</span>
+                <span title={b.name} className={cn("flex-1 truncate", b.is_head && "font-medium")}>{b.name}</span>
                 {b.is_head && (
-                  <Badge variant="secondary" className="h-4 text-[9px]">HEAD</Badge>
+                  <Badge variant="secondary" className="h-5">HEAD</Badge>
                 )}
                 {!b.is_head && (
-                  <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                  <div className="flex shrink-0 items-center gap-1">
                     <button
                       type="button"
                       onClick={() => handleCheckout(b.name)}
                       disabled={loading}
-                      className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                      className="rounded p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
                       title="切换到此分支"
                     >
                       <Check className="size-3.5" />
@@ -175,7 +176,7 @@ export function BranchesView({ overview, sessionGeneration, refreshRepository }:
                       type="button"
                       onClick={() => handleDelete(b.name)}
                       disabled={loading}
-                      className="rounded p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                       title="删除分支"
                     >
                       <Trash2 className="size-3.5" />

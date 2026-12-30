@@ -73,7 +73,7 @@ export function MigrationTaskRail({
 
   const selected = tasks.find((task) => task.id === selectedId) ?? null;
   return (
-    <aside className="border-border/50 flex min-h-0 min-w-0 flex-col overflow-hidden border-t md:border-l md:border-t-0">
+    <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden">
       {selected ? (
         <TaskDetails task={selected} now={now} onBack={() => onSelectedIdChange(null)} />
       ) : (
@@ -101,7 +101,7 @@ function TaskList({
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-border/50 flex min-h-10 shrink-0 items-center gap-2 border-b px-3 py-1.5">
+      <div className="flex min-h-10 shrink-0 items-center gap-2 px-3 py-1.5">
         <Clock3 className="size-4" />
         <h3 className="na-title-section">迁移任务</h3>
         <span className="text-muted-foreground na-caption ml-auto tabular-nums">{tasks.length}</span>
@@ -112,8 +112,8 @@ function TaskList({
           <TaskRow task={running} onSelect={() => onSelect(running.id)} />
         </>
       )}
-      <RailLabel label="历史" count={completed.length} bordered={Boolean(running)} />
-      <div className="na-thin-scroll min-h-0 flex-1 divide-y divide-border/40 overflow-y-auto overscroll-contain">
+      <RailLabel label="历史" count={completed.length} />
+      <div className="na-thin-scroll min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain">
         {completed.length === 0 ? (
           <div className="text-muted-foreground flex h-full min-h-24 flex-col items-center justify-center gap-1.5 px-3 text-center">
             <CircleDashed className="size-4" />
@@ -127,12 +127,9 @@ function TaskList({
   );
 }
 
-function RailLabel({ label, count, bordered = false }: { label: string; count: number; bordered?: boolean }) {
+function RailLabel({ label, count }: { label: string; count: number }) {
   return (
-    <div className={cn(
-      "border-border/50 text-muted-foreground na-label flex min-h-8 shrink-0 items-center px-3",
-      bordered && "border-t",
-    )}>
+    <div className="text-muted-foreground na-label flex min-h-8 shrink-0 items-center px-3">
       {label}
       <span className="ml-auto tabular-nums">{count}</span>
     </div>
@@ -148,7 +145,7 @@ function TaskRow({ task, onSelect }: { task: ImageMigrationTaskRecord; onSelect:
   return (
     <button
       type="button"
-      className="hover:bg-accent/30 flex min-h-12 w-full min-w-0 items-center gap-2 border-l-2 border-transparent px-2.5 py-2 text-left transition-colors hover:border-border"
+      className="hover:bg-accent/40 flex min-h-12 w-full min-w-0 items-center gap-2 rounded-md px-3 py-2 text-left transition-colors focus-visible:-outline-offset-2"
       onClick={onSelect}
     >
       <StatusIcon className={cn(

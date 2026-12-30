@@ -9,6 +9,7 @@ import {
 import { useSidebarPreferences } from "@/app/SidebarPreferencesContext";
 import { useWorkspaceRepository } from "@/app/WorkspaceRepository";
 import type { SidebarItemInfo } from "@/app/sidebarPreferences";
+import { NavigationIcon } from "@/shared/icons/navigation";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { ScrollArea } from "@/shared/ui/scroll-area";
@@ -76,7 +77,6 @@ function SidebarItemRow({
   onDragEnd: () => void;
   onDrop: () => void;
 }) {
-  const Icon = item.icon;
   return (
     <div
       draggable
@@ -95,24 +95,24 @@ function SidebarItemRow({
         onDrop();
       }}
       className={cn(
-        "flex min-h-14 items-center gap-2.5 px-3 py-2 transition-colors",
+        "flex min-h-14 items-center gap-1 px-2 py-2 transition-colors @sm/settings:gap-2.5 @sm/settings:px-3",
         !visible && "bg-muted/20 text-muted-foreground",
         dragging && "opacity-40",
       )}
       data-sidebar-item={item.id}
     >
-      <GripVertical className="size-4 shrink-0 cursor-grab text-muted-foreground/55" aria-hidden="true" />
+      <GripVertical className="hidden size-4 shrink-0 cursor-grab text-muted-foreground/70 @sm/settings:block" aria-hidden="true" />
       <div className="flex size-8 shrink-0 items-center justify-center rounded-md border bg-background text-muted-foreground">
-        <Icon className="size-4" />
+        <NavigationIcon name={item.icon} className="size-4" />
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="na-body-strong truncate">{item.name}</span>
-          <Badge variant="outline" className="hidden shrink-0 sm:inline-flex">
+          <span className="na-body-strong truncate" title={item.name}>{item.name}</span>
+          <Badge variant="outline" className="hidden shrink-0 @md/settings:inline-flex">
             {KIND_LABELS[item.kind]}
           </Badge>
         </div>
-        <p className="na-caption mt-0.5 hidden truncate text-muted-foreground md:block">
+        <p className="na-caption mt-0.5 hidden truncate text-muted-foreground @lg/settings:block">
           {item.description}
         </p>
       </div>
@@ -223,8 +223,23 @@ export function SettingsPanel() {
   return (
     <div className="na-module-panel">
       <div className="na-module-body">
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          <aside className="w-36 shrink-0 border-r border-border/50 px-2 py-3">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden @min-[624px]/workbench:flex-row">
+          <label className="flex h-11 shrink-0 items-center gap-3 px-3 @min-[624px]/workbench:hidden">
+            <span className="na-label text-muted-foreground">设置分类</span>
+            <select
+              aria-label="设置分类"
+              className="na-body h-8 min-w-0 flex-1 rounded-md border bg-background px-2"
+              value={activeViewId}
+              onChange={(event) => selectView(event.target.value)}
+            >
+              {SETTINGS_NAV_GROUPS.map((group) => (
+                <optgroup key={group.id} label={group.name}>
+                  {group.items.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          <aside className="na-thin-scroll hidden w-36 shrink-0 overflow-y-auto px-2 py-3 @min-[624px]/workbench:block">
             <nav aria-label="设置分类" className="flex flex-col gap-4">
               {SETTINGS_NAV_GROUPS.map((group) => (
                 <div
@@ -234,7 +249,7 @@ export function SettingsPanel() {
                 >
                   <div
                     id={`settings-group-${group.id}`}
-                    className="mb-1 flex h-5 items-center px-1.5 na-label text-muted-foreground/70"
+                    className="mb-1 flex h-5 items-center px-1.5 na-label text-muted-foreground"
                   >
                     {group.name}
                   </div>
@@ -251,7 +266,7 @@ export function SettingsPanel() {
                           className={cn(
                             "flex h-8 w-full items-center rounded-md px-2.5 text-left na-body-strong transition-colors",
                             isActive
-                              ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
+                              ? "na-nav-selected font-semibold"
                               : "text-foreground/70 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
                           )}
                         >
@@ -265,7 +280,7 @@ export function SettingsPanel() {
             </nav>
           </aside>
 
-          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <div className="@container/settings flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             {visitedViewIds.has("software-data") && (
               <div className={cn("min-h-0 flex-1", activeViewId !== "software-data" && "hidden")} aria-hidden={activeViewId !== "software-data"}>
                 <SoftwareDataSettings />
@@ -297,10 +312,10 @@ export function SettingsPanel() {
               </section>
             )}
             {visitedViewIds.has("sidebar") && (
-              <div className={cn("min-h-0 flex-1 flex-col", activeViewId !== "sidebar" && "hidden")} aria-hidden={activeViewId !== "sidebar"}>
+              <div className={cn("min-h-0 flex-1 flex-col", activeViewId === "sidebar" ? "flex" : "hidden")} aria-hidden={activeViewId !== "sidebar"}>
                 <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border/50 px-4">
                   <span className="na-caption text-muted-foreground">
-                    显示:{visibleCount} / {items.length}
+                    显示 {visibleCount} / {items.length}
                   </span>
                   <Button type="button" variant="ghost" size="sm" onClick={reset}>
                     <RotateCcw className="size-3.5" />
@@ -309,7 +324,7 @@ export function SettingsPanel() {
                 </div>
 
                 <ScrollArea className="min-h-0 flex-1">
-                  <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-5 sm:px-6">
+                  <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-3 py-4 @md/settings:px-6">
                     <SidebarItemSection
                       title="主导航"
                       items={mainItems}

@@ -34,6 +34,23 @@ beforeEach(() => {
 });
 
 describe("extension MessageChannel bridge", () => {
+  it("propagates appearance changes to the active plugin session", async () => {
+    const bridge = attachExtensionBridge(contribution);
+    try {
+      const response = nextMessage(bridge.pluginPort);
+      document.documentElement.classList.add("dark");
+      await expect(response).resolves.toEqual({
+        type: "noteaura:theme",
+        apiVersion: EXTENSION_API_VERSION,
+        sessionId: bridge.sessionId,
+        theme: "dark",
+      });
+    } finally {
+      bridge.dispose();
+      document.documentElement.classList.remove("dark");
+    }
+  });
+
   it("accepts exactly one ready message for the negotiated version and session", async () => {
     const onReady = vi.fn();
     const bridge = attachExtensionBridge(contribution, { onReady });

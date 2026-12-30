@@ -3,22 +3,18 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* =========================================================================
-   NoteAura 全局设计 token —— macOS 风格
-   配色克制、圆角偏大、字体走 SF 字体栈、阴影柔和、支持毛玻璃。
-   颜色使用 oklch 以获得更线性的明度过渡。
-   ========================================================================= */
+/* Shared semantic tokens for the host and plugin documents. */
 :root {
-  --radius: 0.625rem;
-  --na-shell-background: oklch(0.975 0 0);
-  --na-shell-inset: 36px;
-  --na-native-controls-width: 72px;
+  color-scheme: light;
+  --radius: 0.5rem;
+  --na-shell-background: #f6f7f9;
+  --na-rail-width: 36px;
   --na-nav-button-size: 28px;
   --na-nav-muted: #595959;
   --na-nav-selected: #000;
-  --na-nav-hover: rgb(0 0 0 / 7%);
+  --na-nav-hover: color-mix(in oklab, var(--foreground) 6%, transparent);
+  --na-nav-active: var(--sidebar-accent);
 
-  /* 基础表面 —— 干净的 macOS 浅色：内容区纯白 */
   --background: oklch(1 0 0);
   --foreground: oklch(0.2 0.01 256);
   --card: oklch(1 0 0);
@@ -26,14 +22,13 @@
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.2 0.01 256);
 
-  /* 品牌主色：macOS 蓝（accentColor 默认蓝） */
-  --primary: oklch(0.62 0.19 256);
+  --primary: oklch(0.535 0.185 256);
   --primary-foreground: oklch(1 0 0);
 
   --secondary: oklch(0.975 0.002 247);
   --secondary-foreground: oklch(0.28 0.01 256);
   --muted: oklch(0.975 0.002 247);
-  --muted-foreground: oklch(0.55 0.012 256);
+  --muted-foreground: oklch(0.49 0.018 256);
   --accent: oklch(0.965 0.004 256);
   --accent-foreground: oklch(0.28 0.01 256);
 
@@ -41,13 +36,12 @@
   --destructive-foreground: oklch(1 0 0);
 
   --border: oklch(0.93 0.003 247);
-  --input: oklch(0.93 0.003 247);
+  --input: oklch(0.86 0.008 247);
   --ring: oklch(0.62 0.19 256);
 
-  /* 侧边栏：macOS 浅灰半透明边栏（与纯白内容区形成层次） */
   --sidebar: oklch(0.985 0.002 247);
   --sidebar-foreground: oklch(0.36 0.01 256);
-  --sidebar-primary: oklch(0.62 0.19 256);
+  --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: oklch(1 0 0);
   --sidebar-accent: oklch(0.955 0.004 256);
   --sidebar-accent-foreground: oklch(0.28 0.01 256);
@@ -56,15 +50,15 @@
 }
 
 .dark {
-  --na-shell-background: oklch(0.205 0 0);
+  color-scheme: dark;
+  --na-shell-background: #101114;
   --na-nav-muted: #bfbfbf;
   --na-nav-selected: #fff;
-  --na-nav-hover: rgb(255 255 255 / 10%);
-  --background: oklch(0.18 0.008 256);
+  --background: oklch(0.22 0.009 256);
   --foreground: oklch(0.95 0.003 247);
-  --card: oklch(0.22 0.009 256);
+  --card: oklch(0.25 0.009 256);
   --card-foreground: oklch(0.95 0.003 247);
-  --popover: oklch(0.22 0.009 256);
+  --popover: oklch(0.25 0.009 256);
   --popover-foreground: oklch(0.95 0.003 247);
 
   --primary: oklch(0.68 0.17 252);
@@ -94,48 +88,33 @@
   --sidebar-ring: oklch(0.68 0.17 252);
 }
 
-/* 左栏与顶部共用一张底色，工作区通过边框和留白与窗口边缘分开。 */
+/* Window and plugin surfaces must switch themes together, including controls
+   that normally animate their hover color. */
+:root[data-switching-theme] *,
+:root[data-switching-theme] *::before,
+:root[data-switching-theme] *::after {
+  transition: none !important;
+}
+
 @layer components {
-  .na-app-shell {
-    display: flex;
-    width: 100%;
-    height: 100dvh;
-    overflow: hidden;
-    background: var(--na-shell-background);
-  }
-
-  .na-app-sidebar {
-    position: relative;
-    display: flex;
-    flex: 0 0 var(--na-shell-inset);
-    flex-direction: column;
-    align-items: center;
-    min-height: 0;
-    width: var(--na-shell-inset);
-    color: var(--muted-foreground);
-  }
-
+  /* Plugins can render SecondaryNavigation locally before a host connects. */
+  .na-app-sidebar,
   .na-secondary-sidebar {
     position: relative;
     display: flex;
-    flex-shrink: 0;
+    flex: none;
     flex-direction: column;
-    align-items: center;
-    width: var(--na-shell-inset);
-    height: 100%;
+    width: var(--na-rail-width);
+    min-height: 0;
+    user-select: none;
+  }
+
+  .na-secondary-sidebar {
     padding-bottom: 4px;
   }
 
-  .na-app-brand-row {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    height: var(--na-shell-inset);
-  }
-
   .na-nav-control {
-    border-radius: 9px;
+    border-radius: var(--radius-md, 6px);
     color: var(--na-nav-muted);
     transition: background-color 150ms, color 150ms;
   }
@@ -144,16 +123,26 @@
     background: var(--na-nav-hover);
   }
 
+  @media (prefers-reduced-motion: reduce) {
+    .na-nav-control {
+      transition: none;
+    }
+  }
+
   .na-nav-control:focus-visible {
-    outline: 1px solid var(--na-nav-selected);
+    outline: 2px solid var(--na-nav-selected);
     outline-offset: 1px;
   }
 
   .na-nav-selected,
   .na-nav-control[aria-checked="true"],
-  .na-nav-control[aria-current="page"],
-  .na-nav-control[aria-expanded="true"] {
-    background: transparent;
+  .na-workspace-trigger[aria-expanded="true"] {
+    background: var(--na-nav-active);
+    color: var(--na-nav-selected);
+  }
+
+  /* IconNav switches from outline to fill. Keep both rails clear at rest. */
+  .na-nav-icon-button:is([aria-current="page"], [aria-expanded="true"]) {
     color: var(--na-nav-selected);
   }
 
@@ -166,116 +155,17 @@
     height: var(--na-nav-button-size);
   }
 
-  .na-app-brand {
-    color: var(--na-nav-selected);
+  .na-nav-control.na-nav-icon-button {
+    border-radius: 9px;
   }
 
-  .na-workbench-panel {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    min-height: 0;
-    height: 100%;
-    overflow: hidden;
-    background: var(--na-shell-background);
-  }
-
-  .na-app-main {
-    overflow: hidden;
-  }
-
-  .na-workbench-header {
-    --na-body-font-size: 12px;
-    --na-body-line-height: 16px;
-    --na-header-offset: var(--na-shell-inset);
-    --na-workspace-gutter: var(--na-shell-inset);
-    position: relative;
-    z-index: 20;
-    display: flex;
-    flex: 0 0 var(--na-shell-inset);
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    height: var(--na-shell-inset);
-    padding-inline: 8px;
-    user-select: none;
-  }
-
-  /* macOS 原生窗口按钮覆盖在网页上；外围栏保持原生尺寸，内容区照常缩放。 */
-  [data-native-titlebar="overlay"] .na-app-sidebar,
-  [data-native-titlebar="overlay"] .na-secondary-sidebar,
-  [data-native-titlebar="overlay"] .na-workbench-header {
-    zoom: calc(1 / var(--na-page-zoom, 1));
-  }
-
-  [data-native-titlebar="overlay"] .na-workbench-header {
-    --na-workspace-gutter: calc(var(--na-native-controls-width) + var(--na-shell-inset));
-    padding-left: max(8px, calc(var(--na-native-controls-width) - var(--na-shell-inset)));
-  }
-
-  /* 全屏横跨左栏；原生测量随按钮隐藏/出现调整左侧间距。 */
-  [data-native-titlebar="overlay"][data-native-fullscreen="true"] .na-app-main,
-  [data-native-titlebar="overlay"][data-native-fullscreen="true"] .na-workbench-panel {
-    overflow: visible;
-  }
-
-  [data-native-titlebar="overlay"][data-native-fullscreen="true"] .na-workbench-header {
-    --na-header-offset: 0px;
-    margin-left: calc(-1 * var(--na-shell-inset));
-    padding-left: var(--na-native-controls-width);
-  }
-
-  .na-app-workspace {
-    position: absolute;
-    inset-block: 0;
-    inset-inline: max(0px, calc(var(--na-workspace-gutter) - var(--na-header-offset))) var(--na-workspace-gutter);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    pointer-events: none;
-  }
-
-  .na-app-workspace > * {
-    pointer-events: auto;
-  }
-
-  .na-workbench-navigation {
-    display: flex;
-    /* Absorb the panel's top border so both icon rows start at the same height. */
-    margin-top: calc(-1px / var(--na-page-zoom, 1));
-  }
-
-  .na-workbench-navigation:empty {
-    display: none;
-  }
-
-  .na-workbench-body {
-    position: relative;
-    display: flex;
-    flex: 1;
-    min-width: 0;
-    min-height: 0;
-    overflow: hidden;
-    --na-workbench-radius: calc(14px / var(--na-page-zoom, 1));
-    margin-right: calc(8px / var(--na-page-zoom, 1));
-    border: calc(1px / var(--na-page-zoom, 1)) solid var(--border);
-    border-bottom: 0;
-    border-radius: var(--na-workbench-radius) var(--na-workbench-radius) 0 0;
-    background: var(--background);
-    box-shadow: 0 1px 5px rgb(0 0 0 / 6%);
-  }
-
-  .na-app-shell[data-plugin-fullscreen] > .na-app-sidebar,
-  .na-app-shell[data-plugin-fullscreen] .na-workbench-header,
-  .na-app-shell[data-plugin-fullscreen] .na-workbench-navigation {
-    display: none;
-  }
-
-  .na-app-shell[data-plugin-fullscreen] .na-workbench-body {
-    margin: 0;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
+  @media (forced-colors: active) {
+    .na-nav-control[aria-current="page"],
+    .na-nav-control[aria-checked="true"],
+    .na-nav-selected {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
 
   .na-module-panel,
@@ -334,8 +224,8 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
 
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
-    "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text",
+    "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
 }
 
 @layer base {
@@ -347,6 +237,11 @@
   body,
   #root {
     height: 100%;
+  }
+
+  :where(button, a, select, input, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
   }
 
   body {
@@ -361,7 +256,7 @@
   }
 }
 
-/* macOS 毛玻璃工具类 */
+/* 毛玻璃工具类 */
 @utility glass {
   background-color: color-mix(in oklch, var(--sidebar) 72%, transparent);
   backdrop-filter: saturate(180%) blur(20px);
@@ -407,15 +302,15 @@
 }
 
 @utility na-caption {
-  font-size: 0.6875rem;
-  line-height: 0.875rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
   font-weight: 400;
   letter-spacing: 0;
 }
 
 @utility na-label {
-  font-size: 0.6875rem;
-  line-height: 0.875rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
   font-weight: 500;
   letter-spacing: 0;
 }
@@ -428,8 +323,8 @@
 }
 
 @utility na-tree-meta {
-  font-size: 0.6875rem;
-  line-height: 0.875rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
   font-weight: 400;
   letter-spacing: 0;
 }

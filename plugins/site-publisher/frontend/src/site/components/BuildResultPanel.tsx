@@ -250,23 +250,23 @@ function ExecutionHistoryRail({
   onSelect: (id: string) => void;
 }) {
   return (
-    <aside className="flex min-w-0 flex-col border-b bg-sidebar/70 lg:border-b-0 lg:border-r">
-      <div className="shrink-0 border-b px-5 py-3">
+    <aside aria-label="执行历史" className="flex min-h-0 min-w-0 flex-col">
+      <div className="shrink-0 px-3 py-2 @min-[760px]/publish:px-5">
         <div className="flex items-center justify-between gap-3">
           <div className="na-title-panel">执行历史</div>
           <Badge variant="outline" className="h-5 px-1.5 na-caption">{history.length}</Badge>
         </div>
-        <p className="na-caption mt-1 text-muted-foreground">构建 / 发布记录，最新在最前。</p>
+        <p className="na-caption mt-1 hidden text-muted-foreground @min-[760px]/publish:block">最近的构建和发布记录</p>
       </div>
       <div className="na-thin-scroll min-h-0 flex-1 overflow-auto">
         {history.length === 0 ? (
-          <div className="flex min-h-72 flex-col items-center justify-center gap-2 px-5 py-8 text-center">
-            <CheckCircle2 className="size-8 text-muted-foreground" />
+          <div className="flex min-h-full flex-col items-center justify-center gap-2 px-5 py-2 text-center">
+            <CheckCircle2 className="hidden size-6 text-muted-foreground @min-[760px]/publish:block" />
             <div className="na-body-strong">还没有执行历史</div>
             <p className="na-caption max-w-xs text-muted-foreground">执行构建或发布后，记录会出现在这里。</p>
           </div>
         ) : (
-          <ul className="divide-y">
+          <ul className="space-y-1 p-2">
             {history.map((record) => {
               const ok = record.status === "succeeded";
               const running = isRecordInProgress(record);
@@ -276,9 +276,10 @@ function ExecutionHistoryRail({
                 <li key={record.id}>
                   <button
                     type="button"
+                    aria-current={selected || undefined}
                     className={cn(
-                      "flex w-full min-w-0 items-start gap-3 px-5 py-3 text-left transition-colors",
-                      selected ? "bg-background text-foreground" : "hover:bg-background/70",
+                      "flex w-full min-w-0 items-start gap-3 rounded-md px-3 py-2 text-left transition-colors",
+                      selected ? "na-nav-selected" : "hover:bg-accent/40",
                     )}
                     onClick={() => onSelect(record.id)}
                   >
@@ -291,7 +292,7 @@ function ExecutionHistoryRail({
                     )}
                     <span className="min-w-0 flex-1">
                       <span className="flex min-w-0 items-center gap-2">
-                        <span className="na-body-strong">{kindLabel}</span>
+                        <span className={cn("na-body-strong", selected && "font-semibold")}>{kindLabel}</span>
                         <span className="na-caption text-muted-foreground">{recordDurationLabel(record, now)}</span>
                         {record.commit && (
                           <span className="na-caption font-mono text-muted-foreground">{record.commit.slice(0, 7)}</span>
@@ -355,8 +356,8 @@ export function BuildResultPanel({
   const hasCurrentDetails = Boolean(buildReport || publishReport);
 
   return (
-    <section className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-background">
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(280px,360px)_minmax(0,1fr)]">
+    <section className="na-thin-scroll @container/publish h-full overflow-y-auto">
+      <div className="grid h-full min-h-80 grid-cols-1 grid-rows-[1fr_2fr] @min-[760px]/publish:min-h-56 @min-[760px]/publish:grid-cols-[clamp(240px,30%,360px)_minmax(0,1fr)] @min-[760px]/publish:grid-rows-1">
         <ExecutionHistoryRail
           history={history}
           selectedId={selectedRecordId}
@@ -364,11 +365,11 @@ export function BuildResultPanel({
           onSelect={setSelectedRecordId}
         />
 
-        <section className="flex min-w-0 flex-col">
-          <div className="flex shrink-0 items-center justify-between gap-3 border-b bg-muted/10 px-5 py-3">
+        <section className="flex min-h-0 min-w-0 flex-col">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-2 @min-[760px]/publish:px-5">
             <div className="min-w-0">
               <div className="na-title-panel">执行详情</div>
-              <p className="na-caption mt-0.5 truncate text-muted-foreground">配置、动作和最近一次输出。</p>
+              <p className="na-caption mt-0.5 hidden truncate text-muted-foreground @min-[760px]/publish:block">配置、动作和最近一次输出。</p>
             </div>
             {task && (
               <div className="flex shrink-0 gap-2">
@@ -401,7 +402,7 @@ export function BuildResultPanel({
 
             {hasCurrentDetails ? (
               <section className="px-5 py-4">
-                <div className="flex items-center justify-between gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-4">
                   <div className="min-w-0">
                     <div className="na-title-panel">最近输出</div>
                     <p className="na-caption mt-0.5 truncate text-muted-foreground">

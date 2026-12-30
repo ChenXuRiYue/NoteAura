@@ -4,8 +4,43 @@ mod titlebar;
 
 fn main() {
     let _ = titlebar::native_titlebar_layout;
+    check_window_configuration();
     #[cfg(target_os = "macos")]
     run_appkit_cases();
+}
+
+fn check_window_configuration() {
+    use tauri::utils::{config::WindowConfig, TitleBarStyle};
+
+    let config: serde_json::Value =
+        serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    let mut windows: Vec<WindowConfig> =
+        serde_json::from_value(config["app"]["windows"].clone()).unwrap();
+    assert_eq!(titlebar::configure(&mut windows, "linux"), "");
+    assert!(windows[0].decorations);
+    assert_eq!(windows[0].title_bar_style, TitleBarStyle::Visible);
+    assert!(!windows[0].hidden_title);
+    assert!(windows[0].traffic_light_position.is_none());
+
+    let mut win32 = windows.clone();
+    let mut secondary = win32[0].clone();
+    secondary.label = "secondary".to_string();
+    win32.push(secondary);
+    let script = titlebar::configure(&mut win32, "windows");
+    assert!(script.contains("__NOTE_AURA_TITLEBAR__ = 'windows'"));
+    assert!(!win32[0].decorations, "Windows must have just one title bar");
+    assert!(win32[0].shadow && win32[0].resizable && win32[0].maximizable);
+    assert!(win32[0].traffic_light_position.is_none());
+    assert!(win32[1].decorations);
+    assert_eq!(titlebar::configure(&mut win32[1..], "windows"), "");
+
+    let script = titlebar::configure(&mut windows, "macos");
+    assert!(script.contains("__NOTE_AURA_TITLEBAR__ = 'overlay'"));
+    assert!(windows[0].decorations);
+    assert_eq!(windows[0].title_bar_style, TitleBarStyle::Overlay);
+    assert!(windows[0].hidden_title);
+    let controls = windows[0].traffic_light_position.as_ref().unwrap();
+    assert_eq!((controls.x, controls.y), (8.0, 22.0));
 }
 
 #[cfg(target_os = "macos")]

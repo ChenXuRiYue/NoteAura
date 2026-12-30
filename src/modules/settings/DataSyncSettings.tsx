@@ -56,7 +56,7 @@ interface DataSyncSettingsProps {
   onSyncConfigChange?: (config: SyncConfig | null) => void;
 }
 
-const compactButtonClass = "h-7 gap-1 px-2 text-[11px] [&_svg]:size-3";
+const compactButtonClass = "h-7 gap-1 px-2 text-xs [&_svg]:size-3";
 
 function remoteKey(remote: RemoteRepository): string {
   return `${remote.repo_path ?? ""}::${remote.name}`;
@@ -276,7 +276,7 @@ export function DataSyncSettings({
   return (
     <div className={cn(
       "flex w-full flex-col gap-6",
-      !embedded && "mx-auto max-w-3xl px-4 py-4 sm:px-6",
+      !embedded && "mx-auto max-w-3xl px-4 py-4 @md/settings:px-6",
     )}>
       <section aria-labelledby="software-data-remote-heading">
         <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -284,7 +284,7 @@ export function DataSyncSettings({
             <Cloud className="size-3.5" />
           </div>
           <h2 id="software-data-remote-heading" className="min-w-0 flex-1 na-title-section">远程仓库</h2>
-          <Badge variant={syncConfig ? "secondary" : "outline"} className="h-5 max-w-44 truncate px-1.5 text-[10px]">
+          <Badge variant={syncConfig ? "secondary" : "outline"} title={repositoryLabel} className="hidden h-5 max-w-44 truncate px-1.5 text-xs @sm/settings:inline-flex">
             {syncConfig && <CheckCircle2 className="size-3" />}
             {loading ? "读取中" : repositoryLabel}
           </Badge>
@@ -331,7 +331,7 @@ export function DataSyncSettings({
           </div>
         </div>
 
-        <div className="grid gap-2 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-center">
+        <div className="grid grid-cols-1 gap-2 @md/settings:grid-cols-[96px_minmax(0,1fr)] @md/settings:items-center">
           <label htmlFor="data-sync-remote" className="na-label text-muted-foreground">远程仓库</label>
           <div className="flex min-w-0 items-center gap-2">
             <select
@@ -364,7 +364,7 @@ export function DataSyncSettings({
 
         {showDirectBind && (
           <form
-            className="mt-3 grid gap-2 border-t border-border/60 pt-3 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-center"
+            className="mt-3 grid grid-cols-1 gap-2 border-t border-border/60 pt-3 @md/settings:grid-cols-[96px_minmax(0,1fr)] @md/settings:items-center"
             onSubmit={(event) => {
               event.preventDefault();
               void handleDirectBind();
@@ -401,7 +401,7 @@ export function DataSyncSettings({
                 {showDirectToken ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
               </button>
             </div>
-            <div className="sm:col-start-2 flex justify-end gap-1.5">
+            <div className="@md/settings:col-start-2 flex justify-end gap-1.5">
               <Button
                 type="button"
                 variant="ghost"

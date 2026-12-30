@@ -41,13 +41,15 @@ beforeEach(() => {
 });
 
 describe("application shell primary sidebar", () => {
-  it("shows the project and plugin entries in the fixed sidebar", () => {
+  it("keeps the project in the shared toolbar and plugins in the primary rail", () => {
     render(<App />);
     const sidebar = within(screen.getByTestId("primary-sidebar"));
 
     expect(sidebar.getByRole("button", { name: "附件" })).toBeVisible();
     expect(sidebar.queryByRole("button", { name: /^(展开|收起)$/ })).not.toBeInTheDocument();
-    fireEvent.click(sidebar.getByRole("button", { name: "Note Aura 项目主页" }));
+    const toolbar = screen.getByLabelText("应用顶栏");
+    expect(toolbar).not.toHaveAttribute("data-tauri-drag-region");
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Note Aura 项目主页" }));
     expect(openUrl).toHaveBeenCalledWith("https://github.com/ChenXuRiYue/NoteAura");
   });
 

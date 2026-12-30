@@ -85,7 +85,7 @@ function SettingSection({
           <Icon className="size-3.5" />
         </div>
         <h2 id={id} className="min-w-0 flex-1 na-title-section">{title}</h2>
-        <Badge variant="outline" className="h-5 px-1.5 text-[10px]">{badge}</Badge>
+        <Badge variant="outline" className="h-5 px-1.5 text-xs">{badge}</Badge>
       </div>
       {children}
     </section>
@@ -204,10 +204,10 @@ export function GitSettings() {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       <ScrollArea className="min-h-0 flex-1">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-5 sm:px-6">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-5 @md/settings:px-6">
           <SettingSection id="git-identity-heading" icon={UserRound} title="全局提交身份" badge="所有仓库">
             <form
-              className="grid gap-2 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-center"
+              className="grid grid-cols-1 gap-2 @md/settings:grid-cols-[96px_minmax(0,1fr)] @md/settings:items-center"
               onSubmit={(event) => {
                 event.preventDefault();
                 void saveIdentity();
@@ -217,8 +217,8 @@ export function GitSettings() {
               <Input id="git-username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="张三" className="h-8 text-xs" disabled={busy} />
               <label htmlFor="git-email" className="na-label text-muted-foreground">邮箱</label>
               <Input id="git-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" className="h-8 text-xs" disabled={busy} />
-              <p className="sm:col-start-2 na-caption text-muted-foreground">未设置仓库提交身份时使用</p>
-              <div className="flex justify-end sm:col-start-2">
+              <p className="@md/settings:col-start-2 na-caption text-muted-foreground">未设置仓库提交身份时使用</p>
+              <div className="flex justify-end @md/settings:col-start-2">
                 <Button type="submit" size="sm" className={compactButtonClass} disabled={busy || (!username.trim() && !email.trim())}>
                   <Save />
                   {busyAction === "identity" ? "保存中" : "保存身份"}
@@ -236,13 +236,13 @@ export function GitSettings() {
                 <p className="na-body-strong">默认访问与凭据</p>
                 <p className="mt-0.5 na-caption text-muted-foreground">远端地址 · HTTPS · SSH</p>
               </div>
-              <Badge variant="outline" className="h-5 px-1.5 text-[10px]">仅本机</Badge>
+              <Badge variant="outline" className="h-5 px-1.5 text-xs">仅本机</Badge>
               <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
             </summary>
             <div className="flex flex-col gap-6 border-t border-border/50 px-3 py-3">
               <SettingSection id="git-remote-heading" icon={GitBranch} title="默认远端" badge="本机偏好">
                 <form
-                  className="grid gap-2 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-center"
+                  className="grid grid-cols-1 gap-2 @md/settings:grid-cols-[96px_minmax(0,1fr)] @md/settings:items-center"
                   onSubmit={(event) => {
                     event.preventDefault();
                     void saveRemote();
@@ -250,7 +250,7 @@ export function GitSettings() {
                 >
                   <label htmlFor="git-remote-url" className="na-label text-muted-foreground">仓库 URL</label>
                   <Input id="git-remote-url" value={remoteUrl} onChange={(event) => setRemoteUrl(event.target.value)} placeholder="git@github.com:user/repo.git" className="h-8 text-xs" disabled={busy} />
-                  <div className="flex justify-end sm:col-start-2">
+                  <div className="flex justify-end @md/settings:col-start-2">
                     <Button type="submit" size="sm" className={compactButtonClass} disabled={busy || !remoteUrl.trim()}>
                       <Save />
                       {busyAction === "remote" ? "保存中" : "保存地址"}
@@ -261,7 +261,7 @@ export function GitSettings() {
 
               <SettingSection id="git-token-heading" icon={KeyRound} title="默认 HTTPS 凭据" badge="仅本机">
                 <form
-                  className="grid gap-2 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-center"
+                  className="grid grid-cols-1 gap-2 @md/settings:grid-cols-[96px_minmax(0,1fr)] @md/settings:items-center"
                   onSubmit={(event) => {
                     event.preventDefault();
                     void saveToken();
@@ -269,7 +269,7 @@ export function GitSettings() {
                 >
                   <span className="na-label text-muted-foreground">当前状态</span>
                   <div className="flex min-h-8 items-center gap-2">
-                    <Badge variant={credentials?.has_token ? "secondary" : "outline"} className="h-5 px-1.5 text-[10px]">
+                    <Badge variant={credentials?.has_token ? "secondary" : "outline"} className="h-5 px-1.5 text-xs">
                       {credentials?.has_token && <CheckCircle2 className="size-3" />}
                       {credentials?.has_token ? "已配置" : "未配置"}
                     </Badge>
@@ -297,7 +297,7 @@ export function GitSettings() {
 
               <SettingSection id="git-ssh-heading" icon={KeyRound} title="默认 SSH 凭据" badge="仅本机">
                 <form
-                  className="grid gap-2 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-center"
+                  className="grid grid-cols-1 gap-2 @md/settings:grid-cols-[96px_minmax(0,1fr)] @md/settings:items-center"
                   onSubmit={(event) => {
                     event.preventDefault();
                     void saveSshKey();
@@ -311,7 +311,7 @@ export function GitSettings() {
                       {busyAction === "ssh" ? "保存中" : "保存"}
                     </Button>
                   </div>
-                  {credentials?.has_ssh_passphrase && <span className="sm:col-start-2 na-caption text-muted-foreground">已配置 Passphrase</span>}
+                  {credentials?.has_ssh_passphrase && <span className="@md/settings:col-start-2 na-caption text-muted-foreground">已配置 Passphrase</span>}
                 </form>
               </SettingSection>
             </div>

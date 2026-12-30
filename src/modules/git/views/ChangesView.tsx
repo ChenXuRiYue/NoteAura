@@ -1,13 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  BookOpen,
-  BookmarkPlus,
-  FolderOpen,
-  RefreshCw,
-  Clock,
-} from "lucide-react";
+import { BookmarkPlus, RefreshCw } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
 
 import { Button } from "@/shared/ui/button";
 import { Textarea } from "@/shared/ui/textarea";
@@ -30,6 +23,9 @@ interface ChangesSelectionUiState {
 const CHANGES_SELECTION_STATE_NS = "ui-state";
 const CHANGES_SELECTION_STATE_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 const EMPTY_CHECKED_PATHS = new Set<string>();
+// A module can be reopened while the previous instance is still writing.
+// Keep only outstanding writes and serialize them per repository and branch.
+const draftWrites = new Map<string, Promise<void>>();
 
 function stableHash(value: string): string {
   let hash = 2166136261;
@@ -62,17 +58,9 @@ function parseChangesSelectionUiState(value: unknown): ChangesSelectionUiState |
   };
 }
 
-/** 从路径中提取短名(最后两段) */
-function shortPath(path: string): string {
-  const parts = path.replace(/\\/g, "/").split("/").filter(Boolean);
-  return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : path;
-}
-
 export function ChangesView({
   overview,
-  recentRepos,
   sessionGeneration,
-  openNoteLibrary,
   refreshRepository,
 }: GitViewProps) {
   const [files, setFiles] = useState<DiffFileEntry[]>([]);
@@ -82,11 +70,10 @@ export function ChangesView({
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
-  const [opening, setOpening] = useState(false);
   const selectionStateKeyRef = useRef<string | null>(null);
   const knownPathsRef = useRef<Set<string>>(new Set());
   const messageRef = useRef("");
-  const messagePersistTimerRef = useRef<number | null>(null);
+  const pendingMessage = useRef<{ timer: number; checked: Set<string> } | null>(null);
   const loadedGenerationRef = useRef<number | null>(null);
 
   const persistCheckedSelection = useCallback(async (
@@ -96,30 +83,48 @@ export function ChangesView({
     knownPaths = knownPathsRef.current,
   ) => {
     if (!key) return;
-    try {
-      await invoke("store_set", {
-        namespace: CHANGES_SELECTION_STATE_NS,
-        key,
-        value: {
-          version: 1,
-          checkedPaths: Array.from(nextChecked).sort(),
-          knownPaths: Array.from(knownPaths).sort(),
-          message: nextMessage,
-          updatedAt: Date.now(),
-        } satisfies ChangesSelectionUiState,
-      });
-    } catch {
+    const value: ChangesSelectionUiState = {
+      version: 1,
+      checkedPaths: Array.from(nextChecked).sort(),
+      knownPaths: Array.from(knownPaths).sort(),
+      message: nextMessage,
+      updatedAt: Date.now(),
+    };
+    const previous = draftWrites.get(key) ?? Promise.resolve();
+    const write = previous.then(() => invoke<void>("store_set", {
+      namespace: CHANGES_SELECTION_STATE_NS, key, value,
+    })).catch(() => {
       // UI cache writes should not block Git operations.
-    }
+    });
+    draftWrites.set(key, write);
+    await write;
+    if (draftWrites.get(key) === write) draftWrites.delete(key);
   }, []);
 
+  const cancelMessage = useCallback(() => {
+    const pending = pendingMessage.current;
+    if (pending) window.clearTimeout(pending.timer);
+    pendingMessage.current = null;
+    return pending;
+  }, []);
+
+  const flushMessage = useCallback(() => {
+    const pending = cancelMessage();
+    if (pending) void persistCheckedSelection(selectionStateKeyRef.current, pending.checked);
+  }, [cancelMessage, persistCheckedSelection]);
+
+  // The cleanup runs before assigning the next workspace's key.
+  useEffect(() => flushMessage, [flushMessage, sessionGeneration]);
+
   const restoreCheckedSelection = useCallback(async (ov: RepoOverview, entries: DiffFileEntry[]) => {
+    flushMessage();
     const key = changesSelectionStateKey(ov);
     const currentPaths = new Set(entries.map((entry) => entry.path));
     selectionStateKeyRef.current = key;
     knownPathsRef.current = currentPaths;
 
     try {
+      await draftWrites.get(key);
       const raw = await invoke<unknown>("store_get", { namespace: CHANGES_SELECTION_STATE_NS, key });
       const cached = parseChangesSelectionUiState(raw);
       const fresh = cached && Date.now() - cached.updatedAt <= CHANGES_SELECTION_STATE_TTL_MS;
@@ -151,7 +156,7 @@ export function ChangesView({
     messageRef.current = "";
     setMessage("");
     void persistCheckedSelection(key, currentPaths, "");
-  }, [persistCheckedSelection]);
+  }, [flushMessage, persistCheckedSelection]);
 
   // 刷新当前仓库状态
   const refresh = useCallback(async () => {
@@ -174,39 +179,22 @@ export function ChangesView({
   }, [overview, restoreCheckedSelection, sessionGeneration]);
 
   const updateChecked = useCallback((nextChecked: Set<string>) => {
+    cancelMessage();
     setChecked(nextChecked);
     void persistCheckedSelection(selectionStateKeyRef.current, nextChecked);
-  }, [persistCheckedSelection]);
-
-  const selectWorkspace = async (selectPath: () => string | null | Promise<string | null>) => {
-    setOpening(true);
-    setError(null);
-    try {
-      const path = await selectPath();
-      if (path) await openNoteLibrary(path);
-    } catch {
-      setError("无法打开笔记库，请检查文件夹是否存在，以及应用是否有读写权限。");
-    } finally {
-      setOpening(false);
-    }
-  };
+  }, [cancelMessage, persistCheckedSelection]);
 
   useEffect(() => {
     if (!overview || loadedGenerationRef.current === sessionGeneration) return;
     loadedGenerationRef.current = sessionGeneration;
     selectionStateKeyRef.current = null;
     knownPathsRef.current = new Set();
-    if (messagePersistTimerRef.current !== null) window.clearTimeout(messagePersistTimerRef.current);
     setFiles([]);
     setChecked(new Set());
     messageRef.current = "";
     setMessage("");
     void refresh();
   }, [overview, refresh, sessionGeneration]);
-
-  useEffect(() => () => {
-    if (messagePersistTimerRef.current !== null) window.clearTimeout(messagePersistTimerRef.current);
-  }, []);
 
   const fetchDiff = async (path: string): Promise<DiffPatch | null> => {
     try { return await invoke<DiffPatch>("get_file_diff", { path }); }
@@ -228,7 +216,7 @@ export function ChangesView({
       });
       if (loadedGenerationRef.current !== sessionGeneration) return;
       setResult("已保存");
-      if (messagePersistTimerRef.current !== null) window.clearTimeout(messagePersistTimerRef.current);
+      cancelMessage();
       messageRef.current = "";
       setMessage("");
       await persistCheckedSelection(targetKey, visibleChecked, "");
@@ -252,83 +240,55 @@ export function ChangesView({
   const visibleChecked = dataGeneration === sessionGeneration ? checked : EMPTY_CHECKED_PATHS;
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      {overview && (
-        <>
-          <div className="flex shrink-0 items-center gap-2 border-b border-border/30 px-3 py-2.5">
-            <h2 className="min-w-0 flex-1 na-title-section">待记录</h2>
-            <span className="text-xs text-muted-foreground">{visibleFiles.length} 个文件有改动</span>
-            <Button variant="ghost" size="icon" className="size-7" onClick={refresh} disabled={loading} title="刷新改动" aria-label="刷新改动">
-              <RefreshCw className="size-3.5" />
-            </Button>
-          </div>
-          <div className="min-h-0 flex-1 overflow-hidden">
-            <DiffPanel
-              files={visibleFiles}
-              fetchDiff={fetchDiff}
-              checkable
-              checked={visibleChecked}
-              onCheckedChange={loading ? undefined : updateChecked}
-              fileListFooter={
-                <div className="flex flex-col gap-1.5">
-                  <Textarea
-                    value={message}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      messageRef.current = next;
-                      setMessage(next);
-                      if (messagePersistTimerRef.current !== null) window.clearTimeout(messagePersistTimerRef.current);
-                      const checkedSnapshot = new Set(checked);
-                      messagePersistTimerRef.current = window.setTimeout(() => {
-                        messagePersistTimerRef.current = null;
-                        void persistCheckedSelection(selectionStateKeyRef.current, checkedSnapshot, next);
-                      }, 200);
-                    }}
-                    placeholder="说明"
-                    aria-label="版本说明"
-                    disabled={loading}
-                    className="field-sizing-fixed h-10 min-h-0 resize-none rounded-sm border-transparent bg-foreground/3 px-1.5 py-1 text-[11px] leading-4 shadow-none focus-visible:border-foreground/25 focus-visible:ring-0"
-                    rows={2}
-                  />
-                  <div className="flex min-h-6 items-center gap-1.5">
-                    {result && <p role="status" className="min-w-0 text-[10px] leading-3 text-muted-foreground">{result}</p>}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="ml-auto h-6 gap-1 rounded-sm border-foreground/15 bg-transparent px-1.5 text-[11px] leading-none text-foreground shadow-none has-[>svg]:px-1.5 hover:border-foreground/30 hover:bg-foreground/5 hover:text-foreground focus-visible:border-foreground/50 focus-visible:ring-foreground/20"
-                      onClick={saveVersion}
-                      disabled={loading || visibleChecked.size === 0}
-                    >
-                      <BookmarkPlus className="size-3" aria-hidden="true" />
-                      {loading ? "保存中…" : "保存版本"}
-                    </Button>
-                  </div>
-                  {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-                </div>
-              }
-            />
-          </div>
-        </>
-      )}
-
-      {!overview && (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-center text-muted-foreground">
-          <BookOpen className="size-10 opacity-30" aria-hidden="true" />
-          <h2 className="na-title-section text-foreground">打开笔记库</h2>
-          <div className="flex flex-wrap justify-center gap-2">
-            {recentRepos[0] && (
-              <Button variant="outline" size="sm" disabled={opening} onClick={() => void selectWorkspace(() => recentRepos[0])}>
-                <Clock className="size-3.5" /> 最近打开 · {shortPath(recentRepos[0])}
-              </Button>
-            )}
-            <Button size="sm" disabled={opening} onClick={() => void selectWorkspace(() => open({ directory: true, multiple: false }))}>
-              <FolderOpen className="size-3.5" /> 选择文件夹
-            </Button>
-          </div>
-          {error && <p role="alert" className="max-w-sm text-xs text-destructive">{error}</p>}
+    <DiffPanel
+      files={visibleFiles}
+      fetchDiff={fetchDiff}
+      checkable
+      checked={visibleChecked}
+      onCheckedChange={loading ? undefined : updateChecked}
+      fileListHeader={
+        <div className="flex h-10 shrink-0 items-center gap-2 pl-2 pr-1.5">
+          <h2 className="na-title-section shrink-0">待记录</h2>
+          <span className="na-caption min-w-0 flex-1 truncate text-muted-foreground">{visibleFiles.length} 个文件有改动</span>
+          <Button variant="ghost" size="icon" className="size-7" onClick={refresh} disabled={loading} title="刷新改动" aria-label="刷新改动">
+            <RefreshCw className="size-3.5" />
+          </Button>
         </div>
-      )}
-    </div>
+      }
+      fileListFooter={
+        <div className="grid min-w-0 grid-cols-1 gap-2 [@media(max-height:360px)]:grid-cols-[minmax(0,1fr)_auto]">
+          <Textarea
+            value={message}
+            onChange={(e) => {
+              const next = e.target.value;
+              messageRef.current = next;
+              setMessage(next);
+              cancelMessage();
+              pendingMessage.current = { timer: window.setTimeout(flushMessage, 200), checked };
+            }}
+            onBlur={flushMessage}
+            placeholder="说明"
+            aria-label="版本说明"
+            disabled={loading || dataGeneration !== sessionGeneration}
+            className="field-sizing-fixed h-12 min-h-0 min-w-0 resize-none border-transparent bg-muted px-2 py-1.5 text-xs leading-4 shadow-none [@media(max-height:360px)]:h-8"
+            rows={2}
+          />
+          <div className="flex min-h-7 items-center gap-1.5">
+            {result && <p role="status" className="na-caption min-w-0 text-muted-foreground">{result}</p>}
+            <Button
+              type="button"
+              size="sm"
+              className="ml-auto h-7 gap-1.5 text-xs"
+              onClick={saveVersion}
+              disabled={loading || visibleChecked.size === 0}
+            >
+              <BookmarkPlus className="size-3.5" aria-hidden="true" />
+              {loading ? "保存中…" : "保存版本"}
+            </Button>
+          </div>
+          {error && <p role="alert" className="na-caption col-span-full text-destructive">{error}</p>}
+        </div>
+      }
+    />
   );
 }

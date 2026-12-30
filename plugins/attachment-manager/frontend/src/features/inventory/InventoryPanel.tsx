@@ -9,12 +9,14 @@ import { compactSelectClass } from "../../components/styles";
 import { formatBytes } from "../../lib/attachment";
 import type { AttachmentItem, AttachmentScanReport } from "../../types";
 import { AttachmentRow, AttachmentTile } from "./AttachmentItems";
-import { linkFilters, type Filter, type LinkFilter, type SortMode, type ViewMode } from "./model";
+import { filters, linkFilters, type Filter, type LinkFilter, type SortMode, type ViewMode } from "./model";
 
 export function InventoryPanel({
   report,
   loading,
   filter,
+  typeCounts,
+  onFilterChange,
   linkFilter,
   linkCounts,
   query,
@@ -36,6 +38,8 @@ export function InventoryPanel({
   report: AttachmentScanReport | null;
   loading: boolean;
   filter: Filter;
+  typeCounts?: Record<Filter, number>;
+  onFilterChange: (filter: Filter) => void;
   linkFilter: LinkFilter;
   linkCounts: Record<LinkFilter, number>;
   query: string;
@@ -56,16 +60,29 @@ export function InventoryPanel({
 }) {
   return (
     <>
-      <div className="border-border/50 flex min-h-11 shrink-0 items-center gap-2 border-b px-3 py-2">
-        <div className="relative min-w-0 flex-1">
+      <div className="na-thin-scroll flex max-h-[60%] min-h-11 shrink-0 flex-wrap items-center gap-1.5 overflow-y-auto px-2 py-2 @md/inventory:gap-2 @md/inventory:px-3">
+        <div className="relative min-w-32 flex-1">
           <Search className="text-muted-foreground pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2" />
           <Input
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
             placeholder="搜索名称或路径"
-            className="h-7 pl-8"
+            aria-label="搜索名称或路径"
+            className="h-7 border-transparent bg-muted pl-8 shadow-none"
           />
         </div>
+        {typeCounts && (
+          <select
+            value={filter}
+            onChange={(event) => onFilterChange(event.target.value as Filter)}
+            className={cn(compactSelectClass, "max-w-32")}
+            aria-label="附件类型"
+          >
+            {filters.map((item) => (
+              <option key={item.id} value={item.id}>{item.label} ({typeCounts[item.id]})</option>
+            ))}
+          </select>
+        )}
         {filter === "link" && (
           <select
             value={linkFilter}
@@ -110,7 +127,7 @@ export function InventoryPanel({
             <List className="size-4" />
           </button>
         </div>
-        <span className="text-muted-foreground na-caption hidden shrink-0 lg:inline">
+        <span className="text-muted-foreground na-caption hidden shrink-0 @2xl/inventory:inline">
           {loading ? "正在扫描" : `${totalItems} 项 · ${formatBytes(report?.totalSize ?? 0)}`}
           {!loading && report && report.skippedEntries > 0 ? ` · 跳过 ${report.skippedEntries}` : ""}
         </span>

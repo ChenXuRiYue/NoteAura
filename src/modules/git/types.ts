@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import type { Icon } from "@phosphor-icons/react";
+import type { NavigationIconName } from "@/shared/icons/navigation";
 
 export interface RepoOverview {
   path: string;
@@ -25,7 +25,7 @@ export interface GitViewDescriptor {
   /** tooltip 名称 */
   name: string;
   /** 二级栏图标 */
-  icon: Icon;
+  icon: NavigationIconName;
   /** 内容区组件 */
   panel: ComponentType<GitViewProps>;
   /**
