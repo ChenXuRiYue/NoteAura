@@ -20,6 +20,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
+    "preview:ui": "node scripts/preview-ui.mjs",
     "test": "vitest run",
     "test:unit": "vitest run",
     "test:unit:watch": "vitest",

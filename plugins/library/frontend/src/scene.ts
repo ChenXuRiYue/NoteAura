@@ -12,12 +12,15 @@ const BOOK_TRAVEL = 0.084;
 const VIEW_DISTANCE = 210;
 const DRAWING_PIXEL_BUDGET = 5_760_000;
 
+type View = { eye: readonly [number, number, number]; look: readonly [number, number, number] };
+
 export function createLibraryScene(
   canvas: HTMLCanvasElement,
   onHover: (label: string) => void,
   onVisit: (place: Place) => void,
   onSelect: (book: Book) => void,
   onBayChange: (bay: number) => void,
+  layer?: { root: THREE.Group; project: (camera: THREE.PerspectiveCamera) => void },
 ) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -69,6 +72,7 @@ export function createLibraryScene(
   );
   destination.visible = false;
   scene.add(destination);
+  if (layer) scene.add(layer.root);
 
   let books: readonly Book[] = [];
   let bayCount = 1;
@@ -160,6 +164,7 @@ export function createLibraryScene(
       lanterns(seconds);
       (glaze.material as THREE.ShaderMaterial).uniforms.time.value = seconds;
       renderer.render(scene, camera);
+      layer?.project(camera);
     }
     dirty = false;
   }
@@ -304,10 +309,10 @@ export function createLibraryScene(
     invalidate();
   }
 
-  function visit(place: Place) {
+  function visit(place: Place, view: View = places[place]) {
     stopMovement();
     clearTarget();
-    const { eye, look } = places[place];
+    const { eye, look } = view;
     camera.position.fromArray(eye);
     camera.lookAt(new THREE.Vector3(...look));
     invalidate();

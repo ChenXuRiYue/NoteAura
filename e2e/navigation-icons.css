@@ -1,0 +1,67 @@
+.icon-preview {
+  height: 100%;
+  overflow: auto;
+  background: var(--na-shell-background);
+  font-size: 13px;
+  padding: 26px;
+}
+
+.icon-preview > div { max-width: 1056px; margin-inline: auto; }
+.icon-preview header, .icon-preview [role=group] { display: flex; align-items: center; }
+.icon-preview header { flex-wrap: wrap; gap: 12px; padding-inline: 6px; }
+.icon-preview h1 { font-size: 18px; font-weight: 650; margin-right: auto; }
+.icon-preview [role=group] { padding: 3px; background: var(--na-nav-hover); border-radius: 10px; }
+.icon-preview button, .icon-preview a {
+  color: var(--na-nav-muted);
+  padding: 5px 12px;
+  cursor: pointer;
+  border-radius: 7px;
+}
+
+.icon-preview button[aria-pressed=true] {
+  background: var(--background);
+  color: var(--na-nav-selected);
+  box-shadow: 0 1px 4px #0001;
+  font-weight: 600;
+}
+.icon-preview button:hover, .icon-preview a:hover { color: var(--primary); }
+.icon-preview a { color: var(--primary); }
+.icon-preview a:hover { text-decoration: underline; }
+
+.icon-preview section {
+  display: flex;
+  padding: 26px 22px;
+  margin-top: 20px;
+  border-radius: 16px;
+  background: var(--background);
+  box-shadow: 0 2px 12px #00000009, 0 1px 3px #00000006;
+}
+
+.icon-preview-column {
+  display: grid;
+  flex: 1;
+  grid-template-rows: 26px 56px 56px;
+  place-items: center;
+  color: var(--na-nav-muted);
+}
+.icon-preview-column:first-child { flex: 0 0 100px; padding-left: 10px; justify-items: start; }
+.icon-preview h2 { color: var(--foreground); font-size: 15px; font-weight: 650; }
+.icon-preview-column svg { width: 18px; height: 18px; }
+.icon-preview-column svg.small { width: 16px; height: 16px; }
+.icon-preview-column svg:last-child { color: var(--na-nav-selected); }
+.icon-preview[data-large=true] svg { width: 36px; height: 36px; }
+.icon-preview[data-large=true] svg.small { width: 32px; height: 32px; }
+
+@media (max-width: 820px) {
+  .icon-preview { padding: 16px; }
+  .icon-preview header { gap: 6px; }
+  .icon-preview h1 { flex-basis: calc(100% - 32px); }
+  .icon-preview section { display: block; padding: 14px 20px; }
+  .icon-preview-column, .icon-preview-column:first-child {
+    grid-template-columns: minmax(90px, 1fr) 25% 25%;
+    grid-template-rows: minmax(50px, auto);
+    justify-items: center;
+    padding-left: 0;
+  }
+  .icon-preview-column > :first-child { justify-self: start; }
+}
