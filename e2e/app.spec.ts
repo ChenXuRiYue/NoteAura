@@ -115,7 +115,8 @@ test("navigates across software data, opened repositories, and plugin management
   await expect(page.getByRole("button", { name: "查看 notes origin" })).toBeVisible();
   await page.getByRole("button", { name: "插件" }).click();
   await expect(page.getByPlaceholder("搜索插件")).toBeVisible();
-  await expect(page.getByText("没有符合条件的插件。", { exact: true })).toBeVisible();
+  await expect(page.getByText("暂无可用插件", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "重新加载" })).toBeVisible();
 });
 test("configures sidebar visibility with preferences saved before Flow was removed", async ({ page, tauri }) => {
   await page.addInitScript(() => {

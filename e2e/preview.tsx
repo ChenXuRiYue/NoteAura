@@ -121,5 +121,6 @@ if (palace) {
   const library = win.__NA_EXTENSIONS__.find((entry) => entry.pluginId === "dev.noteaura.library")!;
   root.render(<iframe title="浮灯水榭" src={library.entryUrl + "#study"} style={{ width: "100%", height: "100%", border: 0 }} />);
 } else {
-  root.render(icons ? <NavigationIconPreview /> : <App />);
+  const initialModuleId = query.get("view") === "plugins" ? "plugins" : undefined;
+  root.render(icons ? <NavigationIconPreview /> : <App initialModuleId={initialModuleId} />);
 }

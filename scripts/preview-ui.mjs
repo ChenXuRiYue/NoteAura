@@ -33,7 +33,7 @@ for (const directory of ["attachment-manager", "site-publisher", "library"]) {
       views: contributes.views.map(({ id, title }) => ({ id, title })),
       flowNodes: (contributes.flowNodes ?? []).map(({ uses, name, type }) => ({ uses, name, nodeType: type })),
       backendRuntime: backend?.runtime ?? null, nativeCode: Boolean(backend),
-      installed: true, installedVersion: version, available: false, sourceLabel: "网页模拟",
+      installed: true, installedVersion: version, available: true, sourceLabel: "网页模拟",
     };
     let document = palace;
     if (directory !== "library") {

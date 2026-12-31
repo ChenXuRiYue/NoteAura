@@ -1,3 +1,4 @@
+import { APP_DISPLAY_NAME } from "@/shared/brand";
 import type { MarketPlugin } from "./types";
 
 const PERMISSION_LABELS: Record<string, string> = {
@@ -77,4 +78,43 @@ export function isUpdateAvailable(plugin: PluginVersionState): boolean {
 export function isReinstallAvailable(plugin: PluginVersionState): boolean {
   if (plugin.installedVersion === null) return false;
   return compareSemver(plugin.version, plugin.installedVersion) === 0;
+}
+
+export const actionLabels = {
+  install: "安装",
+  update: "更新",
+  reinstall: "重新安装",
+  uninstall: "卸载",
+} as const;
+
+export type PluginAction = keyof typeof actionLabels;
+
+export function installAction(plugin: PluginVersionState) {
+  if (plugin.installedVersion === null) return "install";
+  if (isUpdateAvailable(plugin)) return "update";
+  if (isReinstallAvailable(plugin)) return "reinstall";
+  return null;
+}
+
+export function confirmationMessage(plugin: MarketPlugin, action: PluginAction): string {
+  const name = "“" + plugin.name + "”";
+  if (action === "uninstall") {
+    return `确定卸载${name}吗？工作台将移除该插件的页面，已保存的插件数据会保留。`;
+  }
+
+  const question = action === "update"
+    ? `确定将${name}从 ${plugin.installedVersion} 更新到 ${plugin.version} 吗？`
+    : action === "reinstall"
+      ? `确定重新安装${name} ${plugin.version} 吗？插件数据会保留。`
+      : `确定安装${name} ${plugin.version} 吗？`;
+  const permissions = plugin.permissions.length
+    ? [`此插件请求以下 ${APP_DISPLAY_NAME} 权限`, ...plugin.permissions.map((key) => "· " + permissionLabel(key))]
+    : [`此插件未申请 ${APP_DISPLAY_NAME} 权限。`];
+
+  return [
+    question,
+    plugin.nativeCode && "此插件包含在本机运行的原生代码。",
+    permissions.join("\n"),
+    plugin.storeNamespaces.length > 0 && ["插件使用的数据空间", ...plugin.storeNamespaces].join("\n"),
+  ].filter(Boolean).join("\n\n");
 }
