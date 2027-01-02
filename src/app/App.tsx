@@ -55,7 +55,11 @@ const registeredCoreItems: WorkbenchItem[] = coreModules.map(({ panel: Panel, ..
   content: <Panel />,
 }));
 
-function AppShell() {
+interface AppProps {
+  initialModuleId?: string;
+}
+
+function AppShell({ initialModuleId }: AppProps) {
   const { titlebar, maximized } = useNativeWindowAppearance();
   const { overview } = useWorkspaceRepository();
   const workspacePath = overview?.path;
@@ -98,7 +102,7 @@ function AppShell() {
     group: item.group,
   })), [visibleWorkbenchItems]);
 
-  const [activeId, setActiveId] = useState(registeredCoreItems[0]?.id ?? "");
+  const [activeId, setActiveId] = useState(initialModuleId ?? registeredCoreItems[0]?.id ?? "");
   const active = orderedWorkbenchItems.find((item) => item.id === activeId) ?? visibleWorkbenchItems[0];
   const isFullHeightPanel = active?.fullHeight === true;
   // Settings contains several nested navigation levels. Keep it mounted while the
@@ -198,10 +202,10 @@ function AppShell() {
   );
 }
 
-export default function App() {
+export default function App(props: AppProps) {
   return (
     <WorkspaceRepositoryProvider>
-      <AppShell />
+      <AppShell {...props} />
     </WorkspaceRepositoryProvider>
   );
 }

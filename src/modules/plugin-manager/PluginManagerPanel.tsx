@@ -1,430 +1,203 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  AlertTriangle,
-  Box,
-  Check,
-  Code2,
-  Download,
-  LoaderCircle,
-  PackageCheck,
-  PanelsTopLeft,
-  RefreshCw,
-  Search,
-  ShieldCheck,
-  Trash2,
-  UserRound,
-  Workflow,
-} from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AlertTriangle, RefreshCw, Search, X } from "lucide-react";
 
-import { SplitView } from "@/shared/components/SplitView";
-import { NavigationIcon } from "@/shared/icons/navigation";
-import { Badge } from "@/shared/ui/badge";
+import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { ScrollArea } from "@/shared/ui/scroll-area";
-import { resolveExtensionIcon } from "@/platform/extensions/icons";
-import { APP_DISPLAY_NAME } from "@/shared/brand";
-import { cn } from "@/shared/lib/utils";
 
-import {
-  installPlugin,
-  listMarketPlugins,
-  marketErrorMessage,
-  notifyExtensionsChanged,
-  uninstallPlugin,
-} from "./api";
+import { installPlugin, listMarketPlugins, marketErrorMessage, notifyExtensionsChanged, uninstallPlugin } from "./api";
+import { PluginRow } from "./PluginRow";
 import type { MarketFilter, MarketPlugin } from "./types";
-import { isReinstallAvailable, isUpdateAvailable, permissionLabel } from "./utils";
+import { actionLabels, confirmationMessage, type PluginAction } from "./utils";
+
+type Operation = { id: string; action: PluginAction };
+type Failure = { message: string; detail: string; stale: boolean };
 
 export function PluginManagerPanel() {
   const [plugins, setPlugins] = useState<MarketPlugin[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<MarketFilter>("all");
   const [loading, setLoading] = useState(true);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [busyAction, setBusyAction] = useState<"install" | "uninstall" | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [detailOpen, setDetailOpen] = useState(false);
+  const [pending, setPending] = useState<Operation | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
+  const [notice, setNotice] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+  const alert = useRef<HTMLDivElement>(null);
+  const request = useRef(0);
 
-  const loadPlugins = useCallback(async () => {
+  const loadPlugins = useCallback(async (success = "") => {
+    const current = ++request.current;
     setLoading(true);
     setError(null);
+    setNotice("");
     try {
-      const next = await listMarketPlugins();
-      setPlugins(next);
-      setSelectedId((current) => (
-        current && next.some((plugin) => plugin.id === current)
-          ? current
-          : next[0]?.id ?? null
-      ));
-    } catch (nextError) {
-      setError(marketErrorMessage(nextError));
+      const list = await listMarketPlugins();
+      if (request.current !== current) return;
+      setPlugins(list);
+      setNotice(success);
+    } catch (reason) {
+      if (request.current !== current) return;
+      setError({
+        message: success ? `${success}，请刷新列表查看最新状态。` : "插件列表加载失败，请重试。",
+        detail: marketErrorMessage(reason),
+        stale: true,
+      });
     } finally {
-      setLoading(false);
+      if (request.current === current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void loadPlugins();
+    return () => { request.current++; };
   }, [loadPlugins]);
 
-  const filteredPlugins = useMemo(() => {
-    const normalizedQuery = query.trim().toLocaleLowerCase();
-    return plugins.filter((plugin) => {
-      if (filter === "installed" && plugin.installedVersion === null) return false;
-      if (!normalizedQuery) return true;
-      return [plugin.name, plugin.description, plugin.publisher, plugin.id]
-        .some((value) => value.toLocaleLowerCase().includes(normalizedQuery));
-    });
-  }, [filter, plugins, query]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 3000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
-  const selected = filteredPlugins.find((plugin) => plugin.id === selectedId)
-    ?? filteredPlugins[0]
-    ?? null;
-  const installedCount = plugins.filter((plugin) => plugin.installedVersion !== null).length;
+  useLayoutEffect(() => {
+    if (error) alert.current?.scrollIntoView({ block: "nearest" });
+  }, [error]);
 
-  const handleInstall = useCallback(async (plugin: MarketPlugin) => {
-    const updating = isUpdateAvailable(plugin);
-    const reinstalling = isReinstallAvailable(plugin);
-    if (plugin.installedVersion !== null && !updating && !reinstalling) {
-      setError("内置插件版本低于已安装版本，不能通过重新安装执行降级。");
-      return;
-    }
-    const permissions = plugin.permissions.length > 0
-      ? `${APP_DISPLAY_NAME} API 权限：\n${plugin.permissions.map((permission) => `- ${permissionLabel(permission)}`).join("\n")}\n\n`
-      : `该插件未申请 ${APP_DISPLAY_NAME} API 权限。\n\n`;
-    const storeNamespaces = plugin.storeNamespaces.length > 0
-      ? `Store 命名空间：\n${plugin.storeNamespaces.map((namespace) => `- ${namespace}`).join("\n")}\n\n`
-      : "";
-    const warning = plugin.nativeCode
-      ? "该插件包含随应用构建的本机 Rust 后端。\n\n"
-      : "";
-    const action = updating
-      ? `确定将“${plugin.name}”从 ${plugin.installedVersion} 更新到 ${plugin.version} 吗？`
-      : reinstalling
-        ? `确定重新安装“${plugin.name}” ${plugin.version} 吗？插件数据会保留。`
-        : `确定安装“${plugin.name}”吗？`;
-    if (!window.confirm(`${warning}${permissions}${storeNamespaces}${action}`)) return;
+  const installed = plugins.filter((plugin) => plugin.installedVersion !== null);
+  const catalog = filter === "installed" ? installed : plugins;
+  const keyword = query.trim().toLocaleLowerCase();
+  const results = keyword ? catalog.filter((plugin) =>
+    [plugin.name, plugin.description, plugin.publisher, plugin.id]
+      .some((text) => text.toLocaleLowerCase().includes(keyword))
+  ) : catalog;
+  const busy = loading || pending !== null;
+  const disabled = busy || Boolean(error?.stale);
 
-    setBusyId(plugin.id);
-    setBusyAction("install");
+  async function handleAction(plugin: MarketPlugin, action: PluginAction) {
+    if (disabled || !window.confirm(confirmationMessage(plugin, action))) return;
+    setPending({ id: plugin.id, action });
     setError(null);
+    setNotice("");
     try {
-      await installPlugin(plugin.id);
+      if (action === "uninstall") await uninstallPlugin(plugin.id);
+      else await installPlugin(plugin.id);
       notifyExtensionsChanged();
-      await loadPlugins();
-    } catch (nextError) {
-      setError(marketErrorMessage(nextError));
+      await loadPlugins(`已${actionLabels[action]}“${plugin.name}”`);
+    } catch (reason) {
+      setError({
+        message: `${actionLabels[action]}“${plugin.name}”失败，请刷新后重试。`,
+        detail: marketErrorMessage(reason),
+        stale: false,
+      });
     } finally {
-      setBusyId(null);
-      setBusyAction(null);
+      setPending(null);
     }
-  }, [loadPlugins]);
+  }
 
-  const handleUninstall = useCallback(async (plugin: MarketPlugin) => {
-    if (!window.confirm(`确定卸载“${plugin.name}”吗？插件贡献的页面将立即从工作台移除。`)) return;
-
-    setBusyId(plugin.id);
-    setBusyAction("uninstall");
-    setError(null);
-    try {
-      await uninstallPlugin(plugin.id);
-      notifyExtensionsChanged();
-      await loadPlugins();
-    } catch (nextError) {
-      setError(marketErrorMessage(nextError));
-    } finally {
-      setBusyId(null);
-      setBusyAction(null);
-    }
-  }, [loadPlugins]);
-
-  const catalog = (
-    <>
-      <div className="space-y-2 px-3 py-2">
-        <div className="flex items-center gap-2">
-          <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="搜索插件"
-              aria-label="搜索插件"
-              className="h-8 border-transparent bg-muted pl-8 shadow-none"
-            />
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-8 shrink-0"
-            onClick={() => void loadPlugins()}
-            disabled={loading}
-            title="刷新插件列表"
-            aria-label="刷新插件列表"
-          >
-            <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
-          </Button>
-        </div>
-        <div className="grid grid-cols-2 rounded-md bg-muted p-0.5" aria-label="插件状态筛选">
-          {(["all", "installed"] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setFilter(value)}
-              aria-pressed={filter === value}
-              className={cn(
-                "na-caption h-7 rounded-sm font-medium transition-colors",
-                filter === value
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {value === "all" ? `全部 ${plugins.length}` : `已安装 ${installedCount}`}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <ScrollArea className="mx-2 min-h-0 flex-1">
-        {loading && plugins.length === 0 ? (
-          <p className="na-body px-4 py-5 text-muted-foreground">正在加载插件...</p>
-        ) : filteredPlugins.length === 0 ? (
-          <p className="na-body px-4 py-5 text-muted-foreground">没有符合条件的插件。</p>
-        ) : filteredPlugins.map((plugin) => {
-          const current = selected?.id === plugin.id;
-          const updateAvailable = isUpdateAvailable(plugin);
-          return (
-            <button
-              key={plugin.id}
-              aria-current={current || undefined}
-              type="button"
-              onClick={() => {
-                setSelectedId(plugin.id);
-                setDetailOpen(true);
-              }}
-              className={cn(
-                "mb-1 flex w-full items-start gap-2 rounded-md px-2 py-2.5 text-left transition-colors focus-visible:-outline-offset-2",
-                current ? "na-nav-selected" : "hover:bg-[var(--na-nav-hover)]",
-              )}
-            >
-              <div className={cn("na-nav-icon-button", !current && "text-[var(--na-nav-muted)]")}>
-                <NavigationIcon name={resolveExtensionIcon(plugin.icon, plugin.id)} active={current} />
-              </div>
-              <span className="min-w-0 flex-1">
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="na-body-strong truncate">{plugin.name}</span>
-                  {updateAvailable ? (
-                    <Badge variant="secondary" className="shrink-0">可更新</Badge>
-                  ) : plugin.installedVersion !== null ? (
-                    <Check className="size-3.5 shrink-0 text-muted-foreground" />
-                  ) : null}
-                </span>
-                <span className="na-caption mt-0.5 block truncate text-muted-foreground">
-                  {plugin.publisher} · {plugin.version}
-                </span>
-                <span className="na-caption mt-1 line-clamp-2 break-words text-muted-foreground">{plugin.description}</span>
-              </span>
-            </button>
-          );
-        })}
-      </ScrollArea>
-    </>
-  );
+  function clearSearch() {
+    setQuery("");
+    search.current?.focus();
+  }
 
   return (
     <div className="na-module-panel">
-      <div className="na-module-body">
-        {error && (
-          <div className="bg-destructive/8 text-destructive flex shrink-0 items-center gap-2 border-b px-4 py-2">
-            <AlertTriangle className="size-4 shrink-0" />
-            <span className="na-body min-w-0 flex-1 truncate">{error}</span>
-            <Button type="button" variant="ghost" size="sm" onClick={() => void loadPlugins()}>重试</Button>
+      <div className="na-module-body @container/market">
+        <div className="mx-auto flex w-full max-w-3xl shrink-0 flex-wrap items-center justify-between gap-3 px-4 pt-4 pb-3 @lg/market:px-6 @lg/market:pt-6">
+          <div role="group" aria-label="插件状态筛选" className="flex items-center gap-1">
+            {(["all", "installed"] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setFilter(value)}
+                aria-pressed={filter === value}
+                className={cn(
+                  "na-body-strong inline-flex h-8 items-center gap-2 rounded-md px-3 transition-colors",
+                  filter === value ? "na-nav-selected" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                )}
+              >
+                {value === "all" ? "全部" : "已安装"}
+                <span className="na-caption tabular-nums text-muted-foreground">
+                  {value === "all" ? plugins.length : installed.length}
+                </span>
+              </button>
+            ))}
           </div>
-        )}
+          <div className="flex min-w-0 basis-full items-center gap-1 @md/market:max-w-64 @md/market:flex-1">
+            <div className="relative min-w-0 flex-1">
+              <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                ref={search}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && !event.nativeEvent.isComposing) clearSearch();
+                }}
+                placeholder="搜索插件"
+                aria-label="搜索插件"
+                className="na-body h-8 border-transparent bg-muted pr-8 pl-8 shadow-none"
+              />
+              {query && (
+                <Button
+                  type="button" variant="ghost" size="icon" aria-label="清空搜索" onClick={clearSearch}
+                  className="absolute top-0.5 right-0.5 size-7 text-muted-foreground"
+                >
+                  <X className="size-3.5" />
+                </Button>
+              )}
+            </div>
+            <Button
+              type="button" variant="ghost" size="icon" className="size-8 text-muted-foreground"
+              onClick={() => void loadPlugins()} disabled={busy} title="刷新插件列表" aria-label="刷新插件列表"
+            >
+              <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
+            </Button>
+          </div>
+        </div>
 
-        <SplitView
-          listLabel="插件列表"
-          list={catalog}
-          initialWidth={288}
-          minListWidth={232}
-          minDetailWidth={400}
-          detailOpen={detailOpen && Boolean(selected)}
-          onBack={() => setDetailOpen(false)}
-        >
-          <div className="@container/plugin h-full min-w-0">
-            {selected ? (
-              <ScrollArea className="h-full" orientation="vertical">
-                <div className="p-3 [overflow-wrap:anywhere] @md/plugin:p-4">
-                  <section className="rounded-md border border-border/70">
-                    <div className="flex flex-wrap items-start justify-between gap-3 border-b p-3">
-                      <div className="flex min-w-0 items-start gap-3">
-                        <div className="flex size-10 shrink-0 items-center justify-center rounded-md border bg-muted/35">
-                          <NavigationIcon name={resolveExtensionIcon(selected.icon, selected.id)} className="size-5 text-muted-foreground" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex min-w-0 flex-wrap items-center gap-2">
-                            <h3 className="na-title-panel truncate">{selected.name}</h3>
-                            {isUpdateAvailable(selected) ? (
-                              <Badge variant="secondary"><RefreshCw />可更新</Badge>
-                            ) : selected.installedVersion !== null ? (
-                              <Badge variant="secondary"><PackageCheck />已安装</Badge>
-                            ) : null}
-                            {selected.nativeCode && <Badge variant="outline"><Code2 />原生代码</Badge>}
-                          </div>
-                          <p className="na-caption mt-1 text-muted-foreground">{selected.id}</p>
-                        </div>
-                      </div>
-                      {selected.installedVersion !== null && !isUpdateAvailable(selected) ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                          {isReinstallAvailable(selected) && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => void handleInstall(selected)}
-                              disabled={!selected.available || busyId !== null}
-                            >
-                              {busyId === selected.id && busyAction === "install"
-                                ? <LoaderCircle className="animate-spin" />
-                                : <RefreshCw />}
-                              {busyId === selected.id && busyAction === "install" ? "重新安装中" : "重新安装"}
-                            </Button>
-                          )}
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => void handleUninstall(selected)}
-                            disabled={busyId !== null}
-                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                          >
-                            {busyId === selected.id && busyAction === "uninstall"
-                              ? <LoaderCircle className="animate-spin" />
-                              : <Trash2 />}
-                            {busyId === selected.id && busyAction === "uninstall" ? "卸载中" : "卸载"}
-                          </Button>
-                        </div>
-                      ) : (
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={() => void handleInstall(selected)}
-                          disabled={!selected.available || busyId !== null}
-                        >
-                          {busyId === selected.id ? (
-                            <LoaderCircle className="animate-spin" />
-                          ) : isUpdateAvailable(selected) ? (
-                            <RefreshCw />
-                          ) : (
-                            <Download />
-                          )}
-                          {busyId === selected.id
-                            ? isUpdateAvailable(selected) ? "更新中" : "安装中"
-                            : !selected.available ? "暂不可用"
-                            : isUpdateAvailable(selected) ? "更新" : "安装"}
-                        </Button>
-                      )}
-                    </div>
-
-                    <div className="px-4 py-4">
-                      <p className="na-body text-muted-foreground">{selected.description}</p>
-                      <div className="mt-4 grid gap-px overflow-hidden rounded-md border bg-border @lg/plugin:grid-cols-3">
-                        <div className="flex items-center gap-2 bg-background px-3 py-2.5">
-                          <UserRound className="size-4 text-muted-foreground" />
-                          <div className="min-w-0"><p className="na-label text-muted-foreground">维护者</p><p className="na-body-strong truncate">{selected.publisher}</p></div>
-                        </div>
-                        <div className="flex items-center gap-2 bg-background px-3 py-2.5">
-                          <PackageCheck className="size-4 text-muted-foreground" />
-                          <div className="min-w-0">
-                            <p className="na-label text-muted-foreground">版本</p>
-                            <p className="na-body-strong truncate">
-                              {isUpdateAvailable(selected)
-                                ? `${selected.installedVersion} -> ${selected.version}`
-                                : selected.installedVersion ?? selected.version}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 bg-background px-3 py-2.5">
-                          <Box className="size-4 text-muted-foreground" />
-                          <div className="min-w-0"><p className="na-label text-muted-foreground">来源</p><p className="na-body-strong truncate">{selected.sourceLabel}</p></div>
-                        </div>
-                      </div>
-                    </div>
-                  </section>
-
-                  <div className="mt-4 grid grid-cols-1 gap-4 @2xl/plugin:grid-cols-2">
-                    <section className="rounded-md border border-border/70">
-                      <div className="flex items-center justify-between gap-3 border-b px-4 py-2.5">
-                        <div className="flex items-center gap-2"><ShieldCheck className="size-4 text-muted-foreground" /><h4 className="na-title-section">申请权限</h4></div>
-                        <span className="na-caption text-muted-foreground">{selected.permissions.length}</span>
-                      </div>
-                      {selected.permissions.length === 0 ? (
-                        <p className="na-body px-4 py-3 text-muted-foreground">该插件未申请基础设施权限。</p>
-                      ) : (
-                        <div className="divide-y">
-                          {selected.permissions.map((permission) => (
-                            <div key={permission} className="px-4 py-2.5">
-                              <p className="na-body-strong">{permissionLabel(permission)}</p>
-                              <p className="na-code mt-0.5 text-muted-foreground">{permission}</p>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </section>
-
-                    <section className="rounded-md border border-border/70">
-                      <div className="flex items-center justify-between gap-3 border-b px-4 py-2.5">
-                        <div className="flex items-center gap-2"><PanelsTopLeft className="size-4 text-muted-foreground" /><h4 className="na-title-section">工作台视图</h4></div>
-                        <span className="na-caption text-muted-foreground">{selected.views.length}</span>
-                      </div>
-                      {selected.views.length === 0 ? (
-                        <p className="na-body px-4 py-3 text-muted-foreground">该插件没有贡献页面。</p>
-                      ) : (
-                        <div className="divide-y">
-                          {selected.views.map((view) => (
-                            <div key={view.id} className="px-4 py-2.5">
-                              <p className="na-body-strong">{view.title}</p>
-                              <p className="na-code mt-0.5 text-muted-foreground">{view.id}</p>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      <div className="border-t px-4 py-2.5">
-                        <p className="na-label text-muted-foreground">后端运行时</p>
-                        <p className="na-code mt-0.5">{selected.backendRuntime ?? "无后端"}</p>
-                      </div>
-                      <div className="border-t px-4 py-2.5">
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-2">
-                            <Workflow className="size-4 text-muted-foreground" />
-                            <p className="na-label text-muted-foreground">Flow 节点</p>
-                          </div>
-                          <span className="na-caption text-muted-foreground">{selected.flowNodes.length}</span>
-                        </div>
-                        {selected.flowNodes.length > 0 && (
-                          <div className="mt-2 space-y-2">
-                            {selected.flowNodes.map((node) => (
-                              <div key={node.uses}>
-                                <p className="na-body-strong">{node.name}</p>
-                                <p className="na-code mt-0.5 break-all text-muted-foreground">{node.uses}</p>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </section>
-                  </div>
+        <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]]:overscroll-contain">
+          <div className="mx-auto w-full max-w-3xl px-2 pb-6 @lg/market:px-3">
+            {error && (
+              <div ref={alert} role="alert" className="na-body mx-3 my-2 flex items-start gap-2 rounded-md bg-destructive/5 p-3 text-destructive">
+                <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                  <p>{error.message}</p>
+                  <details className="na-caption mt-1 text-muted-foreground">
+                    <summary className="cursor-pointer">查看原因</summary>
+                    <p className="mt-1">{error.detail}</p>
+                  </details>
                 </div>
-              </ScrollArea>
-            ) : (
-              <div className="flex h-full items-center justify-center p-6 text-sm text-muted-foreground">
-                选择一个插件查看详情
+                <Button type="button" variant="ghost" size="sm" onClick={() => void loadPlugins()} disabled={busy}>
+                  刷新列表
+                </Button>
+              </div>
+            )}
+            {results.length ? (
+              <ul aria-label="插件列表" className="space-y-1.5" aria-busy={busy}>
+                {results.map((plugin) => (
+                  <PluginRow
+                    key={plugin.id} plugin={plugin} disabled={disabled}
+                    pending={pending?.id === plugin.id ? pending.action : undefined}
+                    onAction={handleAction}
+                  />
+                ))}
+              </ul>
+            ) : !error && (
+              <div className="na-body flex flex-col items-center gap-3 px-4 py-14 text-center text-muted-foreground">
+                <p role="status">
+                  {loading ? "正在加载插件…" : keyword ? "没有找到匹配的插件" : filter === "installed" ? "还没有安装插件" : "暂无可用插件"}
+                </p>
+                {!loading && (keyword ? (
+                  <Button variant="secondary" size="sm" onClick={clearSearch}>清除搜索条件</Button>
+                ) : filter === "installed" ? (
+                  <Button variant="secondary" size="sm" onClick={() => setFilter("all")}>查看全部插件</Button>
+                ) : (
+                  <Button variant="secondary" size="sm" onClick={() => void loadPlugins()}>重新加载</Button>
+                ))}
               </div>
             )}
           </div>
-        </SplitView>
+        </ScrollArea>
+        {notice && !error && <p role="status" className="na-body mx-auto mb-4 max-w-full truncate rounded-md bg-muted px-3 py-2">{notice}</p>}
       </div>
     </div>
   );
